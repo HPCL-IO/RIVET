@@ -127,7 +127,7 @@ def main():
             assert archive.extractfile(name).read() == data and archive.getmember(name).mode == mode
     image(a.out / (prefix + "-linux-amd64.oci.tar"), version, linux, notice)
     names = [prefix + end for end in ("-source.zip", "-windows-x64.zip", "-linux-amd64.tar.gz", "-linux-amd64.oci.tar")]
-    (a.out / (prefix + "-SHA256SUMS")).write_text("".join(f"{sha((a.out / n).read_bytes())}  {n}\n" for n in names), encoding="ascii")
+    (a.out / (prefix + "-SHA256SUMS")).write_text("".join(f"{sha((a.out / n).read_bytes())}  {n}\n" for n in names), encoding="ascii", newline="\n")
 
 
 if __name__ == "__main__":
