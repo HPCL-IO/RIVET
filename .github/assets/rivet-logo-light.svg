@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="433" height="140" viewBox="0 0 433 140" role="img" aria-label="RIVET">
+  <title>RIVET</title>
+  <g fill="none" stroke-width="11" stroke-linecap="butt">
+    <path d="M73.92 20.15 A50 50 0 0 1 91.53 24.87" stroke="#E8590C" stroke-opacity="0.16"/>
+    <path d="M98.32 28.79 A50 50 0 0 1 111.21 41.68" stroke="#E8590C" stroke-opacity="0.18"/>
+    <path d="M115.13 48.47 A50 50 0 0 1 119.85 66.08" stroke="#E8590C" stroke-opacity="0.21"/>
+    <path d="M119.85 73.92 A50 50 0 0 1 115.13 91.53" stroke="#E8590C" stroke-opacity="0.27"/>
+    <path d="M111.21 98.32 A50 50 0 0 1 98.32 111.21" stroke="#E8590C" stroke-opacity="0.33"/>
+    <path d="M91.53 115.13 A50 50 0 0 1 73.92 119.85" stroke="#E8590C" stroke-opacity="0.40"/>
+    <path d="M66.08 119.85 A50 50 0 0 1 48.47 115.13" stroke="#E8590C" stroke-opacity="0.48"/>
+    <path d="M41.68 111.21 A50 50 0 0 1 28.79 98.32" stroke="#E8590C" stroke-opacity="0.57"/>
+    <path d="M24.87 91.53 A50 50 0 0 1 20.15 73.92" stroke="#E8590C" stroke-opacity="0.66"/>
+    <path d="M20.15 66.08 A50 50 0 0 1 24.87 48.47" stroke="#E8590C" stroke-opacity="0.77"/>
+    <path d="M28.79 41.68 A50 50 0 0 1 41.68 28.79" stroke="#E8590C" stroke-opacity="0.88"/>
+    <path d="M48.47 24.87 A50 50 0 0 1 66.08 20.15" stroke="#E8590C" stroke-opacity="1.00"/>
+  </g>
+  <circle cx="66.08" cy="20.15" r="9" fill="#E8590C"/>
+  <circle cx="70" cy="70" r="21" fill="#E8590C"/>
+  <circle cx="64" cy="64" r="7" fill="#FFFFFF" fill-opacity="0.35"/>
+  <g fill="none" stroke="#1F2328" stroke-width="10" stroke-linecap="round" stroke-linejoin="round">
+    <path transform="translate(152 38)" d="M0 64 V0 H23 A18 18 0 0 1 23 36 H0 M21 36 L40 64"/>
+    <path transform="translate(220 38)" d="M0 0 V64"/>
+    <path transform="translate(247 38)" d="M0 0 L22 64 L44 0"/>
+    <path transform="translate(318 38)" d="M36 0 H0 V64 H36 M0 32 H29"/>
+    <path transform="translate(381 38)" d="M0 0 H44 M22 0 V64"/>
+  </g>
+</svg>

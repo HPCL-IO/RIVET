@@ -1,36 +1,222 @@
-# RIVET
+<div align="center">
 
-**Ring-backed In-memory Versioned Event Table** is a key-value and event store written in Rust. Every table keeps its keys together with an ordered ring of recent changes, so any number of subscribers can follow every mutation with their own cursor.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/rivet-logo-dark.svg">
+  <img alt="RIVET" src=".github/assets/rivet-logo-light.svg" width="380">
+</picture>
 
-Embed it in a Rust process, or run it as a standalone server that speaks the Redis protocol and its own binary protocol, RVT/1. Redis clients and native workers share the same data.
+### Ring-backed In-memory Versioned Event Table
+
+**A key-value and event store in Rust.**<br>
+Embed it in your process, or run it as a server that speaks Redis and its own binary protocol.
+
+[![CI](https://img.shields.io/github/actions/workflow/status/HPCL-IO/RIVET/ci.yml?branch=main&style=flat-square&logo=github&label=CI)](https://github.com/HPCL-IO/RIVET/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/HPCL-IO/RIVET?style=flat-square&color=E8590C&label=release)](https://github.com/HPCL-IO/RIVET/releases/latest)
+[![License](https://img.shields.io/github/license/HPCL-IO/RIVET?style=flat-square&color=2F81F7)](LICENSE)
+[![Rust](https://img.shields.io/badge/Rust-2024_edition-B7410E?style=flat-square&logo=rust&logoColor=white)](https://www.rust-lang.org)
+<br>
+[![Redis protocol](https://img.shields.io/badge/Redis-RESP2%20%7C%20RESP3-DC382D?style=flat-square&logo=redis&logoColor=white)](SERVER.md#redis-compatibility)
+[![Platforms](https://img.shields.io/badge/platforms-Linux%20%7C%20Windows-555555?style=flat-square)](https://github.com/HPCL-IO/RIVET/releases/latest)
+[![Podman](https://img.shields.io/badge/Podman-rootless%20OCI-892CA0?style=flat-square&logo=podman&logoColor=white)](SERVER.md#podman-quadlet)
+[![io_uring](https://img.shields.io/badge/Linux-io__uring-FCC624?style=flat-square&logo=linux&logoColor=black)](LIBRARY.md#linux-worker-notifications)
+
+[Quick start](#quick-start) · [Server guide](SERVER.md) · [Library guide](LIBRARY.md) · [Performance](#performance) · [Releases](https://github.com/HPCL-IO/RIVET/releases)
+
+</div>
+
+---
+
+Every RIVET table keeps its keys together with an ordered ring of recent changes. Any number of subscribers follow every mutation with their own cursor, while Redis clients and native workers read and write the same data through either protocol.
 
 ## Highlights
 
-- **Works with Redis clients.** RESP2 and RESP3 on port 6379: strings, hashes, sets, TTLs, `WATCH`/`MULTI`/`EXEC` transactions, Pub/Sub, Lua 5.1 scripts and 16 logical databases. Checked with redis-py 8.2.0 against Redis 7.2.11, and with two LiveKit 1.13.11 nodes sharing one RIVET instance.
-- **Fast native protocol.** RVT/1 on port 6380 with pipelining and a lightweight Rust client: 1,396,497 GET/s and 995,367 SET/s on a single loopback connection ([measurements](SERVER.md#benchmarks)).
-- **Change feed built in.** Every mutation gets a revision. `RVSNAPSHOT` and `RVCHANGES` return a consistent snapshot and the exact ordered stream of changes after it, over both protocols.
-- **Exact ownership checks.** `remove_if_revision` removes a key only if it still holds the generation you wrote.
-- **Consumers never hold up publishers.** Each subscriber has an independent cursor. A consumer that falls behind gets a precise `Lagged` signal with the oldest revision still available.
-- **Linux `io_uring` wakeups.** Optional `IORING_OP_MSG_RING` notifications hand revisions straight to a worker's completion queue.
-- **Crash-safe snapshots.** Periodic, manual and shutdown snapshots are written to a temporary file, synced and atomically swapped in. Values, types and absolute TTLs are restored on start.
-- **Secure defaults.** Loopback listeners, password authentication from a file or the environment, a connection cap, and a heap and time budget for every Lua script.
-- **Ready to deploy.** Static binaries for Windows x64 and Linux x86-64, a rootless read-only OCI image with all capabilities dropped, and Podman Quadlet units.
-- **Painless migration.** A resumable tool copies from Redis with exact expiration times, verifies both directions and supports rollback.
+<table>
+<tr>
+<td width="50%" valign="top">
+
+**🔌 Works with Redis clients**<br>
+RESP2 and RESP3 on port 6379: strings, hashes, sets, TTLs, `WATCH`/`MULTI`/`EXEC`, Pub/Sub, Lua 5.1 and 16 logical databases. Checked with redis-py against Redis 7.2 and with LiveKit.
+
+</td>
+<td width="50%" valign="top">
+
+**⚡ Fast native protocol**<br>
+RVT/1 on port 6380 with pipelining and a lightweight Rust client: **1.4 M GET/s** and **1.0 M SET/s** on a single connection.
+
+</td>
+</tr>
+<tr>
+<td valign="top">
+
+**🔁 Change feed built in**<br>
+Every mutation gets a revision. `RVSNAPSHOT` and `RVCHANGES` hand out a consistent snapshot and the exact ordered stream of changes after it.
+
+</td>
+<td valign="top">
+
+**🎯 Exact ownership checks**<br>
+`remove_if_revision` removes a key only while it still holds the generation you wrote, so stale sessions never close fresh ones.
+
+</td>
+</tr>
+<tr>
+<td valign="top">
+
+**💾 Crash-safe snapshots**<br>
+Periodic, manual and shutdown snapshots are synced to disk, atomically swapped in and guarded by an exclusive lock. Absolute TTLs survive restarts.
+
+</td>
+<td valign="top">
+
+**🛡️ Secure defaults**<br>
+Loopback listeners, password authentication from a file or the environment, a connection cap, and a heap and time budget for every Lua script.
+
+</td>
+</tr>
+<tr>
+<td valign="top">
+
+**📦 Ships anywhere**<br>
+Static binaries for Linux and Windows, a rootless read-only OCI image with all capabilities dropped, and Podman Quadlet units.
+
+</td>
+<td valign="top">
+
+**🚀 Linux `io_uring` wakeups**<br>
+Optional `IORING_OP_MSG_RING` notifications hand revisions straight to a worker's completion queue.
+
+</td>
+</tr>
+<tr>
+<td valign="top">
+
+**🧳 Painless migration**<br>
+A resumable tool copies from Redis with exact expiration times, verifies both directions and supports rollback.
+
+</td>
+<td valign="top">
+
+**🌐 HTTP adapter**<br>
+A small REST service over an embedded table, with an OpenAPI description out of the box.
+
+</td>
+</tr>
+</table>
+
+## Architecture
+
+```mermaid
+flowchart LR
+    redis["Redis clients<br/>redis-cli · redis-py · LiveKit"]
+    native["Native workers<br/>Rust client · rivet-cli"]
+    subgraph server["rivet-server"]
+        direction TB
+        resp["RESP2 / RESP3 · port 6379"]
+        rvt["RVT/1 · port 6380"]
+        engine["Engine<br/>keyspace · TTLs · transactions · Lua"]
+        ring["Revision ring<br/>ordered change feed"]
+        pubsub["Pub/Sub"]
+        resp --> engine
+        rvt --> engine
+        engine --> ring
+        engine --> pubsub
+    end
+    snap[("Snapshot file<br/>synced, atomic")]
+    redis --> resp
+    native --> rvt
+    engine --> snap
+```
+
+The same table is available in-process through the [embedded library](LIBRARY.md), with no network hop at all.
+
+## Performance
+
+One TCP client, 64-byte values, 1,024 warm keys, release build on Windows x64 with an Intel Core i9-10900KF over loopback:
+
+| Operation | Pipeline depth | RESP2 | RVT/1 |
+|---|---:|---:|---:|
+| GET | 64 | 1,209,547 ops/s | **1,396,497 ops/s** |
+| SET | 64 | 882,609 ops/s | **995,367 ops/s** |
+| GET | 1 | 36,922 ops/s | **37,819 ops/s** |
+| SET | 1 | 36,803 ops/s | **37,343 ops/s** |
+
+p99 batch latencies and the method to reproduce these numbers are in the [server guide](SERVER.md#benchmarks).
 
 ## Quick start
+
+### Linux
+
+```sh
+curl -LO https://github.com/HPCL-IO/RIVET/releases/download/v0.2.0/rivet-0.2.0-linux-amd64.tar.gz
+curl -LO https://github.com/HPCL-IO/RIVET/releases/download/v0.2.0/rivet-0.2.0-SHA256SUMS
+sha256sum -c --ignore-missing rivet-0.2.0-SHA256SUMS
+tar -xzf rivet-0.2.0-linux-amd64.tar.gz
+./rivet-server
+```
+
+### Windows
+
+```powershell
+Invoke-WebRequest https://github.com/HPCL-IO/RIVET/releases/download/v0.2.0/rivet-0.2.0-windows-x64.zip -OutFile rivet.zip
+Expand-Archive rivet.zip -DestinationPath rivet
+.\rivet\rivet-server.exe
+```
+
+### Podman
+
+```sh
+podman load -i rivet-0.2.0-linux-amd64.oci.tar
+podman run -d --name rivet --network host --read-only --cap-drop ALL \
+  -v rivet-data:/data:U -e RIVET_SNAPSHOT=/data/state.rvt localhost/rivet:0.2.0
+```
+
+For a systemd-managed service, use the Quadlet units in [`deploy/`](deploy) as described in the [server guide](SERVER.md#podman-quadlet).
+
+### From source
 
 ```sh
 git clone https://github.com/HPCL-IO/RIVET.git
 cd RIVET
 cargo build --locked --release --features server,client --bins
 ./target/release/rivet-server
-./target/release/rivet-cli SET device:42 session-a
-redis-cli -p 6379 GET device:42
 ```
 
-The [server guide](SERVER.md) covers configuration, Redis compatibility, the RVT/1 wire format, the Rust client, Podman deployment, migration and benchmarks.
+## Usage
 
-## Embedded library
+### Any Redis client
+
+```sh
+redis-cli SET device:42 session-a
+redis-cli GET device:42
+redis-cli EVAL "return redis.call('GET', KEYS[1])" 1 device:42
+redis-cli RVSNAPSHOT
+redis-cli RVCHANGES <epoch> <revision> 100
+```
+
+`RVSNAPSHOT` returns `[epoch, revision, values]`. `RVCHANGES` returns the ordered `[revision, key, value]` rows after a revision, with a null value for a deletion.
+
+### Rust client
+
+```toml
+[dependencies]
+rivet-kv = { git = "https://github.com/HPCL-IO/RIVET", tag = "v0.2.0", features = ["client"] }
+```
+
+```rust
+use rivet_kv::{client::NativeClient, protocol::{Op, Reply}};
+
+fn main() -> std::io::Result<()> {
+    let mut worker = NativeClient::connect("127.0.0.1:6380")?;
+    let replies = worker.pipeline(&[
+        (Op::Set, &[b"device:42", b"session-a"]),
+        (Op::Get, &[b"device:42"]),
+    ])?;
+    assert_eq!(replies[1], Reply::Bulk("session-a".into()));
+    Ok(())
+}
+```
+
+### Embedded
 
 ```rust
 use std::num::NonZeroUsize;
@@ -38,65 +224,47 @@ use rivet_kv::Rivet;
 
 let table = Rivet::new(NonZeroUsize::new(1024).unwrap());
 let mut worker = table.subscribe();
-let first = table.put("device/42", "session-a");
-let second = table.put("device/42", "session-b");
-assert!(!table.remove_if_revision("device/42", first));
-assert_eq!(table.get("device/42").unwrap().revision, second);
+let revision = table.put("device/42", "session-a");
+assert!(table.remove_if_revision("device/42", revision));
 
 let mut batch = Vec::new();
 assert_eq!(worker.drain_into(&mut batch, 32), Ok(2));
-assert_eq!(batch[1].value.as_deref(), Some(&b"session-b"[..]));
 ```
 
-A device connection index can keep the revision returned by `put` and use `remove_if_revision` to close exactly that generation.
+The [library guide](LIBRARY.md) covers concurrency, retention, `io_uring` wakeups and the HTTP adapter.
 
-### Concurrency and retention
+## Configuration
 
-Readers share a read lock. Writers take one write lock for the map update, the next revision and the ring slot, so each successful mutation produces exactly one ordered change. `create` returns the existing entry on conflict. `take` atomically removes and returns a value. A removal event carries `None`.
-
-`subscribe()` starts at the current tail, and every subscriber has an independent cursor. `drain_into` appends a batch to the caller's reusable vector. Keys and binary values use shared ownership, so consumers can keep a batch after its ring slots have been reused. Publishers never wait for consumers. A cursor that falls behind receives `Lagged { missed, oldest_available }`, and `snapshot()` returns the current entries with a matching fresh cursor under one lock.
-
-Ring capacity is counted in events. Each table provides one mutation order. Assign independent tables to individual workers to scale writes across cores, each with its own revision space. The embedded table lives in memory, which suits routing state, presence and local notifications. For persistence across restarts, run the server with snapshots.
-
-### Linux worker notifications
-
-```sh
-cargo run --release --locked --features uring --example ring_wakeup
-```
-
-The example creates a subscriber before starting its producer. It writes 64 values, then sends one revision with `IORING_OP_MSG_RING` to wake the consumer. The worker receives the revision in its completion queue and reads the changes from shared memory. Each channel has one sender and one receiver with dedicated rings in the same process, so give every worker that needs explicit wakeups its own channel. The publisher owns batching and calls `notify` after publication.
-
-The adapter probes kernel opcode support when it opens. `notify` waits for the source completion and reports kernel errors. Committed mutations stay readable through the cursor even if a wakeup fails, so a consumer can always catch up from the table. A successful wakeup confirms delivery to the destination ring, and the cursor tracks application-level consumption. The table and plain subscriptions work on every platform without a kernel ring.
-
-## HTTP adapter
-
-```sh
-cargo run --release --locked --features http --bin rivet-http
-cargo run --quiet --locked --features http --bin rivet-http -- --openapi
-```
-
-A small REST service over an embedded table, with an OpenAPI description printed by `--openapi`. It listens on `127.0.0.1:6543`; set `RIVET_BIND` to choose another address. Request bodies are text, while the embedded API accepts binary values directly.
-
-| Method | Path | Result |
+| Variable | Default | Meaning |
 |---|---|---|
-| POST | `/{key}` | Create, or 409 if present |
-| POST | `/{key}/replace` | Insert or replace |
-| GET | `/{key}` | Return stored bytes, or 404 |
-| GET | `/{key}/once` | Atomically take the value, or 404 |
-| DELETE | `/{key}` | Remove, or 404 |
-| GET | `/list?prefix=text` | JSON object of entries whose key contains `text`, with values parsed as JSON (`null` for other values) |
+| `RIVET_REDIS_BIND` | `127.0.0.1:6379` | RESP2/3 socket address |
+| `RIVET_NATIVE_BIND` | `127.0.0.1:6380` | RVT/1 socket address |
+| `RIVET_PASSWORD_FILE` | unset | Shared password file, preferred over `RIVET_PASSWORD` |
+| `RIVET_PASSWORD` | unset | Shared default-user password |
+| `RIVET_RING_CAPACITY` | `4096` | Retained mutations per logical database |
+| `RIVET_MAX_CLIENTS` | `4096` | Concurrent connections across both ports |
+| `RIVET_SNAPSHOT` | unset | Snapshot file for data, types and absolute TTLs |
+| `RIVET_SNAPSHOT_SECONDS` | `60` | Snapshot interval |
 
-## Verification
+## Documentation
+
+| Guide | Contents |
+|---|---|
+| [Server guide](SERVER.md) | Configuration, Redis command coverage, RVT/1 wire format, Rust client, Podman, migration from Redis, benchmarks |
+| [Library guide](LIBRARY.md) | Embedded table, cargo features, concurrency and retention, `io_uring` wakeups, HTTP adapter |
+| [Releases](https://github.com/HPCL-IO/RIVET/releases) | Binaries for Linux and Windows, the OCI image and checksums |
+
+## Development
 
 ```sh
+cargo fmt --all -- --check
+cargo clippy --locked --all-features --all-targets -- -D warnings
 cargo test --locked --all-features
 cargo bench --locked --bench local
 ```
 
-The benchmark uses 1,024 warmed keys, 64-byte values and 1,048,576 operations per case. It measures embedded reads and replacement writes followed by two cursor reads in batches of 64, all on one thread, so it shows the cost of the engine itself. Network benchmarks are in the [server guide](SERVER.md#benchmarks).
+Network compatibility and migration checks against redis-py, Redis and LiveKit are described in [Reproduce the checks](SERVER.md#reproduce-the-checks).
 
 ## License
 
-Copyright 2026 RIVET team.
-
-Licensed under the [Apache License, Version 2.0](LICENSE).
+Copyright 2026 RIVET team. Licensed under the [Apache License, Version 2.0](LICENSE).

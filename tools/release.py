@@ -110,7 +110,7 @@ def main():
     sources = {f"rivet/{f.relative_to(ROOT).as_posix()}": f.read_bytes()
                for folder in ("src", "examples", "tests", "benches", "tools", "deploy")
                for f in (ROOT / folder).rglob("*") if f.is_file() and "__pycache__" not in f.parts}
-    for f in [".gitignore", "Cargo.toml", "Cargo.lock", "LICENSE", "README.md", "SERVER.md"]:
+    for f in [".gitignore", "Cargo.toml", "Cargo.lock", "LIBRARY.md", "LICENSE", "README.md", "SERVER.md"]:
         sources["rivet/" + f] = (ROOT / f).read_bytes()
     zipped(a.out / (prefix + "-source.zip"), sources)
     for item in (ROOT / "deploy").iterdir():
