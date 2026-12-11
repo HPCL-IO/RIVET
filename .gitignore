@@ -1,0 +1,9 @@
+/target/
+__pycache__/
+/output/
+*.rvt
+*.rvt.lock
+/AGENTS.md
+/PROJECT_CONTEXT.md
+/.claude/
+/.mcp.json

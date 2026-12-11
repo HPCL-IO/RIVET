@@ -1,0 +1,65 @@
+use rivet_kv::server::{Config, serve};
+use std::{env, io, path::PathBuf, time::Duration};
+
+fn config() -> io::Result<Config> {
+    let mut c = Config::default();
+    macro_rules! number {
+        ($n:literal,$dst:expr) => {
+            if let Ok(value) = env::var($n) {
+                $dst = value
+                    .parse()
+                    .map_err(|_| io::Error::other(concat!("invalid ", $n)))?;
+            }
+        };
+    }
+    number!("RIVET_REDIS_BIND", c.redis_bind);
+    number!("RIVET_NATIVE_BIND", c.native_bind);
+    number!("RIVET_MAX_CLIENTS", c.max_clients);
+    number!("RIVET_RING_CAPACITY", c.ring_capacity);
+    let mut seconds = c.snapshot_interval.as_secs();
+    number!("RIVET_SNAPSHOT_SECONDS", seconds);
+    c.snapshot_interval = Duration::from_secs(seconds);
+    c.snapshot = env::var_os("RIVET_SNAPSHOT").map(PathBuf::from);
+    c.password = if let Some(path) = env::var_os("RIVET_PASSWORD_FILE") {
+        let mut b = std::fs::read(path)?;
+        while matches!(b.last(), Some(b'\n' | b'\r')) {
+            b.pop();
+        }
+        Some(b.into())
+    } else {
+        env::var("RIVET_PASSWORD").ok().map(Into::into)
+    };
+    c.validate()?;
+    Ok(c)
+}
+#[tokio::main]
+async fn main() -> io::Result<()> {
+    match env::args().nth(1).as_deref() {
+        Some("--version") => {
+            println!("rivet-server {}", env!("CARGO_PKG_VERSION"));
+            return Ok(());
+        }
+        Some("--help") => {
+            println!(
+                "rivet-server\nRIVET_REDIS_BIND=127.0.0.1:6379\nRIVET_NATIVE_BIND=127.0.0.1:6380\nRIVET_PASSWORD or RIVET_PASSWORD_FILE\nRIVET_SNAPSHOT=<file> RIVET_SNAPSHOT_SECONDS=60\nRIVET_RING_CAPACITY=4096 RIVET_MAX_CLIENTS=4096"
+            );
+            return Ok(());
+        }
+        Some(_) => return Err(io::Error::other("unknown option; use --help")),
+        None => {}
+    }
+    serve(config()?, async {
+        #[cfg(unix)]
+        {
+            let mut term =
+                tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+                    .expect("SIGTERM handler");
+            tokio::select! {_=tokio::signal::ctrl_c()=>{},_=term.recv()=>{}}
+        }
+        #[cfg(not(unix))]
+        {
+            let _ = tokio::signal::ctrl_c().await;
+        }
+    })
+    .await
+}

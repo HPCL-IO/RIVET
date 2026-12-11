@@ -1,0 +1,481 @@
+mod db;
+mod persist;
+mod pubsub;
+mod scripts;
+use crate::protocol as wire;
+mod transport;
+use self::{
+    db::{ARITY, Db, SYNTAX, eq, integer},
+    pubsub::{Hub, Membership, Peer},
+    wire::{Format, Op, Reply, Request},
+};
+use bytes::Bytes;
+use std::{
+    collections::HashMap,
+    path::PathBuf,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::{Instant, SystemTime, UNIX_EPOCH},
+};
+pub use transport::{Config, serve};
+struct Engine {
+    dbs: Vec<Db>,
+    scripts: HashMap<Bytes, Bytes>,
+    script_bytes: usize,
+    hub: Hub,
+    password: Option<Bytes>,
+    snapshot: Option<PathBuf>,
+    _snapshot_lock: Option<std::fs::File>,
+    lastsave: i64,
+    epoch: i64,
+    started: Instant,
+}
+impl Engine {
+    fn new(cfg: &Config) -> std::io::Result<Self> {
+        let epoch = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_millis() as i64;
+        let mut nonce = [0u8; 16];
+        getrandom::fill(&mut nonce).map_err(std::io::Error::other)?;
+        let mut e = Self {
+            dbs: (0..16)
+                .map(|i| {
+                    Db::new(
+                        cfg.ring_capacity,
+                        format!("{:032x}-{i}", u128::from_be_bytes(nonce)).into(),
+                    )
+                })
+                .collect(),
+            scripts: HashMap::new(),
+            script_bytes: 0,
+            hub: Hub::default(),
+            password: cfg.password.clone(),
+            snapshot: cfg.snapshot.clone(),
+            _snapshot_lock: cfg.snapshot.as_deref().map(persist::lock).transpose()?,
+            lastsave: epoch / 1000,
+            epoch,
+            started: Instant::now(),
+        };
+        if let Some(p) = &cfg.snapshot {
+            persist::load(p, &mut e)?;
+        }
+        Ok(e)
+    }
+    fn now(&self) -> i64 {
+        self.epoch + self.started.elapsed().as_millis() as i64
+    }
+    fn save(&mut self) -> std::io::Result<()> {
+        let p = self
+            .snapshot
+            .clone()
+            .ok_or_else(|| std::io::Error::other("snapshot path not configured"))?;
+        persist::save(&p, self)
+    }
+    fn cache_script(&mut self, s: &Bytes) -> Result<Bytes, &'static str> {
+        let sha = scripts::digest(s);
+        if !self.scripts.contains_key(&sha) {
+            if self.script_bytes + s.len() > 8 * 1024 * 1024 || self.scripts.len() >= 4096 {
+                return Err("ERR script cache full");
+            }
+            scripts::validate(s).map_err(|_| "ERR invalid Lua source")?;
+            self.scripts.insert(sha.clone(), s.clone());
+            self.script_bytes += s.len();
+        }
+        Ok(sha)
+    }
+    fn command(&mut self, s: &mut Session, r: &Request, now: i64) -> Reply {
+        use Op::*;
+        let a = &r.args;
+        match r.op {
+            Ping if s.members.count() > 0 && s.format == Format::Resp2 => {
+                Reply::Array(
+                    vec![
+                        Reply::text("pong"), Reply::Bulk(a.first().cloned()
+                        .unwrap_or_default())
+                    ],
+                )
+            }
+            Ping => a.first().cloned().map(Reply::Bulk).unwrap_or(Reply::Simple("PONG")),
+            Echo => Reply::Bulk(a[0].clone()),
+            Time => {
+                Reply::Array(
+                    vec![
+                        Reply::Bulk((now / 1000).to_string().into()), Reply::Bulk(((now %
+                        1000) * 1000).to_string().into())
+                    ],
+                )
+            }
+            Auth => {
+                if self.password.is_none() {
+                    return Reply::error("ERR AUTH called without a configured password");
+                }
+                s.authenticate(&self.password, a)
+            }
+            Client => {
+                match a.as_slice() {
+                    [cmd] if eq(cmd, b"ID") => Reply::Int(s.id as i64),
+                    [cmd] if eq(cmd, b"GETNAME") => {
+                        s.name.clone().map(Reply::Bulk).unwrap_or(Reply::Null)
+                    }
+                    [cmd, name] if eq(cmd, b"SETNAME") => {
+                        s.name = Some(name.clone());
+                        Reply::ok()
+                    }
+                    [cmd, field, _,
+                    ] if eq(cmd, b"SETINFO")
+                        && (eq(field, b"LIB-NAME") || eq(field, b"LIB-VER")) => {
+                        Reply::ok()
+                    }
+                    _ => Reply::error("ERR unknown CLIENT subcommand"),
+                }
+            }
+            Hello => {
+                let mut new = s.format;
+                if let Some(version) = a.first() {
+                    new = match version.as_ref() {
+                        b"2" => Format::Resp2,
+                        b"3" => Format::Resp3,
+                        _ => return Reply::error("NOPROTO unsupported protocol version"),
+                    };
+                }
+                let mut i = 1;
+                let mut auth = None;
+                let mut name = None;
+                while i < a.len() {
+                    if eq(&a[i], b"AUTH") && i + 2 < a.len() {
+                        auth = Some(&a[i + 1..i + 3]);
+                        i += 3;
+                    } else if eq(&a[i], b"SETNAME") && i + 1 < a.len() {
+                        name = Some(a[i + 1].clone());
+                        i += 2;
+                    } else {
+                        return Reply::error(SYNTAX);
+                    }
+                }
+                if let Some(auth) = auth
+                    && let e @ Reply::Error(_) = s.authenticate(&self.password, auth)
+                {
+                    return e;
+                }
+                if !s.authed {
+                    return Reply::error("NOAUTH Authentication required");
+                }
+                if let Some(name) = name {
+                    s.name = Some(name);
+                }
+                if s.format != Format::Native {
+                    s.format = new;
+                }
+                Reply::Map(
+                    vec![
+                        (Reply::text("server"), Reply::text("rivet")),
+                        (Reply::text("version"), Reply::text(env!("CARGO_PKG_VERSION"))),
+                        (Reply::text("proto"), Reply::Int(if new == Format::Resp2 { 2 }
+                        else { 3 })), (Reply::text("id"), Reply::Int(s.id as i64)),
+                        (Reply::text("mode"), Reply::text("standalone")),
+                        (Reply::text("role"), Reply::text("master")),
+                        (Reply::text("modules"), Reply::Array(vec![]))
+                    ],
+                )
+            }
+            Select => {
+                match integer(&a[0]) {
+                    Ok(v) if (0..16).contains(&v) => {
+                        s.db = v as usize;
+                        Reply::ok()
+                    }
+                    _ => Reply::error("ERR DB index is out of range"),
+                }
+            }
+            Publish => Reply::Int(self.hub.publish(&a[0], &a[1])),
+            Pubsub => self.hub.info(a),
+            Info => {
+                Reply::Bulk(
+                    format!(
+                        "# Server\r\nrivet_version:{}\r\nredis_mode:standalone\r\nuptime_in_seconds:{}\r\n# Replication\r\nrole:master\r\nconnected_slaves:0\r\n",
+                        env!("CARGO_PKG_VERSION"), self.started.elapsed().as_secs()
+                    )
+                        .into(),
+                )
+            }
+            Command => {
+                if a.is_empty() {
+                    return Reply::Array(
+                        Op::ALL.iter().copied().map(command_info).collect(),
+                    );
+                }
+                if eq(&a[0], b"COUNT") && a.len() == 1 {
+                    return Reply::Int(Op::ALL.len() as i64);
+                }
+                if eq(&a[0], b"INFO") {
+                    return Reply::Array(
+                        if a.len() == 1 {
+                            Op::ALL.iter().copied().map(command_info).collect()
+                        } else {
+                            a[1..].iter().map(|v| command_info(Op::parse(v))).collect()
+                        },
+                    );
+                }
+                Reply::error("ERR unsupported COMMAND subcommand")
+            }
+            Lastsave => Reply::Int(self.lastsave),
+            Save => {
+                self.save()
+                    .map(|_| Reply::ok())
+                    .unwrap_or_else(|e| Reply::Error(format!("ERR snapshot: {e}")))
+            }
+            Script => {
+                match a.as_slice() {
+                    [cmd, source] if eq(cmd, b"LOAD") => {
+                        self.cache_script(source)
+                            .map(Reply::Bulk)
+                            .unwrap_or_else(Reply::error)
+                    }
+                    [cmd, hashes @ ..] if eq(cmd, b"EXISTS") && !hashes.is_empty() => {
+                        Reply::Array(
+                            hashes
+                                .iter()
+                                .map(|h| Reply::Int(self.scripts.contains_key(h) as i64))
+                                .collect(),
+                        )
+                    }
+                    [cmd] if eq(cmd, b"FLUSH") => {
+                        self.scripts.clear();
+                        self.script_bytes = 0;
+                        Reply::ok()
+                    }
+                    _ => Reply::error(SYNTAX),
+                }
+            }
+            Eval | Evalsha => {
+                let Ok(n) = integer(&a[1])
+                    .and_then(|n| usize::try_from(n).map_err(|_| SYNTAX)) else {
+                    return Reply::error("ERR invalid number of keys");
+                };
+                if n > a.len() - 2 {
+                    return Reply::error("ERR number of keys exceeds arguments");
+                }
+                let src = if r.op == Eval {
+                    if let Err(e) = self.cache_script(&a[0]) {
+                        return Reply::error(e);
+                    }
+                    a[0].clone()
+                } else {
+                    match self.scripts.get(&a[0]) {
+                        Some(src) => src.clone(),
+                        None => {
+                            return Reply::error(
+                                "NOSCRIPT No matching script. Please use EVAL.",
+                            );
+                        }
+                    }
+                };
+                scripts::run(&mut self.dbs[s.db], &src, &a[2..2 + n], &a[2 + n..], now)
+                    .unwrap_or_else(|e| Reply::Error(format!("ERR script: {e}")))
+            }
+            _ => self.dbs[s.db].run(r.op, a, now).unwrap_or_else(Reply::error),
+        }
+    }
+    fn dispatch(&mut self, s: &mut Session, r: Request) -> Vec<Reply> {
+        use Op::*;
+        let op = r.op;
+        let a = &r.args;
+        if !s.authed && !matches!(op, Auth | Hello | Quit) {
+            return vec![Reply::error("NOAUTH Authentication required")];
+        }
+        if op == Unknown || !arity(op, a.len()) {
+            if s.queue.is_some() {
+                s.dirty = true;
+            }
+            return vec![Reply::error(if op == Unknown {
+                "ERR unknown command"
+            } else {
+                ARITY
+            })];
+        }
+        if s.format == Format::Resp2
+            && s.members.count() > 0
+            && !matches!(
+                op,
+                Ping | Quit | Subscribe | Unsubscribe | Psubscribe | Punsubscribe
+            )
+        {
+            return vec![Reply::error("ERR command not allowed in subscribed mode")];
+        }
+        let now = self.now();
+        let reply = match op {
+            Quit => {
+                s.quit = true;
+                Reply::ok()
+            }
+            Watch if s.queue.is_some() => Reply::error("ERR WATCH inside MULTI is not allowed"),
+            Multi if s.queue.is_some() => Reply::error("ERR MULTI calls can not be nested"),
+            Multi => {
+                s.queue = Some(Vec::new());
+                s.dirty = false;
+                s.queued_bytes = 0;
+                Reply::ok()
+            }
+            Discard | Exec if s.queue.is_none() => {
+                Reply::error("ERR EXEC or DISCARD without MULTI")
+            }
+            Discard => {
+                s.queue = None;
+                self.unwatch(s);
+                Reply::ok()
+            }
+            Exec => {
+                let commands = s.queue.take().unwrap();
+                for (db, k, _) in &s.watches {
+                    self.dbs[*db].expire_key(k, now);
+                }
+                let invalid = s.watches.iter().any(|(_, _, v)| v.load(Ordering::Relaxed));
+                self.unwatch(s);
+                if s.dirty {
+                    Reply::error("EXECABORT Transaction discarded because of previous errors.")
+                } else if invalid {
+                    Reply::NullArray
+                } else {
+                    Reply::Array(commands.iter().map(|r| self.command(s, r, now)).collect())
+                }
+            }
+            _ if s.queue.is_some() => {
+                let q = s.queue.as_mut().unwrap();
+                s.queued_bytes = s
+                    .queued_bytes
+                    .saturating_add(a.iter().map(|v| v.len() + 32).sum::<usize>() + 32);
+                if matches!(
+                    op,
+                    Subscribe
+                        | Psubscribe
+                        | Unsubscribe
+                        | Punsubscribe
+                        | Hello
+                        | Auth
+                        | Unwatch
+                        | Save
+                ) || q.len() >= 4096
+                    || s.queued_bytes > wire::MAX_FRAME
+                {
+                    s.dirty = true;
+                    Reply::error("ERR command unavailable in transaction or queue limit reached")
+                } else {
+                    q.push(r);
+                    Reply::Simple("QUEUED")
+                }
+            }
+            Watch => {
+                for k in a {
+                    if !s.watches.iter().any(|(i, key, _)| *i == s.db && key == k) {
+                        let t = self.dbs[s.db].watch(k, now);
+                        s.watches.push((s.db, k.clone(), t));
+                    }
+                }
+                Reply::ok()
+            }
+            Unwatch => {
+                self.unwatch(s);
+                Reply::ok()
+            }
+            Subscribe | Psubscribe | Unsubscribe | Punsubscribe => {
+                return self.hub.membership(op, a, s.id, &s.peer, &mut s.members);
+            }
+            _ => self.command(s, &r, now),
+        };
+        vec![reply]
+    }
+    fn unwatch(&mut self, s: &mut Session) {
+        for (i, k, token) in s.watches.drain(..) {
+            drop(token);
+            self.dbs[i].release_watch(&k);
+        }
+    }
+}
+struct Session {
+    id: u64,
+    db: usize,
+    format: Format,
+    name: Option<Bytes>,
+    authed: bool,
+    quit: bool,
+    members: Membership,
+    peer: Peer,
+    watches: Vec<(usize, Bytes, Arc<AtomicBool>)>,
+    queue: Option<Vec<Request>>,
+    queued_bytes: usize,
+    dirty: bool,
+}
+impl Session {
+    fn authenticate(&mut self, expected: &Option<Bytes>, a: &[Bytes]) -> Reply {
+        let (user, pwd) = match a {
+            [p] => (b"default".as_slice(), p),
+            [u, p] => (u.as_ref(), p),
+            _ => return Reply::error(ARITY),
+        };
+        let ok = user == b"default"
+            && expected.as_ref().is_none_or(|e| {
+                e.len() == pwd.len()
+                    && e.iter().zip(pwd).fold(0u8, |diff, (&a, &b)| diff | (a ^ b)) == 0
+            });
+        if ok {
+            self.authed = true;
+            Reply::ok()
+        } else {
+            Reply::error("WRONGPASS invalid username-password pair")
+        }
+    }
+}
+fn bounds(op: Op) -> (usize, usize) {
+    use Op::*;
+    let any = usize::MAX;
+    match op {
+        Ping | Info => (0, 1),
+        Get | Getdel | Ttl | Pttl | Persist | Type | Hgetall | Hkeys | Hvals | Hlen | Smembers
+        | Scard | Incr | Decr | Select | Echo | Strlen | Keys | Expiretime | Pexpiretime => (1, 1),
+        Set => (2, any),
+        Setnx | Getset | Append | Hget | Hexists | Sismember | Incrby | Decrby | Publish => (2, 2),
+        Rvchanges => (3, 3),
+        Expire | Pexpire | Expireat | Pexpireat => (2, 4),
+        Hsetnx | Hincrby | Setex | Psetex => (3, 3),
+        Hset | Hmset => (3, any),
+        Hdel | Hmget | Sadd | Srem | Eval | Evalsha | Hscan | Sscan => (2, any),
+        Msetnx | Mset => (2, any),
+        Getex => (1, 3),
+        Mget | Del | Unlink | Exists | Subscribe | Psubscribe | Watch | Script | Client
+        | Pubsub | Scan => (1, any),
+        Auth => (1, 2),
+        Hello | Command | Unsubscribe | Punsubscribe => (0, any),
+        _ => (0, 0),
+    }
+}
+fn arity(op: Op, n: usize) -> bool {
+    let (min, max) = bounds(op);
+    (min..=max).contains(&n)
+        && match op {
+            Op::Mset | Op::Msetnx => n.is_multiple_of(2),
+            Op::Hset | Op::Hmset => !n.is_multiple_of(2),
+            _ => true,
+        }
+}
+fn command_info(op: Op) -> Reply {
+    if op == Op::Unknown {
+        return Reply::Null;
+    }
+    let (lo, hi) = bounds(op);
+    let arity = (lo + 1) as i64;
+    Reply::Array(vec![
+        Reply::Bulk(op.name().to_ascii_lowercase().into()),
+        Reply::Int(if lo == hi { arity } else { -arity }),
+        Reply::Array(vec![]),
+        Reply::Int(0),
+        Reply::Int(0),
+        Reply::Int(0),
+        Reply::Array(vec![]),
+        Reply::Array(vec![]),
+        Reply::Array(vec![]),
+        Reply::Array(vec![]),
+    ])
+}

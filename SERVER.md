@@ -1,0 +1,136 @@
+# RIVET server 0.2.0
+
+One Rust process serves Redis clients on port 6379 and native RVT/1 clients on port 6380. Both listeners share the same binary keyspace, transactions, TTLs, subscriptions and revision ring, so a value written through one protocol is immediately visible through the other. The embedded Rust API remains available for same-process access and optional Linux ring notifications. The HTTP adapter, `rivet-http`, is a separate executable with its own embedded table.
+
+## Start
+
+Unpack the Windows x64 or Linux x86-64 distribution. Run the server in one terminal and the client in another. Both ports default to loopback, and any stock Redis client can use the first port right away.
+
+~~~sh
+./rivet-server
+./rivet-cli SET device:42 session-a
+redis-cli -p 6379 GET device:42
+~~~
+
+On PowerShell use `.\rivet-server.exe` and `.\rivet-cli.exe`. Build from source with `cargo build --locked --release --features server,client --bins`. The Windows distribution links the C runtime statically, so it runs without extra redistributables. The Linux release also enables the embedded `uring` feature. Each download has a SHA-256 entry in the release checksums.
+
+| Setting | Default | Meaning |
+|---|---|---|
+| RIVET_REDIS_BIND | 127.0.0.1:6379 | RESP2/3 socket address |
+| RIVET_NATIVE_BIND | 127.0.0.1:6380 | RVT/1 socket address |
+| RIVET_PASSWORD_FILE | unset | Path to a shared password file. Trailing line breaks are removed. Takes precedence over RIVET_PASSWORD. |
+| RIVET_PASSWORD | unset | Shared default-user password, also supported by the native CLI |
+| RIVET_RING_CAPACITY | 4096 | Retained mutations per logical database |
+| RIVET_MAX_CLIENTS | 4096 | Concurrent connections across both ports |
+| RIVET_SNAPSHOT | unset | File for data, types and absolute TTLs. Its parent directory must exist and be writable. |
+| RIVET_SNAPSHOT_SECONDS | 60 | Snapshot interval when configured |
+
+To serve other machines, bind the listener to a private interface, set a password, and connect the hosts over a private network or an encrypted tunnel.
+
+### Podman Quadlet
+
+The release includes a Linux amd64 OCI image with the two static executables. For a rootless instance, run from a directory containing the OCI archive and the two files from `deploy/`:
+
+~~~sh
+podman load -i rivet-0.2.0-linux-amd64.oci.tar
+mkdir -p ~/.config/containers/systemd
+cp rivet.container rivet-data.volume ~/.config/containers/systemd/
+systemctl --user daemon-reload
+systemctl --user start rivet.service
+podman exec systemd-rivet /usr/bin/rivet-cli PING
+~~~
+
+The container is hardened out of the box: it runs read-only as UID 65532 with all capabilities dropped and `NoNewPrivileges`. The named volume holds the snapshot and its lock, so data survives container restarts. The unit uses host networking and the default loopback listeners; set addresses and credentials per host to expose a port beyond it. The image was tested with Podman 5.7.0, including recovery of a key from the named volume after stop and start, and the Quadlet 5.4.2 generator produced both user systemd services from the supplied files. The unit format is described in the [Podman Quadlet manual](https://docs.podman.io/en/latest/markdown/podman-systemd.unit.5.html).
+
+## Redis compatibility
+
+RESP2 and RESP3 support binary bulk arguments, pipelined requests, typed replies, connection authentication, HELLO negotiation and 16 logical databases. Both protocol adapters execute the same operations. `COMMAND INFO <name>` reports the available commands.
+
+| Area | Commands |
+|---|---|
+| Strings and keys | GET, SET, SETNX, SETEX, PSETEX, GETDEL, GETEX, GETSET, MGET, MSET, MSETNX, APPEND, STRLEN, INCR, DECR, INCRBY, DECRBY, DEL, UNLINK, EXISTS, TYPE |
+| Expiration | EXPIRE, PEXPIRE, EXPIREAT, PEXPIREAT, EXPIRETIME, PEXPIRETIME, TTL, PTTL, PERSIST. SET supports NX, XX, GET, KEEPTTL, EX, PX, EXAT and PXAT. |
+| Hashes and sets | HSET, HMSET, HSETNX, HGET, HMGET, HGETALL, HDEL, HKEYS, HVALS, HLEN, HEXISTS, HINCRBY, SADD, SREM, SMEMBERS, SISMEMBER, SCARD |
+| Pub/Sub | PUBLISH, SUBSCRIBE, UNSUBSCRIBE, PSUBSCRIBE, PUNSUBSCRIBE, PUBSUB NUMSUB / NUMPAT / CHANNELS |
+| Transactions and scripts | WATCH, UNWATCH, MULTI, EXEC, DISCARD, EVAL, EVALSHA, SCRIPT LOAD / EXISTS / FLUSH |
+| Discovery and administration | SCAN, HSCAN, SSCAN, KEYS, DBSIZE, SELECT, FLUSHDB, SAVE, LASTSAVE, TIME, INFO, PING, ECHO, QUIT, HELLO, AUTH, CLIENT ID / SETNAME / GETNAME / SETINFO, COMMAND / COUNT / INFO |
+
+Strings, hash fields, set members, Pub/Sub payloads and keys are binary-safe. SCAN-family commands accept MATCH and COUNT and complete in a single call. Lua 5.1 scripts can call the supported data operations and use KEYS and ARGV. Every execution runs with a 16 MiB heap and a 100 ms deadline, so a runaway script cannot stall the server. Script error semantics match Redis: writes performed before a runtime error are kept.
+
+RIVET works as a standalone Redis for LiveKit: two LiveKit nodes sharing one RIVET register independently, and rooms created on one node can be listed and deleted through the other.
+
+### Persistence and Pub/Sub
+
+Manual SAVE, periodic saves and graceful shutdown write a temporary file, sync it to disk and atomically replace the previous snapshot. An exclusive lock keeps two servers from sharing one snapshot file. On start, the server restores values, types and absolute TTLs. A shorter `RIVET_SNAPSHOT_SECONDS` keeps the snapshot closer to live state.
+
+Pub/Sub follows Redis delivery semantics. Every subscriber has a bounded delivery queue, so publishers stay fast: a subscriber that cannot keep up is disconnected instead of slowing everyone else, and can reconnect.
+
+## RVT/1 and Rust
+
+Enable the lightweight `client` feature for the Rust TCP client. Writes sent through a Redis client are visible here and vice versa.
+
+~~~rust
+use rivet_kv::{client::NativeClient, protocol::{Op, Reply}};
+
+fn main() -> std::io::Result<()> {
+    let mut worker = NativeClient::connect("127.0.0.1:6380")?;
+    let replies = worker.pipeline(&[
+        (Op::Set, &[b"device:42", b"session-a"]),
+        (Op::Get, &[b"device:42"]),
+    ])?;
+    assert_eq!(replies[1], Reply::Bulk("session-a".into()));
+    Ok(())
+}
+~~~
+
+Use a dedicated connection for Pub/Sub. Send SUBSCRIBE and receive one push acknowledgment per channel before reading deliveries. Use `set_timeout` to set socket deadlines. After an I/O or framing error, open a new connection.
+
+RVT/1 opens with four bytes `52 56 54 01`. Each request contains a one-byte opcode, a big-endian u16 argument count and a big-endian u32 length followed by bytes for each argument. PING, GET and SET have opcodes 1, 2 and 3. The append-only [opcode table](src/server/wire.rs) specifies the rest. One frame carries up to 16 MiB and 4,096 arguments. Requests pipeline without per-request acknowledgment, and replies keep request order on a command connection. The first byte of a reply selects its format:
+
+| Tag | Body |
+|---|---|
+| 0 | Null |
+| 1, 2, 4 | Status text, error text or binary value, prefixed by u32 byte length |
+| 3 | Signed big-endian i64 |
+| 5, 7, 8 | Array, set or push, with a u32 element count and recursively encoded items |
+| 6 | Map, with a u32 pair count followed by key/value replies |
+
+For a consistent view and subsequent changes, call RVSNAPSHOT once. It returns `[epoch, revision, values]`. RVREV returns `[epoch, revision]` without copying the database. RVCHANGES accepts `epoch revision limit` and returns ordered `[revision, key, value]` rows. A null value marks deletion. Advance to the last revision consumed. On LAGGED, acquire a fresh snapshot. Epochs distinguish server restarts and logical databases. Cursors describe data values. Use PTTL or PEXPIRETIME when an application also needs the expiration deadline.
+
+## Migrate from Redis
+
+Use `tools/migrate.py` with Python and redis-py 8.2.0. It migrates strings, hashes and sets with their exact absolute expiration times, and works with Redis 7 or later. Choose a maintenance window, drain clients and stop writes for the duration of copying and verification. Synchronize host clocks.
+
+1. Start a fresh RIVET with a writable snapshot path. Keep the Redis instance available.
+2. Set `RIVET_SOURCE_URL` and `RIVET_TARGET_URL` to the Redis endpoint and the RIVET RESP endpoint. Use environment variables for credentials.
+3. Run `python tools/migrate.py --db 0` for each required database. It inventories source types, refuses conflicting destination values, copies missing keys transactionally and re-reads both databases to compare types, bytes and absolute TTLs. Re-running the copy resumes from matching keys.
+4. Send SAVE to RIVET, point the clients' Redis address, password and database at RIVET, and restart the drained clients. For LiveKit, check that both nodes register and that a room created on one can be listed and deleted via the other.
+5. Before allowing writes, roll back by restoring the previous address. After new writes, drain again and reverse-copy to a **fresh** Redis database, verify, then point clients at that database.
+
+## Reproduce the checks
+
+~~~sh
+cargo test --locked --all-features
+cargo clippy --locked --all-features --all-targets -- -D warnings
+cargo build --locked --release --features server,client --bins
+python -m pip install redis==8.2.0
+python tests/verify_network.py --server target/release/rivet-server --cli target/release/rivet-cli --livekit /path/to/livekit-server
+python tests/verify_migration.py --server target/release/rivet-server --reference-port 16379
+~~~
+
+The migration test requires a **disposable** Redis 7+ on loopback, with empty databases 13 and 14. The network test runs two LiveKit nodes, a RIVET instance and clients on temporary local ports, and verifies the room lifecycle through both nodes.
+
+## Benchmarks
+
+Start a disposable password-free RIVET, then run `cargo run --locked --release --features client --example wire_bench -- 127.0.0.1:6379 127.0.0.1:6380`. It writes 1,024 benchmark keys on database 0. One TCP client alternates five runs per interface with pre-encoded requests, 64-byte payloads and response validation. It reports the median throughput and the median of the five p99 batch round-trip times at pipeline depths 1 and 64.
+
+Release measurements on Windows x64, Intel Core i9-10900KF, loopback TCP, with snapshots and authentication disabled:
+
+| Operation | Pipeline depth | RESP2 ops/s | RVT/1 ops/s | RESP2 p99 per batch | RVT/1 p99 per batch |
+|---|---:|---:|---:|---:|---:|
+| SET | 1 | 36,803 | 37,343 | 68.1 µs | 77.8 µs |
+| GET | 1 | 36,922 | 37,819 | 63.3 µs | 59.8 µs |
+| SET | 64 | 882,609 | 995,367 | 124.9 µs | 119.8 µs |
+| GET | 64 | 1,209,547 | 1,396,497 | 106.6 µs | 101.2 µs |
+
+Both listeners used the same RIVET release engine. Redis 7.2.11 served as the independent reference for compatibility and bidirectional migration.

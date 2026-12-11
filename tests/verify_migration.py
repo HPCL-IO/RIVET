@@ -1,0 +1,54 @@
+"""Uses a disposable, empty Redis 7+ with databases 13 and 14 and a fresh RIVET process."""
+import argparse
+import os
+from pathlib import Path
+import sys
+import tempfile
+
+import redis
+from verify_network import port, process, test_redis, wait_for
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+from migrate import copy
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--server", type=Path, required=True)
+    parser.add_argument("--reference-port", type=int, required=True)
+    args = parser.parse_args()
+    source = redis.Redis(port=args.reference_port, db=13, protocol=2)
+    rollback = redis.Redis(port=args.reference_port, db=14, protocol=2)
+    assert not source.dbsize() and not rollback.dbsize(), "use new, empty test databases"
+    test_redis(source, redis.Redis(port=args.reference_port, db=13, protocol=3))
+    rp, np = port(), port()
+    env = dict(os.environ, RIVET_REDIS_BIND=f"127.0.0.1:{rp}", RIVET_NATIVE_BIND=f"127.0.0.1:{np}")
+    with tempfile.TemporaryDirectory() as tmp, process(args.server.resolve(), [], env, Path(tmp) / "server.log") as child:
+        target = redis.Redis(port=rp, db=13, protocol=2)
+        wait_for(target.ping, [child])
+        source.set(b"absolute-ttl", b"survives", ex=120)
+        source.rpush(b"unsupported-list", b"item")
+        try:
+            copy(source, target)
+        except ValueError as error:
+            assert "unsupported" in str(error) and not target.dbsize()
+        else:
+            raise AssertionError("incompatible types were silently skipped")
+        source.delete(b"unsupported-list")
+        assert copy(source, target) > 0
+        assert copy(source, target) == 0
+        assert copy(target, rollback) > 0
+        assert source.pexpiretime("absolute-ttl") == target.pexpiretime("absolute-ttl") == rollback.pexpiretime("absolute-ttl")
+        target.set("cas", "different")
+        try:
+            copy(source, target)
+        except ValueError as error:
+            assert "conflicting" in str(error) and target.get("cas") == b"different"
+        else:
+            raise AssertionError("conflicting destination was overwritten")
+    print(f"Redis {source.info('server')['redis_version']}: reference contracts, migration, retry, exact TTLs, rollback and conflict handling passed")
+
+
+if __name__ == "__main__":
+    main()
+

@@ -1,0 +1,20 @@
+[Unit]
+Description=RIVET key-value and event server
+
+[Container]
+Image=localhost/rivet:0.2.0
+Pull=never
+Network=host
+Volume=rivet-data.volume:/data:U
+Environment=RIVET_SNAPSHOT=/data/state.rvt
+NoNewPrivileges=true
+ReadOnly=true
+DropCapability=ALL
+
+[Service]
+Restart=on-failure
+TimeoutStopSec=90
+
+[Install]
+WantedBy=default.target
+

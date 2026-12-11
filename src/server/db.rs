@@ -1,0 +1,676 @@
+use super::wire::{Op, Reply};
+use crate::State;
+use bytes::Bytes;
+use imbl::{HashMap as Fields, HashSet as Members};
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeSet, HashMap, VecDeque};
+use std::sync::{
+    Arc, Weak,
+    atomic::{AtomicBool, Ordering},
+};
+
+#[derive(Clone, Serialize, Deserialize)]
+pub(super) enum Object {
+    String(Bytes),
+    Hash(Fields<Bytes, Bytes>),
+    Set(Members<Bytes>),
+}
+impl Object {
+    fn name(&self) -> &'static str {
+        match self {
+            Self::String(_) => "string",
+            Self::Hash(_) => "hash",
+            Self::Set(_) => "set",
+        }
+    }
+    fn reply(&self) -> Reply {
+        match self {
+            Self::String(b) => Reply::Bulk(b.clone()),
+            Self::Hash(h) => Reply::Map(
+                h.iter()
+                    .map(|(k, v)| (Reply::Bulk(k.clone()), Reply::Bulk(v.clone())))
+                    .collect(),
+            ),
+            Self::Set(s) => Reply::Set(s.iter().cloned().map(Reply::Bulk).collect()),
+        }
+    }
+}
+pub(super) struct Db {
+    epoch: Bytes,
+    pub data: State<Bytes, Object>,
+    pub deadlines: HashMap<Bytes, i64>,
+    due: BTreeSet<(i64, Bytes)>,
+    watches: HashMap<Bytes, Weak<AtomicBool>>,
+}
+pub(super) const WRONG: &str = "WRONGTYPE Operation against a key holding the wrong kind of value";
+pub(super) const ARITY: &str = "ERR wrong number of arguments";
+pub(super) const SYNTAX: &str = "ERR syntax error";
+const INTEGER: &str = "ERR value is not an integer or out of range";
+type Result<T> = std::result::Result<T, &'static str>;
+pub(super) fn integer(b: &[u8]) -> Result<i64> {
+    let s = std::str::from_utf8(b).map_err(|_| INTEGER)?;
+    if s.starts_with('+') || s.starts_with("-0") || (s.len() > 1 && s.starts_with('0')) {
+        return Err(INTEGER);
+    }
+    s.parse().map_err(|_| INTEGER)
+}
+pub(super) fn eq(b: &[u8], s: &[u8]) -> bool {
+    b.eq_ignore_ascii_case(s)
+}
+fn collection<T>(items: T) -> Reply
+where
+    T: IntoIterator<Item = Bytes>,
+{
+    Reply::Array(items.into_iter().map(Reply::Bulk).collect())
+}
+fn string(v: Option<&Object>) -> Result<Option<Bytes>> {
+    match v {
+        Some(Object::String(b)) => Ok(Some(b.clone())),
+        None => Ok(None),
+        _ => Err(WRONG),
+    }
+}
+fn optional(v: Option<Bytes>) -> Reply {
+    v.map(Reply::Bulk).unwrap_or(Reply::Null)
+}
+
+pub(super) fn glob(pattern: &[u8], text: &[u8]) -> bool {
+    fn token(p: &[u8], ch: u8) -> (usize, bool) {
+        match p[0] {
+            b'?' => (1, true),
+            b'\\' if p.len() > 1 => (2, ch == p[1]),
+            b'[' => {
+                let mut i = 1;
+                let neg = p.get(i) == Some(&b'^');
+                i += usize::from(neg);
+                let mut found = false;
+                while i < p.len() && p[i] != b']' {
+                    if p[i] == b'\\' && i + 1 < p.len() {
+                        i += 1;
+                        found |= ch == p[i];
+                        i += 1;
+                    } else if i + 2 < p.len() && p[i + 1] == b'-' {
+                        found |= (p[i].min(p[i + 2])..=p[i].max(p[i + 2])).contains(&ch);
+                        i += 3;
+                    } else {
+                        found |= ch == p[i];
+                        i += 1;
+                    }
+                }
+                (i + usize::from(i < p.len()), found != neg)
+            }
+            x => (1, x == ch),
+        }
+    }
+    let (mut i, mut j, mut star) = (0, 0, None);
+    while j < text.len() {
+        if pattern.get(i) == Some(&b'*') {
+            i += 1;
+            star = Some((i, j));
+            continue;
+        }
+        if i < pattern.len() {
+            let (step, ok) = token(&pattern[i..], text[j]);
+            if ok {
+                i += step;
+                j += 1;
+                continue;
+            }
+        }
+        match star {
+            Some((pos, consumed)) if consumed < text.len() => {
+                j = consumed + 1;
+                i = pos;
+                star = Some((i, j));
+            }
+            _ => return false,
+        }
+    }
+    pattern[i..].iter().all(|x| *x == b'*')
+}
+impl Db {
+    pub fn new(capacity: usize, epoch: Bytes) -> Self {
+        Self {
+            epoch,
+            data: State {
+                entries: HashMap::new(),
+                events: VecDeque::new(),
+                capacity,
+                revision: 0,
+            },
+            deadlines: HashMap::new(),
+            due: BTreeSet::new(),
+            watches: HashMap::new(),
+        }
+    }
+    fn changed(&mut self, k: &Bytes) {
+        if let Some(t) = self.watches.remove(k).and_then(|t| t.upgrade()) {
+            t.store(true, Ordering::Relaxed);
+        }
+    }
+    pub fn watch(&mut self, k: &Bytes, now: i64) -> Arc<AtomicBool> {
+        self.expire_key(k, now);
+        if let Some(t) = self.watches.get(k).and_then(Weak::upgrade) {
+            return t;
+        }
+        let t = Arc::new(AtomicBool::new(false));
+        self.watches.insert(k.clone(), Arc::downgrade(&t));
+        t
+    }
+    pub fn release_watch(&mut self, k: &Bytes) {
+        if self.watches.get(k).is_some_and(|v| v.strong_count() == 0) {
+            self.watches.remove(k);
+        }
+    }
+    fn set_deadline(&mut self, k: &Bytes, new: Option<i64>) {
+        if let Some(old) = self.deadlines.remove(k) {
+            self.due.remove(&(old, k.clone()));
+        }
+        if let Some(at) = new {
+            self.deadlines.insert(k.clone(), at);
+            self.due.insert((at, k.clone()));
+        }
+    }
+    pub fn store(&mut self, k: &Bytes, v: Object, until: Option<i64>) {
+        self.set_deadline(k, until);
+        self.changed(k);
+        self.data.put(k.clone(), v);
+    }
+    fn update(&mut self, k: &Bytes, v: Object) {
+        let ttl = self.deadlines.get(k).copied();
+        self.store(k, v, ttl);
+    }
+    fn delete(&mut self, k: &Bytes) -> bool {
+        if self.data.take(k).is_none() {
+            return false;
+        }
+        self.set_deadline(k, None);
+        self.changed(k);
+        true
+    }
+    pub fn expire_key(&mut self, k: &Bytes, now: i64) {
+        if self.deadlines.get(k).is_some_and(|d| *d <= now) {
+            self.delete(k);
+        }
+    }
+    pub fn expire_due(&mut self, now: i64, max: usize) {
+        for _ in 0..max {
+            match self.due.first() {
+                Some((at, k)) if *at <= now => {
+                    let k = k.clone();
+                    self.delete(&k);
+                }
+                _ => break,
+            }
+        }
+    }
+    fn get(&self, k: &Bytes) -> Option<&Object> {
+        self.data.entries.get(k).map(|v| &v.value)
+    }
+    fn ttl(&self, k: &Bytes, now: i64) -> i64 {
+        if !self.data.entries.contains_key(k) {
+            return -2;
+        }
+        self.deadlines.get(k).map(|v| v - now).unwrap_or(-1)
+    }
+    pub fn run(&mut self, op: Op, a: &[Bytes], now: i64) -> Result<Reply> {
+        use Op::*;
+        if let Some(k) = a.first() {
+            self.expire_key(k, now);
+        }
+        match op {
+            Dbsize if a.is_empty() => {
+                self.expire_due(now, usize::MAX);
+                Ok(Reply::Int(self.data.entries.len() as i64))
+            }
+            Flushdb if a.is_empty() => {
+                let keys: Vec<_> = self.data.entries.keys().cloned().collect();
+                for k in keys {
+                    self.delete(&k);
+                }
+                Ok(Reply::ok())
+            }
+            Get | Getdel | Strlen if a.len() == 1 => {
+                let v = string(self.get(&a[0]))?;
+                if op == Getdel {
+                    self.delete(&a[0]);
+                }
+                Ok(if op == Strlen {
+                    Reply::Int(v.map_or(0, |b| b.len() as i64))
+                } else {
+                    optional(v)
+                })
+            }
+            Set if a.len() >= 2 => self.set(a, now),
+            Setnx | Getset if a.len() == 2 => {
+                if op == Setnx && self.get(&a[0]).is_some() {
+                    return Ok(Reply::Int(0));
+                }
+                let old = if op == Getset {
+                    optional(string(self.get(&a[0]))?)
+                } else {
+                    Reply::Int(1)
+                };
+                self.store(&a[0], Object::String(a[1].clone()), None);
+                Ok(old)
+            }
+            Setex | Psetex if a.len() == 3 => {
+                let at = deadline(op == Setex, false, &a[1], now, true)?;
+                self.store(&a[0], Object::String(a[2].clone()), Some(at));
+                Ok(Reply::ok())
+            }
+            Mget if !a.is_empty() => Ok(Reply::Array(
+                a.iter()
+                    .map(|k| {
+                        self.expire_key(k, now);
+                        optional(string(self.get(k)).ok().flatten())
+                    })
+                    .collect(),
+            )),
+            Mset | Msetnx if !a.is_empty() && a.len().is_multiple_of(2) => {
+                if op == Msetnx
+                    && a.chunks_exact(2).any(|p| {
+                        self.expire_key(&p[0], now);
+                        self.get(&p[0]).is_some()
+                    })
+                {
+                    return Ok(Reply::Int(0));
+                }
+                for pair in a.chunks_exact(2) {
+                    self.store(&pair[0], Object::String(pair[1].clone()), None);
+                }
+                Ok(if op == Mset {
+                    Reply::ok()
+                } else {
+                    Reply::Int(1)
+                })
+            }
+            Del | Unlink | Exists if !a.is_empty() => {
+                let mut n = 0;
+                for k in a {
+                    self.expire_key(k, now);
+                    n += i64::from(if op == Exists {
+                        self.get(k).is_some()
+                    } else {
+                        self.delete(k)
+                    });
+                }
+                Ok(Reply::Int(n))
+            }
+            Type if a.len() == 1 => Ok(Reply::Simple(self.get(&a[0]).map_or("none", Object::name))),
+            Incr | Decr | Incrby | Decrby
+                if a.len() == if matches!(op, Incr | Decr) { 1 } else { 2 } =>
+            {
+                let n = string(self.get(&a[0]))?
+                    .as_deref()
+                    .map(integer)
+                    .transpose()?
+                    .unwrap_or(0);
+                let delta = if a.len() == 2 { integer(&a[1])? } else { 1 };
+                let next = if matches!(op, Decr | Decrby) {
+                    n.checked_sub(delta)
+                } else {
+                    n.checked_add(delta)
+                }
+                .ok_or(INTEGER)?;
+                self.update(&a[0], Object::String(next.to_string().into()));
+                Ok(Reply::Int(next))
+            }
+            Append if a.len() == 2 => {
+                let val = string(self.get(&a[0]))?.unwrap_or_default();
+                let n = val
+                    .len()
+                    .checked_add(a[1].len())
+                    .filter(|n| *n <= super::wire::MAX_FRAME)
+                    .ok_or("ERR value too large")?;
+                let mut out = Vec::with_capacity(n);
+                out.extend(val);
+                out.extend_from_slice(&a[1]);
+                self.update(&a[0], Object::String(out.into()));
+                Ok(Reply::Int(n as i64))
+            }
+            Ttl | Pttl | Expiretime | Pexpiretime if a.len() == 1 => {
+                let relative = self.ttl(&a[0], now);
+                let result = match op {
+                    Ttl if relative >= 0 => (relative.saturating_add(500)) / 1000,
+                    Expiretime if relative >= 0 => self.deadlines[&a[0]] / 1000,
+                    Pexpiretime if relative >= 0 => self.deadlines[&a[0]],
+                    _ => relative,
+                };
+                Ok(Reply::Int(result))
+            }
+            Expire | Pexpire | Expireat | Pexpireat if (2..=4).contains(&a.len()) => {
+                let at = deadline(
+                    matches!(op, Expire | Expireat),
+                    matches!(op, Expireat | Pexpireat),
+                    &a[1],
+                    now,
+                    false,
+                )?;
+                let (mut nx, mut xx, mut gt, mut lt) = (false, false, false, false);
+                for opt in &a[2..] {
+                    if eq(opt, b"NX") {
+                        nx = true;
+                    } else if eq(opt, b"XX") {
+                        xx = true;
+                    } else if eq(opt, b"GT") {
+                        gt = true;
+                    } else if eq(opt, b"LT") {
+                        lt = true;
+                    } else {
+                        return Err(SYNTAX);
+                    }
+                }
+                if nx && (xx || gt || lt) || gt && lt {
+                    return Err(SYNTAX);
+                }
+                let old = self.deadlines.get(&a[0]).copied();
+                let Some(v) = self.get(&a[0]).cloned() else {
+                    return Ok(Reply::Int(0));
+                };
+                if nx && old.is_some()
+                    || xx && old.is_none()
+                    || gt && at <= old.unwrap_or(i64::MAX)
+                    || lt && at >= old.unwrap_or(i64::MAX)
+                {
+                    return Ok(Reply::Int(0));
+                }
+                if at <= now {
+                    self.delete(&a[0]);
+                } else {
+                    self.store(&a[0], v, Some(at));
+                }
+                Ok(Reply::Int(1))
+            }
+            Persist if a.len() == 1 => {
+                if self.deadlines.contains_key(&a[0]) {
+                    let val = self.get(&a[0]).unwrap().clone();
+                    self.store(&a[0], val, None);
+                    Ok(Reply::Int(1))
+                } else {
+                    Ok(Reply::Int(0))
+                }
+            }
+            Getex if !a.is_empty() => {
+                let val = string(self.get(&a[0]))?;
+                let ttl = match &a[1..] {
+                    [] => return Ok(optional(val)),
+                    [w] if eq(w, b"PERSIST") => None,
+                    [w, n] => Some(named_deadline(w, n, now)?),
+                    _ => return Err(SYNTAX),
+                };
+                if let Some(v) = &val {
+                    self.store(&a[0], Object::String(v.clone()), ttl);
+                    self.expire_key(&a[0], now);
+                }
+                Ok(optional(val))
+            }
+            Hset | Hmset | Hsetnx | Hincrby | Hget | Hmget | Hdel | Hgetall | Hkeys | Hvals
+            | Hlen | Hexists | Hscan => self.hash(op, a),
+            Sadd | Srem | Smembers | Sismember | Scard | Sscan => self.set_members(op, a),
+            Rvrev if a.is_empty() => Ok(Reply::Array(vec![
+                Reply::Bulk(self.epoch.clone()),
+                Reply::Int(self.data.revision as i64),
+            ])),
+            Rvsnapshot if a.is_empty() => {
+                self.expire_due(now, usize::MAX);
+                Ok(Reply::Array(vec![
+                    Reply::Bulk(self.epoch.clone()),
+                    Reply::Int(self.data.revision as i64),
+                    Reply::Map(
+                        self.data
+                            .entries
+                            .iter()
+                            .map(|(key, e)| (Reply::Bulk(key.clone()), e.value.reply()))
+                            .collect(),
+                    ),
+                ]))
+            }
+            Rvchanges if a.len() == 3 => {
+                if a[0] != self.epoch {
+                    return Err("LAGGED table epoch changed");
+                }
+                let a = &a[1..];
+                let seen = u64::try_from(integer(&a[0])?).map_err(|_| INTEGER)?;
+                let limit = usize::try_from(integer(&a[1])?)
+                    .map_err(|_| INTEGER)?
+                    .min(4096);
+                let oldest = self.data.revision - self.data.events.len() as u64;
+                if seen < oldest || seen > self.data.revision {
+                    return Ok(Reply::Error(format!(
+                        "LAGGED earliest_cursor {oldest} latest {}",
+                        self.data.revision
+                    )));
+                }
+                Ok(Reply::Array(
+                    self.data
+                        .events
+                        .range((seen - oldest) as usize..)
+                        .take(limit)
+                        .map(|c| {
+                            Reply::Array(vec![
+                                Reply::Int(c.revision as i64),
+                                Reply::Bulk(c.key.clone()),
+                                c.value.as_ref().map(Object::reply).unwrap_or(Reply::Null),
+                            ])
+                        })
+                        .collect(),
+                ))
+            }
+            Keys if a.len() == 1 => {
+                self.expire_due(now, usize::MAX);
+                Ok(collection(
+                    self.data.entries.keys().filter(|k| glob(&a[0], k)).cloned(),
+                ))
+            }
+            Scan if !a.is_empty() => {
+                self.expire_due(now, usize::MAX);
+                let pat = scan_options(a)?;
+                Ok(scan_result(
+                    self.data.entries.keys().filter(|k| glob(pat, k)).cloned(),
+                ))
+            }
+            _ => Err(ARITY),
+        }
+    }
+    fn set(&mut self, a: &[Bytes], now: i64) -> Result<Reply> {
+        let (mut nx, mut xx, mut get, mut keep, mut ttl) = (false, false, false, false, None);
+        let mut i = 2;
+        while i < a.len() {
+            let w = &a[i];
+            i += 1;
+            if eq(w, b"NX") {
+                nx = true;
+            } else if eq(w, b"XX") {
+                xx = true;
+            } else if eq(w, b"GET") {
+                get = true;
+            } else if eq(w, b"KEEPTTL") {
+                keep = true;
+            } else {
+                if ttl.is_some() {
+                    return Err(SYNTAX);
+                }
+                ttl = Some(named_deadline(w, a.get(i).ok_or(SYNTAX)?, now)?);
+                i += 1;
+            }
+        }
+        if nx && xx || keep && ttl.is_some() {
+            return Err(SYNTAX);
+        }
+        let old = self.get(&a[0]);
+        let previous = if get {
+            optional(string(old)?)
+        } else {
+            Reply::Null
+        };
+        if nx && old.is_some() || xx && old.is_none() {
+            return Ok(previous);
+        }
+        if keep {
+            ttl = self.deadlines.get(&a[0]).copied();
+        }
+        self.store(&a[0], Object::String(a[1].clone()), ttl);
+        self.expire_key(&a[0], now);
+        Ok(if get { previous } else { Reply::ok() })
+    }
+    fn hash(&mut self, op: Op, a: &[Bytes]) -> Result<Reply> {
+        use Op::*;
+        let k = a.first().ok_or(ARITY)?;
+        let h = match self.get(k) {
+            None => Fields::new(),
+            Some(Object::Hash(h)) => h.clone(),
+            _ => return Err(WRONG),
+        };
+        match op {
+            Hget | Hexists if a.len() == 2 => Ok(if op == Hget {
+                optional(h.get(&a[1]).cloned())
+            } else {
+                Reply::Int(h.contains_key(&a[1]) as i64)
+            }),
+            Hmget if a.len() >= 2 => Ok(Reply::Array(
+                a[1..].iter().map(|f| optional(h.get(f).cloned())).collect(),
+            )),
+            Hgetall if a.len() == 1 => Ok(Object::Hash(h).reply()),
+            Hkeys if a.len() == 1 => Ok(collection(h.keys().cloned())),
+            Hvals if a.len() == 1 => Ok(collection(h.values().cloned())),
+            Hlen if a.len() == 1 => Ok(Reply::Int(h.len() as i64)),
+            Hset | Hmset | Hsetnx
+                if a.len() >= 3 && a.len() % 2 == 1 && (op != Hsetnx || a.len() == 3) =>
+            {
+                if op == Hsetnx && h.contains_key(&a[1]) {
+                    return Ok(Reply::Int(0));
+                }
+                let mut h = h;
+                let mut added = 0;
+                for p in a[1..].chunks_exact(2) {
+                    added += i64::from(h.insert(p[0].clone(), p[1].clone()).is_none());
+                }
+                self.update(k, Object::Hash(h));
+                Ok(if op == Hmset {
+                    Reply::ok()
+                } else {
+                    Reply::Int(added)
+                })
+            }
+            Hincrby if a.len() == 3 => {
+                let next = h
+                    .get(&a[1])
+                    .map(|v| integer(v))
+                    .transpose()?
+                    .unwrap_or(0)
+                    .checked_add(integer(&a[2])?)
+                    .ok_or(INTEGER)?;
+                let mut h = h;
+                h.insert(a[1].clone(), next.to_string().into());
+                self.update(k, Object::Hash(h));
+                Ok(Reply::Int(next))
+            }
+            Hdel if a.len() >= 2 => {
+                let mut h = h;
+                let n = a[1..].iter().filter(|f| h.remove(*f).is_some()).count() as i64;
+                if n > 0 {
+                    if h.is_empty() {
+                        self.delete(k);
+                    } else {
+                        self.update(k, Object::Hash(h));
+                    }
+                }
+                Ok(Reply::Int(n))
+            }
+            Hscan if a.len() >= 2 => {
+                let pat = scan_options(&a[1..])?;
+                Ok(scan_result(
+                    h.iter()
+                        .filter(|(f, _)| glob(pat, f))
+                        .flat_map(|(f, v)| [f.clone(), v.clone()]),
+                ))
+            }
+            _ => Err(ARITY),
+        }
+    }
+    fn set_members(&mut self, op: Op, a: &[Bytes]) -> Result<Reply> {
+        use Op::*;
+        let k = a.first().ok_or(ARITY)?;
+        let s = match self.get(k) {
+            None => Members::new(),
+            Some(Object::Set(s)) => s.clone(),
+            _ => return Err(WRONG),
+        };
+        match op {
+            Smembers if a.len() == 1 => Ok(Object::Set(s).reply()),
+            Scard if a.len() == 1 => Ok(Reply::Int(s.len() as i64)),
+            Sismember if a.len() == 2 => Ok(Reply::Int(s.contains(&a[1]) as i64)),
+            Sadd | Srem if a.len() >= 2 => {
+                let mut s = s;
+                let mut n = 0;
+                for v in &a[1..] {
+                    n += i64::from(if op == Sadd {
+                        s.insert(v.clone()).is_none()
+                    } else {
+                        s.remove(v).is_some()
+                    });
+                }
+                if n > 0 {
+                    if s.is_empty() {
+                        self.delete(k);
+                    } else {
+                        self.update(k, Object::Set(s));
+                    }
+                }
+                Ok(Reply::Int(n))
+            }
+            Sscan if a.len() >= 2 => {
+                let pat = scan_options(&a[1..])?;
+                Ok(scan_result(s.iter().filter(|v| glob(pat, v)).cloned()))
+            }
+            _ => Err(ARITY),
+        }
+    }
+}
+fn deadline(seconds: bool, absolute: bool, n: &Bytes, now: i64, positive: bool) -> Result<i64> {
+    let val = integer(n)?;
+    if positive && val <= 0 {
+        return Err("ERR invalid expire time");
+    }
+    let delta = val
+        .checked_mul(if seconds { 1000 } else { 1 })
+        .ok_or(INTEGER)?;
+    if absolute {
+        Ok(delta)
+    } else {
+        now.checked_add(delta).ok_or(INTEGER)
+    }
+}
+fn named_deadline(w: &Bytes, n: &Bytes, now: i64) -> Result<i64> {
+    if ![b"EX".as_slice(), b"PX", b"EXAT", b"PXAT"]
+        .iter()
+        .any(|v| eq(w, v))
+    {
+        return Err(SYNTAX);
+    }
+    deadline(
+        eq(w, b"EX") || eq(w, b"EXAT"),
+        eq(w, b"EXAT") || eq(w, b"PXAT"),
+        n,
+        now,
+        true,
+    )
+}
+fn scan_options(a: &[Bytes]) -> Result<&[u8]> {
+    if integer(&a[0])? < 0 || a.len() % 2 != 1 {
+        return Err(SYNTAX);
+    }
+    let mut pat = b"*".as_slice();
+    for pair in a[1..].chunks_exact(2) {
+        if eq(&pair[0], b"MATCH") {
+            pat = &pair[1];
+        } else if !eq(&pair[0], b"COUNT") || integer(&pair[1])? <= 0 {
+            return Err(SYNTAX);
+        }
+    }
+    Ok(pat)
+}
+fn scan_result(vals: impl IntoIterator<Item = Bytes>) -> Reply {
+    Reply::Array(vec![Reply::text("0"), collection(vals)])
+}
