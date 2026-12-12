@@ -183,7 +183,7 @@ def portable_pe(data):
                 break
             name_at = offset(name_rva)
             dll = data[name_at:data.index(b"\0", name_at)].lower()
-            if dll.startswith((b"vcruntime", b"msvcp", b"concrt", b"ucrtbase", b"api-ms-win-crt-")):
+            if dll.startswith((b"vcruntime", b"msvcr", b"msvcp", b"concrt", b"ucrtbase", b"api-ms-win-crt-")):
                 raise ValueError(f"Windows release requires a dynamic C runtime: {dll.decode()}")
 
 
