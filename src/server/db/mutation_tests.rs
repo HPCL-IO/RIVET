@@ -116,3 +116,27 @@ fn borrowed_reads_preserve_heat_and_defer_expiration_before_touching_the_session
     assert_eq!(db.sequence, before);
     db.end_transaction(false);
 }
+
+#[test]
+fn replacing_heap_strings_preserves_snapshot_watch_and_history() {
+    use Op::*;
+    let mut db = Db::new(2, "epoch".into());
+    let key = Bytes::from_static(b"key");
+    call(&mut db, Set, &["key", "old"], 0);
+    let snapshot = db.data.entries.clone();
+    let watch = db.watch(&key, 0);
+    call(&mut db, Set, &["key", "new"], 1);
+    call(&mut db, Set, &["key", "new"], 2);
+
+    assert!(watch.load(Ordering::Relaxed));
+    assert_eq!(snapshot.get(&key).unwrap().revision, 1);
+    assert_eq!(snapshot.get(&key).unwrap().value.reply(), Reply::text("old"));
+    assert_eq!(db.key_revision(&key), 3);
+    assert_eq!(db.data.events.len(), 2);
+    for (revision, change) in (2..=3).zip(&db.data.events) {
+        assert_eq!(change.revision, revision);
+        assert_eq!(change.key, key);
+        assert_eq!(change.value.as_ref().unwrap().reply(), Reply::text("new"));
+    }
+    assert_eq!(call(&mut db, ObjectInfo, &["FREQ", "key"], 2), Reply::Int(3));
+}

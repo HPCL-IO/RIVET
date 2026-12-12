@@ -547,8 +547,58 @@ impl Db {
         self.sequence = next;
         Some(result)
     }
+    fn set_heap_string(&mut self, key: &Bytes, value: &Bytes) -> bool {
+        if self.tier.is_some()
+            || self.transaction.is_some()
+            || self.journal_keys.is_some()
+            || self.replica_keys.is_some()
+            || self.key_events.is_some()
+            || self.memory_bytes.is_some()
+            || (!self.deadlines.is_empty() && self.deadlines.contains_key(key))
+        {
+            return false;
+        }
+
+        let revision = self
+            .data
+            .revision
+            .checked_add(1)
+            .expect("revision exhausted");
+        match self.data.entries.get_mut(key) {
+            Some(entry) => {
+                let Object::String(super::tier::Blob::Heap(stored)) = &mut entry.value else {
+                    return false;
+                };
+                *stored = value.clone();
+                entry.revision = revision;
+            }
+            None => {
+                self.data.entries.insert(
+                    key.clone(),
+                    crate::Entry {
+                        revision,
+                        value: Object::string(value.clone()),
+                    },
+                );
+            }
+        }
+
+        self.trim_element_history();
+        self.changed(key);
+        let event = Object::string(value.clone());
+        self.feed_update(key, Some(&event));
+        self.data.append(key.clone(), Some(event));
+        self.sequence = self.sequence.wrapping_add(1);
+        super::memory::Access::observe_present(&mut self.heat, key, self.sequence);
+        true
+    }
     pub fn run(&mut self, op: Op, a: &[Bytes], now: i64) -> Result<Reply> {
         use Op::*;
+        if let (Set, [key, value]) = (op, a)
+            && self.set_heap_string(key, value)
+        {
+            return Ok(Reply::ok());
+        }
         if op == Get
             && let [key] = a
             && let Some(reply) = self.get_borrowed(key, now)
