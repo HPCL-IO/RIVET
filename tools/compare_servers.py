@@ -137,7 +137,7 @@ def measure(args):
                 run("rm", "-f", name, check=False)
         data["completed_rounds"] = round_id + 1
         if args.out:
-            args.out.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+            args.out.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8", newline="\n")
 
     for record in data["servers"].values():
         summary = {}
@@ -174,4 +174,4 @@ if __name__ == "__main__":
     a = p.parse_args()
     if min(a.requests, a.connections, a.pipeline, a.keys, a.bytes, a.runs, a.warmup) < 1:
         p.error("workload parameters must be positive")
-    a.out.write_text(json.dumps(measure(a), indent=2) + "\n", encoding="utf-8")
+    a.out.write_text(json.dumps(measure(a), indent=2) + "\n", encoding="utf-8", newline="\n")

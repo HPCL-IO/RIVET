@@ -16,6 +16,8 @@ python tools/compare_servers.py \
 
 Each round runs every server once, rotating the first position so all five occupy every position across five rounds. Each sample starts a fresh server, warms the keyspace with SET, checks DBSIZE, then measures SET and GET separately. The JSON records image IDs, RIVET binary hashes, CPU topology, run order, raw requests per second and per-run latency percentiles. The combined SET/GET interval also records the server's user and kernel CPU seconds, the host's one-minute load average and busy percentages on the pinned logical CPUs. Each summary reports the minimum, median and maximum over measured runs. The p99 summary takes the median of the individual runs' p99 response latencies. Use `--rivet-only` for a shorter paired iteration.
 
+Redis Benchmark 8.10.5 times a pipeline from writing the batch until the first readable response. It records that measurement for the replies in the batch. A depth-one run measures single outstanding requests on each connection. [Redis Benchmark source](https://github.com/redis/redis/blob/8.10.5/src/redis-benchmark.c)
+
 ## Instruction profile
 
 The Linux static release is stripped. Build a second copy of the same revision with its function symbols. Use the production toolchain, feature set, target and environment from [RELEASING.md](../RELEASING.md). The following wrapper changes the final server link and reuses the same optimized dependency objects.
@@ -61,3 +63,14 @@ Wait for the server to accept connections before starting the warm-up. When runn
 At `9b640a6`, the production and symbolized text sections shared SHA-256 `dbe10f2d2e6d4da0f841873eb7085e97617b95a6b864e149a6eda70431aea573`. Callgrind 3.24.0 counted 267,489,872 instructions for 20,000 SET requests and 154,006,926 for 20,000 GET requests. For SET, `Db::store_elements` accounted for 31.77% inclusive, `Db::expire_key` for 16.97% and `Db::record_access` for 16.56%. The SipHash write routine accounted for 16.21% of SET instructions directly. For GET, RESP request parsing accounted for 16.06% inclusive, expiry checks for 14.99% and journal commit handling for 11.32%. Replication recording consumed 6.48% of GET instructions directly. [SET profile](results/profile-9b640a6/set.callgrind.gz) · [GET profile](results/profile-9b640a6/get.callgrind.gz)
 
 At `9429519`, both text sections shared SHA-256 `2c728895268917ed95667f901e2c11c4138d3db43690be4910d238167aba2fd1`. The same workload required 108,299,770 instructions for SET and 78,079,737 for GET, a 59.51% and 49.30% reduction respectively. SET spent 39.98% of its remaining instructions in `Db::store_elements` inclusive. GET spent 13.37% in RESP request parsing, 9.89% checking expiration and 8.92% in administrator command accounting, including callees. [SET profile](results/profile-9429519/set.callgrind.gz) · [GET profile](results/profile-9429519/get.callgrind.gz)
+
+## Profile-guided optimization trial
+
+An exploratory comparison at `9429519` used one ordinary release and one profile-guided Linux release built from the same tree. Both images ran under the same server and client CPU affinities. The profile-guided executable won three of four P16 pairs for both SET and GET. The median P16 SET p99 increased from 2.067 to 2.271 ms. The median GET p99 decreased from 0.999 to 0.771 ms. The ranges and host load for each run are in the raw data.
+
+| Workload | Runs | Ordinary SET/s | Profile-guided SET/s | Ordinary GET/s | Profile-guided GET/s |
+|---|---:|---:|---:|---:|---:|
+| 1,024 keys, 64 bytes, P16, 500,000 per command | 4 | 231,610 | 303,469 | 325,136 | 471,524 |
+| 16,384 keys, 256 bytes, P1, 150,000 per command | 2 | 43,148 | 61,685 | 57,585 | 63,726 |
+
+The two JSON files identify the ordinary image as `RIVET baseline` and the profile-guided image as `RIVET`. [P16 trial](results/pgo-9429519-p16.json) · [P1 trial](results/pgo-9429519-p1.json)
