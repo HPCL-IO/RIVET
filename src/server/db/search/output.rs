@@ -282,8 +282,8 @@ fn project(
             return doc.fields[i].first().cloned();
         }
         match object {
-            Object::Hash(h) => h.get(key).cloned(),
-            Object::HashWithExpiry(h) => h.values.get(key).cloned(),
+            Object::Hash(h) => h.get(key),
+            Object::HashWithExpiry(h) => h.values.get(key),
             Object::Json(d) if key.as_ref() == b"$" => Some(Bytes::from(d.0.to_string())),
             _ => None,
         }

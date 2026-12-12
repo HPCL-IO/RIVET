@@ -1,98 +1,157 @@
+mod hash_pack;
+mod packing;
 use bytes::Bytes;
+use hash_pack::PackedHash;
 use imbl::{HashMap, HashSet};
+use packing::{Intset, Listpack, integer};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
-use std::sync::Arc;
 
-const FLAT_LIMIT: usize = 32;
+#[derive(Clone, Copy)]
+pub(in crate::server) struct Limits {
+    pub hash_entries: usize,
+    pub hash_value: usize,
+    pub set_integers: usize,
+    pub set_entries: usize,
+    pub set_value: usize,
+}
+impl Default for Limits {
+    fn default() -> Self {
+        Self {
+            hash_entries: 512,
+            hash_value: 64,
+            set_integers: 512,
+            set_entries: 128,
+            set_value: 64,
+        }
+    }
+}
 
 #[derive(Clone)]
 pub(in crate::server) enum HashFields {
-    Flat(Arc<Vec<(Bytes, Bytes)>>),
+    Packed(PackedHash),
     Tree(HashMap<Bytes, Bytes>),
+    Restored(HashMap<Bytes, Bytes>),
 }
-
 impl Default for HashFields {
     fn default() -> Self {
-        Self::Flat(Arc::default())
+        Self::Packed(PackedHash::default())
     }
 }
-
 impl HashFields {
+    pub fn new() -> Self {
+        Self::Restored(HashMap::new())
+    }
     pub fn ptr_eq(&self, other: &Self) -> bool {
         match (self, other) {
-            (Self::Flat(a), Self::Flat(b)) => Arc::ptr_eq(a, b),
-            (Self::Tree(a), Self::Tree(b)) => a.ptr_eq(b),
+            (Self::Packed(a), Self::Packed(b)) => a.ptr_eq(b),
+            (Self::Tree(a), Self::Tree(b)) | (Self::Restored(a), Self::Restored(b)) => a.ptr_eq(b),
             _ => false,
         }
     }
-    pub fn new() -> Self {
-        Self::default()
+    pub fn memory(&self) -> u64 {
+        match self {
+            Self::Packed(p) => 24 + p.size() as u64,
+            Self::Tree(m) | Self::Restored(m) => {
+                64 + m
+                    .iter()
+                    .map(|(k, v)| 80 + k.len() as u64 + v.len() as u64)
+                    .sum::<u64>()
+            }
+        }
     }
     pub fn encoding(&self) -> &'static str {
         match self {
-            Self::Flat(_) => "flatmap",
-            Self::Tree(_) => "hash-trie",
+            Self::Packed(p) => p.encoding(),
+            _ => "hashtable",
         }
     }
-    pub fn get(&self, key: &[u8]) -> Option<&Bytes> {
+    pub fn get(&self, key: &[u8]) -> Option<Bytes> {
         match self {
-            Self::Flat(rows) => rows
-                .binary_search_by(|(k, _)| k.as_ref().cmp(key))
-                .ok()
-                .map(|i| &rows[i].1),
-            Self::Tree(map) => map.get(key),
+            Self::Packed(p) => p
+                .iter()
+                .find(|(_, v, _)| v[0].as_ref() == key)
+                .map(|(_, [_, v], _)| v),
+            Self::Tree(m) | Self::Restored(m) => m.get(key).cloned(),
         }
     }
     pub fn contains_key(&self, key: &[u8]) -> bool {
         self.get(key).is_some()
     }
-    pub fn insert(&mut self, key: Bytes, value: Bytes) -> Option<Bytes> {
-        match self {
-            Self::Tree(map) => map.insert(key, value),
-            Self::Flat(rows) => match rows.binary_search_by(|(k, _)| k.cmp(&key)) {
-                Ok(i) => Some(std::mem::replace(&mut Arc::make_mut(rows)[i].1, value)),
-                Err(i) if rows.len() < FLAT_LIMIT => {
-                    Arc::make_mut(rows).insert(i, (key, value));
-                    None
-                }
-                Err(_) => {
-                    let mut map: HashMap<_, _> = rows.iter().cloned().collect();
-                    map.insert(key, value);
-                    *self = Self::Tree(map);
-                    None
-                }
-            },
-        }
-    }
-    pub fn remove(&mut self, key: &[u8]) -> Option<Bytes> {
-        match self {
-            Self::Tree(map) => map.remove(key),
-            Self::Flat(rows) => {
-                let i = rows.binary_search_by(|(k, _)| k.as_ref().cmp(key)).ok()?;
-                Some(Arc::make_mut(rows).remove(i).1)
-            }
-        }
-    }
     pub fn len(&self) -> usize {
         match self {
-            Self::Flat(v) => v.len(),
-            Self::Tree(v) => v.len(),
+            Self::Packed(p) => p.len(),
+            Self::Tree(m) | Self::Restored(m) => m.len(),
         }
     }
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }
-    pub fn iter(&self) -> Box<dyn Iterator<Item = (&Bytes, &Bytes)> + '_> {
+    pub fn iter(&self) -> Box<dyn Iterator<Item = (Bytes, Bytes)> + '_> {
         match self {
-            Self::Flat(v) => Box::new(v.iter().map(|(k, v)| (k, v))),
-            Self::Tree(v) => Box::new(v.iter()),
+            Self::Packed(p) => Box::new(p.iter().map(|(_, [k, v], _)| (k, v))),
+            Self::Tree(m) | Self::Restored(m) => {
+                Box::new(m.iter().map(|(k, v)| (k.clone(), v.clone())))
+            }
         }
     }
-    pub fn keys(&self) -> impl Iterator<Item = &Bytes> {
+    pub fn keys(&self) -> impl Iterator<Item = Bytes> + '_ {
         self.iter().map(|(k, _)| k)
     }
-    pub fn values(&self) -> impl Iterator<Item = &Bytes> {
+    pub fn values(&self) -> impl Iterator<Item = Bytes> + '_ {
         self.iter().map(|(_, v)| v)
+    }
+    pub fn insert(&mut self, k: Bytes, v: Bytes) -> Option<Bytes> {
+        self.insert_with(k, v, Limits::default())
+    }
+    pub fn insert_with(&mut self, k: Bytes, v: Bytes, limits: Limits) -> Option<Bytes> {
+        if let Self::Packed(p) = self {
+            let at = p.iter().find(|(_, vals, _)| vals[0] == k);
+            if k.len() <= limits.hash_value
+                && v.len() <= limits.hash_value
+                && (at.is_some() || p.len() < limits.hash_entries)
+                && p.fits(&k, &v)
+            {
+                return p.replace(at, &k, &v);
+            }
+            *self = Self::Tree(self.iter().collect());
+        }
+        match self {
+            Self::Tree(m) | Self::Restored(m) => m.insert(k, v),
+            _ => unreachable!(),
+        }
+    }
+    pub fn remove(&mut self, key: &[u8]) -> Option<Bytes> {
+        match self {
+            Self::Packed(p) => {
+                let record = p.iter().find(|(_, v, _)| v[0].as_ref() == key)?;
+                Some(p.remove(record))
+            }
+            Self::Tree(m) | Self::Restored(m) => m.remove(key),
+        }
+    }
+    pub fn prepare(&mut self, limits: Limits) {
+        if let Self::Restored(m) = self {
+            if m.len() > limits.hash_entries {
+                *self = Self::Tree(std::mem::take(m));
+                return;
+            }
+            *self = match Listpack::collect(m.iter().flat_map(|(k, v)| [k, v]), limits.hash_value) {
+                Some(p) => Self::Packed(PackedHash::plain(p)),
+                None => Self::Tree(std::mem::take(m)),
+            };
+        }
+    }
+    pub fn sync_expiry(&mut self, deadlines: &HashMap<Bytes, i64>) {
+        if let Self::Packed(p) = self
+            && !p.sync_expiry(deadlines)
+        {
+            *self = Self::Tree(self.iter().collect());
+        }
+    }
+    pub fn hint(&mut self, fields: usize, limits: Limits) {
+        if matches!(self, Self::Packed(_)) && fields > limits.hash_entries {
+            *self = Self::Tree(self.iter().collect())
+        }
     }
 }
 impl Serialize for HashFields {
@@ -100,189 +159,213 @@ impl Serialize for HashFields {
         use serde::ser::SerializeMap;
         let mut map = s.serialize_map(Some(self.len()))?;
         for (k, v) in self.iter() {
-            map.serialize_entry(k, v)?;
+            map.serialize_entry(&k, &v)?
         }
         map.end()
     }
 }
 impl<'de> Deserialize<'de> for HashFields {
     fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        let items = HashMap::<Bytes, Bytes>::deserialize(d)?;
-        Ok(if items.len() <= FLAT_LIMIT {
-            let mut rows: Vec<_> = items.into_iter().collect();
-            rows.sort_unstable_by(|(a, _), (b, _)| a.cmp(b));
-            Self::Flat(Arc::new(rows))
-        } else {
-            Self::Tree(items)
-        })
+        HashMap::deserialize(d).map(Self::Restored)
     }
 }
 
 #[derive(Clone)]
 pub(in crate::server) enum Members {
-    Flat(Arc<Vec<Bytes>>),
+    Int(Intset),
+    Packed(Listpack),
     Tree(HashSet<Bytes>),
+    Restored(HashSet<Bytes>),
 }
 impl Members {
+    pub fn new() -> Self {
+        Self::Int(Intset::default())
+    }
+    pub fn restoring() -> Self {
+        Self::Restored(HashSet::new())
+    }
+    pub fn seeded(first: &[u8], count: usize, l: Limits) -> Self {
+        if count <= l.set_integers && integer(first).is_some() {
+            Self::new()
+        } else if count <= l.set_entries {
+            Self::Packed(Listpack::default())
+        } else {
+            Self::Tree(HashSet::new())
+        }
+    }
+    pub fn hint(&mut self, n: usize, l: Limits) {
+        if matches!(self, Self::Packed(_)) && n > l.set_entries
+            || matches!(self, Self::Int(_)) && n > l.set_integers
+        {
+            *self = Self::Tree(self.iter().collect());
+        }
+    }
     pub fn ptr_eq(&self, other: &Self) -> bool {
         match (self, other) {
-            (Self::Flat(a), Self::Flat(b)) => Arc::ptr_eq(a, b),
-            (Self::Tree(a), Self::Tree(b)) => a.ptr_eq(b),
+            (Self::Int(a), Self::Int(b)) => a.ptr_eq(b),
+            (Self::Packed(a), Self::Packed(b)) => a.ptr_eq(b),
+            (Self::Tree(a), Self::Tree(b)) | (Self::Restored(a), Self::Restored(b)) => a.ptr_eq(b),
             _ => false,
         }
     }
-    pub fn new() -> Self {
-        Self::Flat(Arc::default())
+    pub fn memory(&self) -> u64 {
+        match self {
+            Self::Packed(p) => 24 + p.size() as u64,
+            Self::Int(s) => 24 + s.size() as u64,
+            Self::Tree(s) | Self::Restored(s) => {
+                64 + s.iter().map(|k| 48 + k.len() as u64).sum::<u64>()
+            }
+        }
     }
     pub fn encoding(&self) -> &'static str {
         match self {
-            Self::Flat(_) => "flatset",
-            Self::Tree(_) => "hash-trie",
+            Self::Int(_) => "intset",
+            Self::Packed(_) => "listpack",
+            _ => "hashtable",
         }
     }
     pub fn len(&self) -> usize {
         match self {
-            Self::Flat(s) => s.len(),
-            Self::Tree(s) => s.len(),
+            Self::Int(s) => s.len(),
+            Self::Packed(p) => p.len(),
+            Self::Tree(s) | Self::Restored(s) => s.len(),
         }
     }
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }
-    pub fn contains(&self, key: &Bytes) -> bool {
+    pub fn contains(&self, k: &Bytes) -> bool {
         match self {
-            Self::Flat(s) => s.binary_search(key).is_ok(),
-            Self::Tree(s) => s.contains(key),
+            Self::Int(s) => integer(k).is_some_and(|n| s.contains(n)),
+            Self::Packed(p) => p.iter::<1>().any(|(_, [v])| v == *k),
+            Self::Tree(s) | Self::Restored(s) => s.contains(k),
         }
     }
-    pub fn insert(&mut self, key: Bytes) -> Option<Bytes> {
-        match self {
-            Self::Tree(s) => s.insert(key),
-            Self::Flat(s) => match s.binary_search(&key) {
-                Ok(i) => Some(s[i].clone()),
-                Err(i) if s.len() < FLAT_LIMIT => {
-                    Arc::make_mut(s).insert(i, key);
-                    None
-                }
-                Err(_) => {
-                    let mut tree: HashSet<_> = s.iter().cloned().collect();
-                    tree.insert(key);
-                    *self = Self::Tree(tree);
-                    None
-                }
-            },
-        }
+    pub fn insert(&mut self, k: Bytes) -> Option<Bytes> {
+        self.insert_with(k, Limits::default())
     }
-    pub fn remove(&mut self, key: &Bytes) -> Option<Bytes> {
-        match self {
-            Self::Tree(s) => s.remove(key),
-            Self::Flat(s) => {
-                let i = s.binary_search(key).ok()?;
-                Some(Arc::make_mut(s).remove(i))
+    pub fn insert_with(&mut self, k: Bytes, l: Limits) -> Option<Bytes> {
+        if let Self::Int(s) = self {
+            if let Some(n) = integer(&k) {
+                if !s.insert(n) {
+                    return Some(k);
+                }
+                if s.len() > l.set_integers.min(1 << 30) {
+                    *self = Self::Tree(self.iter().collect())
+                }
+                return None;
             }
+            if s.len() < l.set_entries && k.len() <= l.set_value {
+                let values = s
+                    .iter()
+                    .map(|n| Bytes::from(n.to_string()))
+                    .chain(std::iter::once(k.clone()));
+                if let Some(pack) = Listpack::collect(values, l.set_value) {
+                    *self = Self::Packed(pack);
+                    return None;
+                }
+            }
+            *self = Self::Tree(self.iter().collect())
         }
-    }
-    pub fn iter(&self) -> Box<dyn Iterator<Item = &Bytes> + '_> {
+        if let Self::Packed(p) = self {
+            if p.iter::<1>().any(|(_, [v])| v == k) {
+                return Some(k);
+            }
+            if p.len() < l.set_entries && k.len() <= l.set_value && p.fits(&[&k]) {
+                p.replace(p.end(), 0, &[&k]);
+                return None;
+            }
+            *self = Self::Tree(self.iter().collect())
+        }
         match self {
-            Self::Flat(v) => Box::new(v.iter()),
-            Self::Tree(v) => Box::new(v.iter()),
+            Self::Tree(s) | Self::Restored(s) => s.insert(k),
+            _ => unreachable!(),
         }
     }
-    pub fn union(mut self, other: Self) -> Self {
+    pub fn remove(&mut self, k: &Bytes) -> Option<Bytes> {
+        match self {
+            Self::Int(s) => s.remove(integer(k)?).then(|| k.clone()),
+            Self::Packed(p) => {
+                let (at, [v]) = p.iter::<1>().find(|(_, v)| v[0] == *k)?;
+                p.replace(at, 1, &[]);
+                Some(v)
+            }
+            Self::Tree(s) | Self::Restored(s) => s.remove(k),
+        }
+    }
+    pub fn iter(&self) -> Box<dyn Iterator<Item = Bytes> + '_> {
+        match self {
+            Self::Int(s) => Box::new(s.iter().map(|n| n.to_string().into())),
+            Self::Packed(p) => Box::new(p.iter::<1>().map(|(_, [k])| k)),
+            Self::Tree(s) | Self::Restored(s) => Box::new(s.iter().cloned()),
+        }
+    }
+    pub fn prepare(&mut self, l: Limits) {
+        if let Self::Restored(s) = self {
+            *self = Self::materialize(std::mem::take(s), l)
+        }
+    }
+    fn materialize(s: HashSet<Bytes>, l: Limits) -> Self {
+        if s.len() <= l.set_integers.min(1 << 30) && s.iter().all(|k| integer(k).is_some()) {
+            let mut ints = Intset::default();
+            let mut nums: Vec<_> = s.iter().map(|k| integer(k).unwrap()).collect();
+            nums.sort_unstable();
+            for n in nums {
+                ints.insert(n);
+            }
+            return Self::Int(ints);
+        }
+        if s.len() <= l.set_entries
+            && let Some(p) = Listpack::collect(s.iter(), l.set_value)
+        {
+            return Self::Packed(p);
+        }
+        Self::Tree(s)
+    }
+    pub fn compact_result(self, l: Limits) -> Self {
+        match self {
+            Self::Int(_) => self,
+            Self::Tree(s) | Self::Restored(s) => Self::materialize(s, l),
+            Self::Packed(_) => Self::materialize(self.iter().collect(), l),
+        }
+    }
+    pub fn union(mut self, other: Self, l: Limits) -> Self {
         if let (Self::Tree(a), Self::Tree(b)) = (&self, &other) {
             return Self::Tree(a.clone().union(b.clone()));
         }
-        for key in other.iter() {
-            self.insert(key.clone());
+        for k in other.iter() {
+            self.insert_with(k, l);
         }
         self
     }
-    pub fn retain(&mut self, test: impl FnMut(&Bytes) -> bool) {
-        match self {
-            Self::Flat(v) => Arc::make_mut(v).retain(test),
-            Self::Tree(v) => v.retain(test),
+    pub fn retain(&mut self, mut test: impl FnMut(&Bytes) -> bool) {
+        if let Self::Tree(s) | Self::Restored(s) = self {
+            s.retain(test);
+            return;
+        }
+        let remove: Vec<_> = self.iter().filter(|k| !test(k)).collect();
+        for k in remove {
+            self.remove(&k);
         }
     }
 }
 impl FromIterator<Bytes> for Members {
     fn from_iter<T: IntoIterator<Item = Bytes>>(values: T) -> Self {
-        let mut out = Self::new();
-        for v in values {
-            out.insert(v);
-        }
-        out
+        Self::Restored(values.into_iter().collect())
     }
 }
 impl Serialize for Members {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
         use serde::ser::SerializeSeq;
         let mut seq = s.serialize_seq(Some(self.len()))?;
-        for v in self.iter() {
-            seq.serialize_element(v)?;
+        for key in self.iter() {
+            seq.serialize_element(&key)?
         }
         seq.end()
     }
 }
 impl<'de> Deserialize<'de> for Members {
     fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        let items = HashSet::<Bytes>::deserialize(d)?;
-        Ok(if items.len() <= FLAT_LIMIT {
-            let mut keys: Vec<_> = items.into_iter().collect();
-            keys.sort_unstable();
-            Self::Flat(Arc::new(keys))
-        } else {
-            Self::Tree(items)
-        })
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn shared_small_collections_keep_the_previous_snapshot_format() {
-        let mut hash = HashFields::new();
-        let mut set = Members::new();
-        for i in 0..80 {
-            let key = Bytes::from(i.to_string());
-            hash.insert(key.clone(), key.clone());
-            set.insert(key);
-            if matches!(i, 0 | 31 | 32 | 79) {
-                let old_hash: HashMap<Bytes, Bytes> =
-                    bincode::deserialize(&bincode::serialize(&hash).unwrap()).unwrap();
-                let old_set: HashSet<Bytes> =
-                    bincode::deserialize(&bincode::serialize(&set).unwrap()).unwrap();
-                let restored: HashFields =
-                    bincode::deserialize(&bincode::serialize(&old_hash).unwrap()).unwrap();
-                let restored_set: Members =
-                    bincode::deserialize(&bincode::serialize(&old_set).unwrap()).unwrap();
-                assert!(restored.iter().all(|(k, v)| hash.get(k) == Some(v)));
-                assert!(restored_set.iter().all(|k| set.contains(k)));
-                assert_eq!((old_hash.len(), old_set.len()), (i + 1, i + 1));
-                assert_eq!(
-                    hash.encoding(),
-                    if i < FLAT_LIMIT {
-                        "flatmap"
-                    } else {
-                        "hash-trie"
-                    }
-                );
-                assert_eq!(
-                    set.encoding(),
-                    if i < FLAT_LIMIT {
-                        "flatset"
-                    } else {
-                        "hash-trie"
-                    }
-                );
-                let (mut h, mut s) = (hash.clone(), set.clone());
-                assert!(h.ptr_eq(&hash) && s.ptr_eq(&set));
-                let first = Bytes::from_static(b"0");
-                h.remove(&first);
-                s.remove(&first);
-                assert!(hash.contains_key(&first) && set.contains(&first));
-            }
-        }
+        HashSet::deserialize(d).map(Self::Restored)
     }
 }

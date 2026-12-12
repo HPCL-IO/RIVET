@@ -3,7 +3,7 @@ use std::borrow::Borrow;
 use std::time::Instant;
 mod bitmap;
 pub(in crate::server) mod cdc;
-mod compact;
+pub(in crate::server) mod compact;
 mod crdt;
 use compact::{HashFields, Members};
 pub(super) mod data_commands;
@@ -133,7 +133,7 @@ impl Object {
                     .map(|(k, v)| (Reply::Bulk(k.clone()), Reply::Bulk(v.clone())))
                     .collect(),
             ),
-            Self::Set(s) => Reply::Set(s.iter().cloned().map(Reply::Bulk).collect()),
+            Self::Set(s) => Reply::Set(s.iter().map(Reply::Bulk).collect()),
             Self::List(items) => Reply::Array(items.iter().map(super::tier::Blob::reply).collect()),
             Self::Sorted(z) => z.reply(),
             Self::Stream(s) => s.entries_reply(),
@@ -163,6 +163,7 @@ pub(super) struct Db {
     pub(in crate::server) stream_node_entries: usize,
     pub(in crate::server) hll_sparse_bytes: usize,
     pub(in crate::server) list_limits: list::Limits,
+    pub(in crate::server) collection_limits: compact::Limits,
     pub(in crate::server) zset_limits: sorted::Limits,
     pub(super) tier: Option<Arc<super::tier::Tier>>,
     epoch: Bytes,
@@ -299,6 +300,7 @@ impl Db {
             hll_sparse_bytes: 3000,
             list_limits: Default::default(),
             zset_limits: Default::default(),
+            collection_limits: Default::default(),
             epoch,
             feed: None,
             private_floor: 0,
@@ -395,8 +397,15 @@ impl Db {
         until: Option<i64>,
         fields: Option<&[Bytes]>,
     ) {
-        if let Object::Sorted(z) = &mut v {
-            z.prepare(self.zset_limits);
+        match &mut v {
+            Object::Sorted(z) => z.prepare(self.zset_limits),
+            Object::Hash(h) => h.prepare(self.collection_limits),
+            Object::HashWithExpiry(h) => {
+                h.values.prepare(self.collection_limits);
+                h.values.sync_expiry(&h.deadlines)
+            }
+            Object::Set(s) => s.prepare(self.collection_limits),
+            _ => {}
         }
         if let Some(tier) = &self.tier {
             match &mut v {
@@ -1087,7 +1096,9 @@ impl Db {
             }
             Scan if !a.is_empty() => {
                 self.expire_due(now, usize::MAX);
-                let (pat, kind) = scan_filter(a, true)?;
+                let ScanOptions {
+                    pattern: pat, kind, ..
+                } = ScanOptions::parse(a, Op::Scan)?;
                 Ok(scan_result(
                     self.data
                         .entries
@@ -1166,16 +1177,16 @@ impl Db {
         let h = &hash.values;
         match op {
             Hget | Hexists if a.len() == 2 => Ok(if op == Hget {
-                optional(h.get(&a[1]).cloned())
+                optional(h.get(&a[1]))
             } else {
                 Reply::Int(h.contains_key(&a[1]) as i64)
             }),
             Hmget if a.len() >= 2 => Ok(Reply::Array(
-                a[1..].iter().map(|f| optional(h.get(f).cloned())).collect(),
+                a[1..].iter().map(|f| optional(h.get(f))).collect(),
             )),
             Hgetall if a.len() == 1 => Ok(Object::Hash(h.clone()).reply()),
-            Hkeys if a.len() == 1 => Ok(collection(h.keys().cloned())),
-            Hvals if a.len() == 1 => Ok(collection(h.values().cloned())),
+            Hkeys if a.len() == 1 => Ok(collection(h.keys())),
+            Hvals if a.len() == 1 => Ok(collection(h.values())),
             Hlen if a.len() == 1 => Ok(Reply::Int(h.len() as i64)),
             Hset | Hmset | Hsetnx
                 if a.len() >= 3 && a.len() % 2 == 1 && (op != Hsetnx || a.len() == 3) =>
@@ -1183,10 +1194,15 @@ impl Db {
                 if op == Hsetnx && h.contains_key(&a[1]) {
                     return Ok(Reply::Int(0));
                 }
+                hash.values.hint((a.len() - 1) / 2, self.collection_limits);
                 let mut added = 0;
                 for p in a[1..].chunks_exact(2) {
                     hash.set_expiry(&p[0], None);
-                    added += i64::from(hash.values.insert(p[0].clone(), p[1].clone()).is_none());
+                    added += i64::from(
+                        hash.values
+                            .insert_with(p[0].clone(), p[1].clone(), self.collection_limits)
+                            .is_none(),
+                    );
                 }
                 self.store_hash(k, hash, &a[1..]);
                 Ok(if op == Hmset {
@@ -1198,12 +1214,16 @@ impl Db {
             Hincrby if a.len() == 3 => {
                 let next = h
                     .get(&a[1])
-                    .map(|v| integer(v))
+                    .map(|v| integer(&v))
                     .transpose()?
                     .unwrap_or(0)
                     .checked_add(integer(&a[2])?)
-                    .ok_or(INTEGER)?;
-                hash.values.insert(a[1].clone(), next.to_string().into());
+                    .ok_or("ERR increment or decrement would overflow")?;
+                hash.values.insert_with(
+                    a[1].clone(),
+                    next.to_string().into(),
+                    self.collection_limits,
+                );
                 self.store_hash(k, hash, &a[1..2]);
                 Ok(Reply::Int(next))
             }
@@ -1215,20 +1235,33 @@ impl Db {
                 Ok(Reply::Int(n))
             }
             Hscan if a.len() >= 2 => {
-                let pat = scan_options(&a[1..])?;
-                Ok(scan_result(
-                    h.iter()
-                        .filter(|(f, _)| glob(pat, f))
-                        .flat_map(|(f, v)| [f.clone(), v.clone()]),
-                ))
+                let options = ScanOptions::parse(&a[1..], op)?;
+                let fields = h.iter().filter(|(field, _)| glob(options.pattern, field));
+                Ok(if options.keys_only {
+                    scan_result(fields.map(|(field, _)| field))
+                } else {
+                    scan_result(fields.flat_map(|(field, value)| [field, value]))
+                })
             }
             _ => Err(ARITY),
         }
+    }
+    fn replace_encoding(&mut self, key: &Bytes, object: Object) {
+        self.capture_value(key);
+        self.resize_key(key, Some(&object));
+        self.data
+            .entries
+            .get_mut(key)
+            .expect("stored collection")
+            .value = object;
     }
     fn set_members(&mut self, op: Op, a: &[Bytes]) -> Result<Reply> {
         use Op::*;
         let k = a.first().ok_or(ARITY)?;
         let s = match self.get(k) {
+            None if op == Sadd && a.len() >= 2 => {
+                Members::seeded(&a[1], a.len() - 1, self.collection_limits)
+            }
             None => Members::new(),
             Some(Object::Set(s)) => s.clone(),
             _ => return Err(WRONG),
@@ -1238,11 +1271,15 @@ impl Db {
             Scard if a.len() == 1 => Ok(Reply::Int(s.len() as i64)),
             Sismember if a.len() == 2 => Ok(Reply::Int(s.contains(&a[1]) as i64)),
             Sadd | Srem if a.len() >= 2 => {
+                let before = s.encoding();
                 let mut s = s;
+                if op == Sadd {
+                    s.hint(a.len() - 1, self.collection_limits);
+                }
                 let mut n = 0;
                 for v in &a[1..] {
                     n += i64::from(if op == Sadd {
-                        s.insert(v.clone()).is_none()
+                        s.insert_with(v.clone(), self.collection_limits).is_none()
                     } else {
                         s.remove(v).is_some()
                     });
@@ -1258,12 +1295,14 @@ impl Db {
                             Some(&a[1..]),
                         );
                     }
+                } else if before != s.encoding() {
+                    self.replace_encoding(k, Object::Set(s));
                 }
                 Ok(Reply::Int(n))
             }
             Sscan if a.len() >= 2 => {
                 let pat = scan_options(&a[1..])?;
-                Ok(scan_result(s.iter().filter(|v| glob(pat, v)).cloned()))
+                Ok(scan_result(s.iter().filter(|v| glob(pat, v))))
             }
             _ => Err(ARITY),
         }
@@ -1299,24 +1338,49 @@ fn named_deadline(w: &Bytes, n: &Bytes, now: i64) -> Result<i64> {
     )
 }
 fn scan_options(a: &[Bytes]) -> Result<&[u8]> {
-    Ok(scan_filter(a, false)?.0)
+    Ok(ScanOptions::parse(a, Op::Sscan)?.pattern)
 }
-fn scan_filter(a: &[Bytes], typed: bool) -> Result<(&[u8], Option<&[u8]>)> {
-    if integer(&a[0])? < 0 || a.len() % 2 != 1 {
-        return Err(SYNTAX);
-    }
-    let mut pat = b"*".as_slice();
-    let mut kind = None;
-    for pair in a[1..].chunks_exact(2) {
-        if eq(&pair[0], b"MATCH") {
-            pat = &pair[1];
-        } else if typed && eq(&pair[0], b"TYPE") {
-            kind = Some(pair[1].as_ref());
-        } else if !eq(&pair[0], b"COUNT") || integer(&pair[1])? <= 0 {
+struct ScanOptions<'a> {
+    pattern: &'a [u8],
+    kind: Option<&'a [u8]>,
+    keys_only: bool,
+}
+impl<'a> ScanOptions<'a> {
+    fn parse(args: &'a [Bytes], op: Op) -> Result<Self> {
+        let Some((cursor, params)) = args.split_first() else {
             return Err(SYNTAX);
+        };
+        if cursor.is_empty()
+            || !cursor.iter().all(u8::is_ascii_digit)
+            || std::str::from_utf8(cursor)
+                .ok()
+                .and_then(|s| s.parse::<u64>().ok())
+                .is_none()
+        {
+            return Err("ERR invalid cursor");
         }
+        let mut options = Self {
+            pattern: b"*",
+            kind: None,
+            keys_only: false,
+        };
+        let mut params = params.iter();
+        while let Some(flag) = params.next() {
+            if op == Op::Hscan && eq(flag, b"NOVALUES") {
+                options.keys_only = true;
+                continue;
+            }
+            let value = params.next().ok_or(SYNTAX)?;
+            if eq(flag, b"MATCH") {
+                options.pattern = value
+            } else if op == Op::Scan && eq(flag, b"TYPE") {
+                options.kind = Some(value)
+            } else if !eq(flag, b"COUNT") || integer(value)? <= 0 {
+                return Err(SYNTAX);
+            }
+        }
+        Ok(options)
     }
-    Ok((pat, kind))
 }
 fn scan_result(vals: impl IntoIterator<Item = Bytes>) -> Reply {
     Reply::Array(vec![Reply::text("0"), collection(vals)])

@@ -277,10 +277,8 @@ impl Schema {
 impl Field {
     pub(super) fn values(&self, obj: &Object) -> Vec<Bytes> {
         match obj {
-            Object::Hash(h) => h.get(&self.attribute).into_iter().cloned().collect(),
-            Object::HashWithExpiry(h) => {
-                h.values.get(&self.attribute).into_iter().cloned().collect()
-            }
+            Object::Hash(h) => h.get(&self.attribute).into_iter().collect(),
+            Object::HashWithExpiry(h) => h.values.get(&self.attribute).into_iter().collect(),
             Object::Json(d) => self
                 .path
                 .as_ref()

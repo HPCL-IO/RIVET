@@ -22,8 +22,8 @@ impl Db {
         };
         Ok(match (obj, field) {
             (Object::String(value), None) => Some(value.read()?),
-            (Object::Hash(values), Some(at)) => values.get(&suffix[at + 2..]).cloned(),
-            (Object::HashWithExpiry(hash), Some(at)) => hash.values.get(&suffix[at + 2..]).cloned(),
+            (Object::Hash(values), Some(at)) => values.get(&suffix[at + 2..]),
+            (Object::HashWithExpiry(hash), Some(at)) => hash.values.get(&suffix[at + 2..]),
             _ => None,
         })
     }
@@ -56,8 +56,8 @@ impl Db {
         let mut members: Vec<Bytes> = match self.get(key) {
             None => Vec::new(),
             Some(Object::List(list)) => list.iter().map(|b| b.read()).collect::<Result<_>>()?,
-            Some(Object::Set(set)) => set.iter().cloned().collect(),
-            Some(Object::Sorted(z)) => z.members().collect(),
+            Some(Object::Set(set)) => set.iter().collect(),
+            Some(Object::Sorted(z)) => z.ordered_members().collect(),
             _ => return Err(WRONG),
         };
         if by.is_some_and(|p| !p.contains(&b'*')) {

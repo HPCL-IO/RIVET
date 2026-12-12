@@ -44,6 +44,34 @@ impl Builder {
         Ok(())
     }
 
+    pub(super) fn integer(&mut self, value: i64) {
+        let start = self.bytes.len();
+        match value {
+            0..=127 => self.bytes.push(value as u8),
+            -4096..=4095 => self
+                .bytes
+                .extend_from_slice(&(0xc000 | (value as u16 & 0x1fff)).to_be_bytes()),
+            _ => {
+                let width = if i16::try_from(value).is_ok() {
+                    2
+                } else if (-8388608..=8388607).contains(&value) {
+                    3
+                } else if i32::try_from(value).is_ok() {
+                    4
+                } else {
+                    8
+                };
+                self.bytes.push(match width {
+                    2 => 241,
+                    3 => 242,
+                    4 => 243,
+                    _ => 244,
+                });
+                self.bytes.extend_from_slice(&value.to_le_bytes()[..width]);
+            }
+        }
+        self.back(start);
+    }
     pub(super) fn string(&mut self, data: &[u8]) -> io::Result<()> {
         self.string_range(data).map(drop)
     }

@@ -13,6 +13,9 @@ impl Packed {
     pub(in crate::server::db) fn listpack(bytes: Bytes) -> Self {
         Self { bytes, pos: 6 }
     }
+    pub(in crate::server::db) fn position(&self) -> usize {
+        self.pos
+    }
     fn take(&mut self, n: usize) -> io::Result<Bytes> {
         if n > self.bytes.len() - self.pos {
             return Err(invalid("truncated packed collection"));
@@ -223,7 +226,7 @@ impl<R: Read> Reader<R> {
                     .checked_mul(32)
                     .ok_or_else(|| invalid("invalid intset count"))?,
             )?;
-            let mut members = Members::new();
+            let mut members = Members::restoring();
             let mut previous = None;
             for _ in 0..count {
                 let value = p.signed(width)?;

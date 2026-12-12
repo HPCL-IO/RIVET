@@ -20,10 +20,10 @@ impl Source<'_> {
             Self::Set(s) => s.len(),
         }
     }
-    fn items(&self) -> Box<dyn Iterator<Item = (&Bytes, f64)> + '_> {
+    fn items(&self) -> Box<dyn Iterator<Item = (Bytes, f64)> + '_> {
         match self {
             Self::Empty => Box::new(std::iter::empty()),
-            Self::Sorted(z) => Box::new(z.scores.iter().map(|(m, s)| (m, *s))),
+            Self::Sorted(z) => Box::new(z.scores.iter().map(|(m, s)| (m.clone(), *s))),
             Self::Set(s) => Box::new(s.iter().map(|m| (m, 1.0))),
         }
     }
@@ -136,7 +136,7 @@ impl Db {
                 for (member, raw) in source.items() {
                     let value = Aggregate::non_nan(aggregate.weighted(raw, weight));
                     merged
-                        .entry(member.clone())
+                        .entry(member)
                         .and_modify(|s| *s = aggregate.add(*s, value))
                         .or_insert(value);
                 }
@@ -149,7 +149,7 @@ impl Db {
             'members: for (member, raw) in first.items() {
                 let mut result = Aggregate::non_nan(aggregate.weighted(raw, *weight));
                 for (other, weight) in &inputs[1..] {
-                    match (other.score(member), diff) {
+                    match (other.score(&member), diff) {
                         (Some(_), true) | (None, false) => continue 'members,
                         (Some(value), false) => {
                             result = aggregate.add(result, aggregate.weighted(value, *weight))
@@ -163,7 +163,7 @@ impl Db {
                         break;
                     }
                 } else {
-                    rows.push((member.clone(), result));
+                    rows.push((member, result));
                 }
             }
             if cardinality {

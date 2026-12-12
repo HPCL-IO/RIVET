@@ -1,6 +1,6 @@
 use super::{
-    ARITY, Db, INTEGER, Members, Object, Op, Reply, Result, SYNTAX, WRONG, bitmap::byte_range, eq,
-    integer, string,
+    ARITY, Db, Members, Object, Op, Reply, Result, SYNTAX, WRONG, bitmap::byte_range, eq, integer,
+    string,
 };
 use bytes::Bytes;
 
@@ -65,15 +65,20 @@ impl Db {
         use Op::*;
         let store = matches!(op, Sunionstore | Sdiffstore | Sinterstore);
         let (keys, limit) = if op == Sintercard {
-            let n = usize::try_from(integer(&a[0])?)
+            let n = integer(&a[0])
                 .ok()
-                .filter(|n| *n > 0 && *n < a.len())
-                .ok_or("ERR numkeys out of range")?;
+                .and_then(|n| usize::try_from(n).ok())
+                .filter(|n| *n > 0)
+                .ok_or("ERR numkeys should be greater than 0")?;
+            if n >= a.len() {
+                return Err("ERR Number of keys can't be greater than number of args");
+            }
             let limit = match &a[n + 1..] {
                 [] => 0,
-                [opt, v] if eq(opt, b"LIMIT") => {
-                    usize::try_from(integer(v)?).map_err(|_| INTEGER)?
-                }
+                [opt, v] if eq(opt, b"LIMIT") => integer(v)
+                    .ok()
+                    .and_then(|n| usize::try_from(n).ok())
+                    .ok_or("ERR LIMIT can't be negative")?,
                 _ => return Err(SYNTAX),
             };
             (&a[1..=n], limit)
@@ -91,7 +96,7 @@ impl Db {
         let mut result = sets.next().ok_or(ARITY)?;
         for set in sets {
             match op {
-                Sunion | Sunionstore => result = result.union(set),
+                Sunion | Sunionstore => result = result.union(set, self.collection_limits),
                 Sdiff | Sdiffstore => result.retain(|v| !set.contains(v)),
                 _ => result.retain(|v| set.contains(v)),
             }
@@ -106,7 +111,11 @@ impl Db {
             if result.is_empty() {
                 self.delete(&a[0]);
             } else {
-                self.store(&a[0], Object::Set(result), None);
+                self.store(
+                    &a[0],
+                    Object::Set(result.compact_result(self.collection_limits)),
+                    None,
+                );
             }
             Ok(Reply::Int(len as i64))
         } else {
@@ -155,10 +164,11 @@ impl Db {
             Hincrbyfloat | Hstrlen => {
                 let mut h = self.field_hash(key)?;
                 if op == Hstrlen {
-                    return Ok(Reply::Int(h.values.get(&a[1]).map_or(0, Bytes::len) as i64));
+                    return Ok(Reply::Int(h.values.get(&a[1]).map_or(0, |v| v.len()) as i64));
                 }
-                let new = add_float(h.values.get(&a[1]), &a[2])?;
-                h.values.insert(a[1].clone(), new.clone());
+                let new = add_float(h.values.get(&a[1]).as_ref(), &a[2])?;
+                h.values
+                    .insert_with(a[1].clone(), new.clone(), self.collection_limits);
                 self.store_hash(key, h, &a[1..2]);
                 Ok(Reply::Bulk(new))
             }
@@ -222,7 +232,10 @@ impl Db {
                     } else {
                         self.update(key, Object::Set(src));
                     }
-                    if dst.insert(a[2].clone()).is_none() {
+                    if dst
+                        .insert_with(a[2].clone(), self.collection_limits)
+                        .is_none()
+                    {
                         self.update(&a[1], Object::Set(dst));
                     }
                 }

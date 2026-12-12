@@ -11,10 +11,10 @@ pub(super) fn encode(out: &mut impl Write, hash: &FieldHash) -> io::Result<()> {
     out.write_all(&first.to_le_bytes())?;
     write_len(out, hash.values.len())?;
     for (field, value) in hash.values.iter() {
-        let relative = hash.deadlines.get(field).map_or(0, |at| at - first + 1);
+        let relative = hash.deadlines.get(&field).map_or(0, |at| at - first + 1);
         write_len(out, relative.try_into().map_err(invalid)?)?;
-        write_string(out, field)?;
-        write_string(out, value)?;
+        write_string(out, &field)?;
+        write_string(out, &value)?;
     }
     Ok(())
 }
@@ -35,7 +35,7 @@ pub(super) fn decode(r: &mut Reader<impl Read>, kind: u8) -> io::Result<Object> 
     } else {
         0
     };
-    let mut hash = FieldHash::default();
+    let mut hash = FieldHash::restoring();
     if kind == 23 || kind == 25 {
         let raw = r.string()?;
         let values = r.elements(raw, true)?;

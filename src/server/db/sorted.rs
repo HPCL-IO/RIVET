@@ -383,9 +383,7 @@ impl Db {
             && matches!(self.get(&a[0]), Some(Object::Sorted(old)) if !old.is_indexed())
         {
             let object = self.sorted_object(&a[0], z, false, true);
-            self.capture_value(&a[0]);
-            self.resize_key(&a[0], Some(&object));
-            self.data.entries.get_mut(&a[0]).unwrap().value = object;
+            self.replace_encoding(&a[0], object);
         }
         Ok(if increment {
             value.map(Reply::Double).unwrap_or(Reply::Null)

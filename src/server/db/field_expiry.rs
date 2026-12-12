@@ -30,6 +30,20 @@ impl<'de> Deserialize<'de> for FieldHash {
 }
 
 impl FieldHash {
+    pub(super) fn restoring() -> Self {
+        Self {
+            values: HashFields::new(),
+            ..Self::default()
+        }
+    }
+    pub(in crate::server) fn memory(&self) -> u64 {
+        self.values.memory()
+            + self
+                .deadlines
+                .keys()
+                .map(|k| 96 + k.len() as u64)
+                .sum::<u64>()
+    }
     pub(super) fn set_expiry(&mut self, field: &Bytes, at: Option<i64>) -> bool {
         if self.deadlines.get(field).copied() == at {
             return false;
@@ -71,14 +85,18 @@ fn field_time(value: &Bytes, seconds: bool, absolute: bool, now: i64) -> Result<
 
 fn fields(args: &[Bytes], width: usize) -> Result<&[Bytes]> {
     let [flag, count, items @ ..] = args else {
-        return Err(SYNTAX);
+        return Err(ARITY);
     };
-    if !eq(flag, b"FIELDS")
-        || items.is_empty()
-        || !items.len().is_multiple_of(width)
-        || integer(count)? != (items.len() / width) as i64
-    {
-        return Err(SYNTAX);
+    if !eq(flag, b"FIELDS") {
+        return Err("ERR Mandatory argument FIELDS is missing");
+    }
+    let count = integer(count)
+        .ok()
+        .and_then(|n| usize::try_from(n).ok())
+        .filter(|n| *n > 0)
+        .ok_or("ERR Number of fields must be a positive integer")?;
+    if count.checked_mul(width) != Some(items.len()) {
+        return Err("ERR The `numfields` parameter must match the number of arguments");
     }
     Ok(items)
 }
@@ -102,12 +120,13 @@ impl Db {
             _ => Err(WRONG),
         }
     }
-    pub(super) fn store_hash(&mut self, key: &Bytes, h: FieldHash, fields: &[Bytes]) {
+    pub(super) fn store_hash(&mut self, key: &Bytes, mut h: FieldHash, fields: &[Bytes]) {
         if h.values.is_empty() {
             self.delete(key);
             return;
         }
         let value = if h.deadlines.is_empty() {
+            h.values.sync_expiry(&h.deadlines);
             Object::Hash(h.values)
         } else {
             Object::HashWithExpiry(Box::new(h))
@@ -224,7 +243,10 @@ impl Db {
                 args = tail;
                 continue;
             }
-            if expiry.is_some() || op == Op::Hgetdel {
+            if op == Op::Hgetdel {
+                return Err("ERR Mandatory argument FIELDS is missing");
+            }
+            if expiry.is_some() {
                 return Err(SYNTAX);
             }
             let (mode, rest) = if writing && eq(flag, b"KEEPTTL") {
@@ -265,15 +287,19 @@ impl Db {
         {
             return Ok(Reply::Int(0));
         }
+        if writing {
+            h.values.hint(args.len() / width, self.collection_limits);
+        }
         let mut out = Vec::new();
         let mut changed = false;
         for p in args.chunks_exact(width) {
             let f = &p[0];
             if writing {
-                h.values.insert(f.clone(), p[1].clone());
+                h.values
+                    .insert_with(f.clone(), p[1].clone(), self.collection_limits);
                 changed = true;
             } else {
-                let old = h.values.get(f).cloned();
+                let old = h.values.get(f);
                 out.push(optional(old.clone()));
                 if old.is_none() {
                     continue;

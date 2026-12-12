@@ -46,6 +46,7 @@ fn object_type(object: &Object) -> io::Result<u8> {
     match object {
         Object::String(_) => Ok(0),
         Object::List(_) => Ok(1),
+        Object::Set(Members::Int(_)) => Ok(11),
         Object::Set(_) => Ok(2),
         Object::Hash(_) => Ok(4),
         Object::HashWithExpiry(_) => Ok(24),
@@ -73,18 +74,19 @@ fn encode(out: &mut impl Write, key: &Bytes, value: &Object, full: bool) -> io::
             }
             Ok(())
         }
+        Object::Set(Members::Int(set)) => write_string(out, &set.raw()),
         Object::Set(set) => {
             write_len(out, set.len())?;
             for item in set.iter() {
-                write_string(out, item)?;
+                write_string(out, &item)?;
             }
             Ok(())
         }
         Object::Hash(hash) => {
             write_len(out, hash.len())?;
             for (field, value) in hash.iter() {
-                write_string(out, field)?;
-                write_string(out, value)?;
+                write_string(out, &field)?;
+                write_string(out, &value)?;
             }
             Ok(())
         }
@@ -156,7 +158,7 @@ impl<R: Read> Reader<R> {
                         .collect::<io::Result<Vector<_>>>()
                         .map(Object::list),
                     2 => {
-                        let mut set = Members::new();
+                        let mut set = Members::restoring();
                         for _ in 0..n {
                             if set.insert(self.string()?).is_some() {
                                 return Err(invalid("duplicate set member"));

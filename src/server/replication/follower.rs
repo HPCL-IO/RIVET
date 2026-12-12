@@ -133,7 +133,7 @@ impl Connection {
         topology: (Vec<Bytes>, Lineage, Vec<Source>),
     ) -> io::Result<()> {
         let (ancestors, lineage, sources) = topology;
-        let (config, old, tier, list_limits, zset_limits) = {
+        let (config, old, tier, list_limits, zset_limits, collection_limits) = {
             let engine = self.db.lock();
             self.check(&engine)?;
             if ancestors.contains(&engine.replication.id) || ancestors.len() > 32 {
@@ -155,6 +155,7 @@ impl Connection {
                 engine.dbs[0].tier.clone(),
                 engine.dbs[0].list_limits,
                 engine.dbs[0].zset_limits,
+                engine.dbs[0].collection_limits,
             )
         };
         let mut staging = Engine::new(&config)?;
@@ -162,6 +163,7 @@ impl Connection {
             db.tier = tier.clone();
             db.list_limits = list_limits;
             db.zset_limits = zset_limits;
+            db.collection_limits = collection_limits;
         }
         let mut input = Chunks {
             connection: self,

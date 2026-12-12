@@ -25,16 +25,21 @@ impl Db {
         if with_values && (op != Op::Hrandfield || !eq(&args[2], b"WITHVALUES")) {
             return Err(SYNTAX);
         }
+        if requested == i64::MIN
+            || (with_values && requested.unsigned_abs() > (i64::MAX as u64) / 2)
+        {
+            return Err("ERR value is out of range");
+        }
         let mut set = None;
         let mut rows: Vec<(Bytes, Option<Bytes>)> = if op == Op::Hrandfield {
             self.field_hash(key)?
                 .values
                 .iter()
-                .map(|(k, v)| (k.clone(), with_values.then(|| v.clone())))
+                .map(|(k, v)| (k, with_values.then_some(v)))
                 .collect()
         } else {
             let values = self.members(key, now)?;
-            let rows = values.iter().cloned().map(|v| (v, None)).collect();
+            let rows = values.iter().map(|v| (v, None)).collect();
             if op == Op::Spop {
                 set = Some(values);
             }

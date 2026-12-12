@@ -19,9 +19,9 @@ impl Object {
     fn element_names(&self, names: &mut BTreeSet<Bytes>) {
         match self {
             Self::String(_) | Self::Custom(_) => {}
-            Self::Hash(h) => names.extend(h.keys().cloned()),
-            Self::HashWithExpiry(h) => names.extend(h.values.keys().cloned()),
-            Self::Set(s) => names.extend(s.iter().cloned()),
+            Self::Hash(h) => names.extend(h.keys()),
+            Self::HashWithExpiry(h) => names.extend(h.values.keys()),
+            Self::Set(s) => names.extend(s.iter()),
             Self::Sorted(z) => names.extend(z.members()),
             Self::List(l) => names.extend((0..l.len()).map(|i| Bytes::from(i.to_string()))),
             Self::Stream(s) => s.element_names(None, names),
@@ -34,10 +34,10 @@ impl Object {
     fn element(&self, name: &Bytes) -> Option<(Reply, i64)> {
         let value = match self {
             Self::String(_) | Self::Custom(_) => return None,
-            Self::Hash(h) => Reply::Bulk(h.get(name)?.clone()),
+            Self::Hash(h) => Reply::Bulk(h.get(name)?),
             Self::HashWithExpiry(h) => {
                 return Some((
-                    Reply::Bulk(h.values.get(name)?.clone()),
+                    Reply::Bulk(h.values.get(name)?),
                     h.deadlines.get(name).copied().unwrap_or(-1),
                 ));
             }

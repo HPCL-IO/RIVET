@@ -127,6 +127,14 @@ impl StoredSet {
             _ => false,
         }
     }
+    pub(in crate::server::db) fn ordered_members(&self) -> Box<dyn Iterator<Item = Bytes> + '_> {
+        match self {
+            Self::Packed { bytes, len } => Box::new(rows(bytes, *len).map(|row| row.0)),
+            Self::Indexed(z) | Self::Restored(z) => {
+                Box::new(z.order.iter().map(|row| row.0.clone()))
+            }
+        }
+    }
     pub(in crate::server::db) fn members(&self) -> Box<dyn Iterator<Item = Bytes> + '_> {
         match self {
             Self::Packed { bytes, len } => Box::new(rows(bytes, *len).map(|r| r.0)),

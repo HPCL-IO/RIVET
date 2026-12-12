@@ -32,6 +32,7 @@ struct Settings {
     ping_period: u32,
     list: super::db::list::Limits,
     zset: super::db::sorted::Limits,
+    collections: super::db::compact::Limits,
 }
 impl Default for Settings {
     fn default() -> Self {
@@ -50,6 +51,7 @@ impl Default for Settings {
             ping_period: 10,
             list: Default::default(),
             zset: Default::default(),
+            collections: Default::default(),
         }
     }
 }
@@ -102,6 +104,12 @@ impl Settings {
             };
             return Ok(());
         }
+        if eq(name, b"hash-max-listpack-value") || eq(name, b"hash-max-ziplist-value") {
+            let size = super::memory::size_limit(raw)?;
+            self.collections.hash_value =
+                usize::try_from(i64::try_from(size).map_err(|_| SYNTAX)?).map_err(|_| SYNTAX)?;
+            return Ok(());
+        }
         let val = integer(raw)?;
         if eq(name, b"stream-node-max-entries") {
             self.stream_node_entries = usize::try_from(val).map_err(|_| SYNTAX)?;
@@ -123,7 +131,15 @@ impl Settings {
             self.list.depth = u32::try_from(val).map_err(|_| SYNTAX)?;
             return Ok(());
         }
-        if eq(name, b"zset-max-listpack-entries") || eq(name, b"zset-max-ziplist-entries") {
+        if eq(name, b"hash-max-listpack-entries") || eq(name, b"hash-max-ziplist-entries") {
+            self.collections.hash_entries = usize::try_from(val).map_err(|_| SYNTAX)?
+        } else if eq(name, b"set-max-listpack-entries") {
+            self.collections.set_entries = usize::try_from(val).map_err(|_| SYNTAX)?
+        } else if eq(name, b"set-max-listpack-value") {
+            self.collections.set_value = usize::try_from(val).map_err(|_| SYNTAX)?
+        } else if eq(name, b"set-max-intset-entries") {
+            self.collections.set_integers = usize::try_from(val).map_err(|_| SYNTAX)?
+        } else if eq(name, b"zset-max-listpack-entries") || eq(name, b"zset-max-ziplist-entries") {
             self.zset.entries = usize::try_from(val).map_err(|_| SYNTAX)?;
         } else if eq(name, b"zset-max-listpack-value") || eq(name, b"zset-max-ziplist-value") {
             self.zset.value = usize::try_from(val).map_err(|_| SYNTAX)?;
@@ -138,7 +154,7 @@ impl Settings {
         }
         Ok(())
     }
-    fn values(&self) -> [(&'static str, String); 15] {
+    fn values(&self) -> [(&'static str, String); 20] {
         [
             (
                 "save",
@@ -161,6 +177,26 @@ impl Settings {
             ("repl-ping-replica-period", self.ping_period.to_string()),
             ("list-max-listpack-size", self.list.fill.to_string()),
             ("list-compress-depth", self.list.depth.to_string()),
+            (
+                "hash-max-listpack-entries",
+                self.collections.hash_entries.to_string(),
+            ),
+            (
+                "hash-max-listpack-value",
+                self.collections.hash_value.to_string(),
+            ),
+            (
+                "set-max-listpack-entries",
+                self.collections.set_entries.to_string(),
+            ),
+            (
+                "set-max-listpack-value",
+                self.collections.set_value.to_string(),
+            ),
+            (
+                "set-max-intset-entries",
+                self.collections.set_integers.to_string(),
+            ),
             ("zset-max-listpack-entries", self.zset.entries.to_string()),
             ("zset-max-listpack-value", self.zset.value.to_string()),
             ("maxmemory", self.memory.to_string()),
@@ -724,6 +760,7 @@ impl Engine {
             db.list_limits.fill = self.admin.settings.list.fill;
             db.list_limits.depth = self.admin.settings.list.depth;
             db.zset_limits = self.admin.settings.zset;
+            db.collection_limits = self.admin.settings.collections;
         }
     }
     pub(super) fn config_command(&mut self, a: &[Bytes]) -> Result<Reply, &'static str> {
@@ -745,6 +782,14 @@ impl Engine {
                     (
                         "repl-ping-slave-period",
                         self.admin.settings.ping_period.to_string(),
+                    ),
+                    (
+                        "hash-max-ziplist-value",
+                        self.admin.settings.collections.hash_value.to_string(),
+                    ),
+                    (
+                        "hash-max-ziplist-entries",
+                        self.admin.settings.collections.hash_entries.to_string(),
                     ),
                     ("databases", "16".into()),
                     ("port", self.admin.port.to_string()),
