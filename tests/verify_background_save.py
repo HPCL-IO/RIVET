@@ -1,6 +1,7 @@
 """Verify snapshot consistency and concurrent access while the snapshot writer is active."""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
+import json
 import os
 from pathlib import Path
 import secrets
@@ -12,7 +13,13 @@ import redis
 from verify_network import port, process, wait_for
 
 
-def verify(server, root):
+def memory_kib(pid):
+    lines = Path(f"/proc/{pid}/status").read_text().splitlines()
+    return {line.partition(":")[0]: int(line.split()[1]) for line in lines
+            if line.startswith(("VmRSS:", "VmHWM:"))}
+
+
+def verify(server, root, rss_report=None):
     snapshot = root / "primary.rvt"
     copy = root / "copy.rvt"
     key = root / "storage.key"
@@ -33,7 +40,8 @@ def verify(server, root):
     running, client = instance(snapshot)
     with running as child, client as c:
         wait_for(c.ping, [child])
-        for group in range(8):
+        groups = 64 if rss_report else 8
+        for group in range(groups):
             with c.pipeline(transaction=False) as pipe:
                 for i in range(16):
                     pipe.set(f"blob:{group * 16 + i}", data)
@@ -46,6 +54,7 @@ def verify(server, root):
         c.set("db3", "before")
         c.select(0)
         assert c.info("persistence")["rdb_changes_since_last_save"] > 0
+        before = memory_kib(child.pid) if rss_report else {}
         c.bgsave()
         assert c.info("persistence")["rdb_bgsave_in_progress"] == 1
         try:
@@ -63,6 +72,13 @@ def verify(server, root):
         c.select(0)
         assert c.info("persistence")["rdb_bgsave_in_progress"] == 1
         wait_for(lambda: not c.info("persistence")["rdb_bgsave_in_progress"], [child], 120)
+        if rss_report:
+            after = memory_kib(child.pid)
+            evidence = {"payload_bytes": groups * 16 * len(data), "rss_before_kib": before["VmRSS"],
+                        "peak_before_kib": before["VmHWM"], "peak_after_kib": after["VmHWM"],
+                        "rss_after_kib": after["VmRSS"], "encrypted": True}
+            rss_report.write_text(json.dumps(evidence, indent=2) + "\n", encoding="utf8")
+            assert after["VmHWM"] < 2 * before["VmRSS"], evidence
         assert c.info("persistence")["rdb_last_bgsave_status"] == "ok"
         assert c.info("persistence")["rdb_changes_since_last_save"] == 5
         shutil.copyfile(snapshot, copy)
@@ -103,6 +119,7 @@ def verify(server, root):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--server", required=True, type=Path)
+    parser.add_argument("--rss-report", type=Path, help="measure resident memory with a 128 MiB dataset on Linux")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as directory:
-        verify(args.server.resolve(), Path(directory))
+        verify(args.server.resolve(), Path(directory), args.rss_report)
