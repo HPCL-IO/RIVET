@@ -25,6 +25,7 @@ impl Object {
             Self::Sorted(z) => names.extend(z.scores.keys().cloned()),
             Self::List(l) => names.extend((0..l.len()).map(|i| Bytes::from(i.to_string()))),
             Self::Stream(s) => s.element_names(None, names),
+            Self::Json(d) => d.element_names(names),
         }
     }
     fn element(&self, name: &Bytes) -> Option<(Reply, i64)> {
@@ -44,12 +45,14 @@ impl Object {
                 Reply::Bulk(l.get(usize::try_from(integer(name).ok()?).ok()?)?.clone())
             }
             Self::Stream(s) => s.element(name)?,
+            Self::Json(d) => d.element(name)?,
         };
         Some((value, -1))
     }
     fn same_elements(&self, other: &Object) -> bool {
         match (self, other) {
             (Self::String(_), Self::String(_)) => true,
+            (Self::Json(a), Self::Json(b)) => Arc::ptr_eq(&a.0, &b.0),
             (Self::Hash(a), Self::Hash(b)) => a.ptr_eq(b),
             (Self::HashWithExpiry(a), Self::HashWithExpiry(b)) => {
                 a.values.ptr_eq(&b.values) && a.deadlines.ptr_eq(&b.deadlines)

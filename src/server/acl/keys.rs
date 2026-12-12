@@ -61,6 +61,13 @@ pub(in crate::server) fn targets<'a>(
         ..Default::default()
     };
     match op {
+        Op::Jsondebug
+            if args
+                .first()
+                .is_some_and(|w| w.eq_ignore_ascii_case(b"MEMORY")) =>
+        {
+            out.keys.push((args.get(1).ok_or(())?, Access::Read));
+        }
         Op::Keys
         | Op::Scan
         | Op::Dbsize

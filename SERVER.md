@@ -115,6 +115,7 @@ RESP2 and RESP3 support binary bulk arguments, pipelined requests, typed replies
 | Expiration | EXPIRE, PEXPIRE, EXPIREAT, PEXPIREAT, EXPIRETIME, PEXPIRETIME, TTL, PTTL, PERSIST. SET supports NX, XX, GET, KEEPTTL, EX, PX, EXAT and PXAT. |
 | Hashes and sets | HSET, HMSET, HSETNX, HGET, HMGET, HGETALL, HDEL, HKEYS, HVALS, HLEN, HEXISTS, HINCRBY, SADD, SREM, SMEMBERS, SISMEMBER, SCARD |
 | Hash field expiration | HEXPIRE, HPEXPIRE, HEXPIREAT, HPEXPIREAT, HTTL, HPTTL, HEXPIRETIME, HPEXPIRETIME, HPERSIST, HGETEX, HSETEX, HGETDEL |
+| JSON | JSON.GET, SET, MGET, MSET, MERGE, DEL, FORGET, CLEAR, TYPE, RESP, STRLEN, STRAPPEND, TOGGLE, NUMINCRBY, NUMMULTBY, NUMPOWBY, OBJKEYS, OBJLEN, ARRAPPEND, ARRINSERT, ARRINDEX, ARRLEN, ARRPOP, ARRTRIM, DEBUG. Each command takes the JSON. prefix. |
 | String ranges and arithmetic | GETRANGE, SETRANGE, LCS, INCRBYFLOAT, HINCRBYFLOAT, HSTRLEN |
 | Set operations | SMOVE, SMISMEMBER, SINTER, SUNION, SDIFF, SINTERSTORE, SUNIONSTORE, SDIFFSTORE, SINTERCARD |
 | Key operations | RENAME, RENAMENX, COPY with DB and REPLACE |
@@ -245,6 +246,10 @@ Python, Go, Node.js and Java clients provide snapshot and change-feed calls on t
 
 ## Migrate from Redis
 
+JSON documents support legacy paths beginning with a dot and JSONPath expressions beginning with a dollar sign. Use field selectors, quoted member names, array indexes, positive-step slices, unions, wildcards, recursive descent and filters. JSON.MSET validates all documents before applying its updates. DEBUG MEMORY estimates the space occupied by the selected JSON values. Element snapshots expose top-level object properties or array positions.
+
+RedisJSON documents can be transferred live or through object dumps. The RDB reader accepts the RedisJSON version 3 textual representation and version 4 CBOR, including typed numeric arrays. The writer emits version 3 JSON module objects.
+
 ### RDB files and serialized values
 
 Use the offline file converters to transfer a Redis dump or a RIVET snapshot. Both commands publish the destination atomically and require a new output path.
@@ -286,6 +291,7 @@ python tests/verify_functions.py --server target/release/rivet-server --disposab
 python tests/verify_elements.py --server target/release/rivet-server --cli target/release/rivet-cli
 python tests/verify_acl.py --server target/release/rivet-server --disposable-redis-port 16379
 python tests/verify_tenants.py --server target/release/rivet-server
+python tests/verify_json.py --server target/release/rivet-server --cli target/release/rivet-cli --reference-port 16379
 ~~~
 
 The migration test requires a **disposable** Redis 7+ on loopback, with empty databases 13 and 14. The network test runs two LiveKit nodes, a RIVET instance and clients on temporary local ports, and verifies the room lifecycle through both nodes.

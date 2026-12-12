@@ -757,6 +757,18 @@ fn bounds(op: Op) -> (usize, usize) {
         Xclaim | Xautoclaim | Xackdel => (5, any),
         Xdelex => (4, any),
         Rvelemrev => (2, 2),
+        Jsonget | Jsondebug => (1, any),
+        Jsonset => (3, 4),
+        Jsonmget => (2, any),
+        Jsonmset | Jsonarrappend => (3, any),
+        Jsonarrinsert => (4, any),
+        Jsonmerge | Jsonnumincrby | Jsonnummultby | Jsonnumpowby => (3, 3),
+        Jsontype | Jsondel | Jsonforget | Jsonclear | Jsontoggle | Jsonstrlen | Jsonarrlen
+        | Jsonobjkeys | Jsonobjlen | Jsonresp => (1, 2),
+        Jsonarrpop => (1, 3),
+        Jsonstrappend => (2, 3),
+        Jsonarrtrim => (4, 4),
+        Jsonarrindex => (3, 5),
         Rvelemsnapshot => (1, 1),
         Rvelemchanges => (4, 4),
         Hexpire | Hpexpire | Hexpireat | Hpexpireat | Hsetex => (5, any),
@@ -929,6 +941,16 @@ fn read_only(op: Op) -> bool {
             | Pfcount
             | Rvrev
             | Rvget
+            | Jsonget
+            | Jsonmget
+            | Jsontype
+            | Jsonstrlen
+            | Jsonarrlen
+            | Jsonarrindex
+            | Jsonobjkeys
+            | Jsonobjlen
+            | Jsonresp
+            | Jsondebug
             | Rvelemrev
             | Rvelemsnapshot
             | Rvelemchanges

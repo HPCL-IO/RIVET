@@ -2,6 +2,11 @@ use super::keys::{Access, Begin, Find};
 
 pub(super) fn categories(name: &str) -> &'static [&'static str] {
     match name {
+        "json.get" | "json.mget" | "json.type" | "json.strlen" | "json.arrlen"
+        | "json.arrindex" | "json.objlen" | "json.objkeys" | "json.resp" | "json.debug" => {
+            &["json", "read"]
+        }
+        name if name.starts_with("json.") => &["json", "write"],
         "acl" | "acl|cat" | "acl|genpass" | "acl|help" | "acl|whoami" | "client" | "config"
         | "config|help" | "function" | "latency" | "latency|help" | "pubsub" | "pubsub|help"
         | "script" | "slowlog" | "slowlog|help" | "xgroup" | "xinfo" => &["slow"],
@@ -171,6 +176,12 @@ pub(super) fn specs(name: &str) -> &'static [(Begin, Find, Access)] {
     use Begin::*;
     use Find::*;
     match name {
+        "json.mget" => &[(Index(1), Range(-2, 1, 0), Read)],
+        "json.mset" => &[(Index(1), Range(-1, 3, 0), Write)],
+        "json.debug" => &[],
+        "json.get" | "json.type" | "json.strlen" | "json.arrlen" | "json.arrindex"
+        | "json.objlen" | "json.objkeys" | "json.resp" => &[(Index(1), Range(0, 1, 0), Read)],
+        name if name.starts_with("json.") => &[(Index(1), Range(0, 1, 0), Write)],
         "append" | "expire" | "expireat" | "geoadd" | "hdel" | "hexpire" | "hexpireat"
         | "hmset" | "hpersist" | "hpexpire" | "hpexpireat" | "hset" | "hsetex" | "hsetnx"
         | "linsert" | "lpush" | "lpushx" | "lrem" | "lset" | "ltrim" | "persist" | "pexpire"
@@ -463,6 +474,31 @@ pub(super) const NAMES: &[&str] = &[
     "incrby",
     "incrbyfloat",
     "info",
+    "json.arrappend",
+    "json.arrindex",
+    "json.arrinsert",
+    "json.arrlen",
+    "json.arrpop",
+    "json.arrtrim",
+    "json.clear",
+    "json.debug",
+    "json.del",
+    "json.forget",
+    "json.get",
+    "json.merge",
+    "json.mget",
+    "json.mset",
+    "json.numincrby",
+    "json.nummultby",
+    "json.numpowby",
+    "json.objkeys",
+    "json.objlen",
+    "json.resp",
+    "json.set",
+    "json.strappend",
+    "json.strlen",
+    "json.toggle",
+    "json.type",
     "keys",
     "lastsave",
     "latency",

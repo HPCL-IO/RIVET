@@ -1,5 +1,6 @@
 """Copy and verify a quiesced Redis logical database, preserving absolute expiration."""
 import argparse
+import json
 import os
 import secrets
 
@@ -31,6 +32,7 @@ elseif t=='set' then v=redis.call('SMEMBERS',k)
 elseif t=='list' then v=redis.call('LRANGE',k,0,-1)
 elseif t=='zset' then v=redis.call('ZRANGE',k,0,-1,'WITHSCORES')
 elseif t=='stream' then v=redis.call('XINFO','STREAM',k,'FULL','COUNT',0)
+elseif t=='ReJSON-RL' then v=redis.call('JSON.GET',k)
 else return {t} end
 return {t,redis.call('PEXPIRETIME',k),v}
 """
@@ -147,14 +149,24 @@ def read(client, key):
         val = [(member, float(score)) for member, score in zip(val[::2], val[1::2], strict=True)]
     elif kind == b"stream":
         val = stream_state(val)
+    elif kind == b"ReJSON-RL":
+        val = json.dumps(json.loads(val), ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode()
     return kind, expires, val
 
 
 def copy(source, target):
     count = 0
     can_expire_fields = None
+    can_store_json = None
     for key in source.scan_iter():
         record = read(source, key)
+        if record and record[0] == b"ReJSON-RL" and can_store_json is None:
+            probe = b"__rivet_migration__:" + secrets.token_hex(24).encode()
+            try:
+                target.execute_command("JSON.GET", probe)
+            except redis.ResponseError as error:
+                raise ValueError("destination requires JSON support") from error
+            can_store_json = True
         if record and record[0] == b"hash" and record[2][1] and can_expire_fields is None:
             probe = b"__rivet_migration__:" + secrets.token_hex(24).encode()
             try:
@@ -184,6 +196,8 @@ def copy(source, target):
             tx.multi()
             if kind == b"string":
                 tx.set(key, value)
+            elif kind == b"ReJSON-RL":
+                tx.execute_command("JSON.SET", key, "$", value)
             elif kind == b"hash":
                 entries, deadlines = value
                 items = list(entries.items())

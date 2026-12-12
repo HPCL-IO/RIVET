@@ -6,6 +6,7 @@ mod elements;
 pub(super) mod field_expiry;
 mod geo;
 mod hll;
+pub(super) mod json;
 mod lcs;
 pub(super) mod list;
 pub(super) mod pop;
@@ -33,6 +34,7 @@ pub(super) enum Object {
     Sorted(sorted::SortedSet),
     Stream(Box<stream::Stream>),
     HashWithExpiry(Box<field_expiry::FieldHash>),
+    Json(json::Document),
 }
 impl Object {
     pub(super) fn encoding(&self) -> &'static str {
@@ -41,6 +43,7 @@ impl Object {
             Self::Hash(_) | Self::HashWithExpiry(_) | Self::Set(_) => "hash-trie",
             Self::List(_) | Self::Sorted(_) => "vector",
             Self::Stream(_) => "tree",
+            Self::Json(_) => "json",
         }
     }
     fn name(&self) -> &'static str {
@@ -51,6 +54,7 @@ impl Object {
             Self::List(_) => "list",
             Self::Sorted(_) => "zset",
             Self::Stream(_) => "stream",
+            Self::Json(_) => "ReJSON-RL",
         }
     }
     fn reply(&self) -> Reply {
@@ -65,6 +69,7 @@ impl Object {
             Self::List(items) => collection(items.iter().cloned()),
             Self::Sorted(z) => z.reply(),
             Self::Stream(s) => s.entries_reply(),
+            Self::Json(d) => d.reply(),
             Self::HashWithExpiry(h) => Self::Hash(h.values.clone()).reply(),
         }
     }
@@ -383,6 +388,11 @@ impl Db {
         }
         match op {
             Sort | SortRo => self.sort(op, a, now),
+            Jsonget | Jsonset | Jsonmget | Jsonmset | Jsonmerge | Jsontype | Jsondel
+            | Jsonforget | Jsonclear | Jsonnumincrby | Jsonnummultby | Jsonnumpowby
+            | Jsontoggle | Jsonstrappend | Jsonstrlen | Jsonarrappend | Jsonarrinsert
+            | Jsonarrpop | Jsonarrtrim | Jsonarrindex | Jsonarrlen | Jsonobjkeys | Jsonobjlen
+            | Jsonresp | Jsondebug => self.json_command(op, a, now),
             Rvget if a.len() == 1 => {
                 let entry = self.data.entries.get(&a[0]);
                 Ok(Reply::Array(vec![

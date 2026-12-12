@@ -12,6 +12,7 @@ use std::{
 };
 
 mod encoding;
+mod json;
 mod packed;
 use encoding::{CheckedIo, Reader, crc64, write_len, write_string};
 
@@ -31,6 +32,7 @@ fn object_type(object: &Object) -> io::Result<u8> {
         Object::Set(_) => Ok(2),
         Object::Hash(_) => Ok(4),
         Object::Sorted(_) => Ok(5),
+        Object::Json(_) => Ok(7),
         _ => Err(invalid("unsupported object type in RDB export")),
     }
 }
@@ -39,6 +41,7 @@ fn encode(out: &mut impl Write, value: &Object) -> io::Result<()> {
     #[allow(unreachable_patterns)]
     match value {
         Object::String(s) => write_string(out, s),
+        Object::Json(doc) => json::encode(out, doc),
         Object::List(list) => {
             write_len(out, list.len())?;
             for item in list {
@@ -93,6 +96,7 @@ impl<R: Read> Reader<R> {
     fn decode(&mut self, kind: u8) -> io::Result<Object> {
         match kind {
             0 => Ok(Object::String(self.string()?)),
+            7 => json::decode(self),
             1..=5 => {
                 let n = self.count(32)?;
                 if n == 0 {

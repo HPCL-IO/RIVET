@@ -263,7 +263,32 @@ commands!(
     Rvelemrev,
     Rvelemsnapshot,
     Rvelemchanges,
-    Acl
+    Acl,
+    Jsonget = "JSON.GET",
+    Jsonset = "JSON.SET",
+    Jsonmget = "JSON.MGET",
+    Jsonmset = "JSON.MSET",
+    Jsonmerge = "JSON.MERGE",
+    Jsontype = "JSON.TYPE",
+    Jsondel = "JSON.DEL",
+    Jsonforget = "JSON.FORGET",
+    Jsonclear = "JSON.CLEAR",
+    Jsonnumincrby = "JSON.NUMINCRBY",
+    Jsonnummultby = "JSON.NUMMULTBY",
+    Jsonnumpowby = "JSON.NUMPOWBY",
+    Jsontoggle = "JSON.TOGGLE",
+    Jsonstrappend = "JSON.STRAPPEND",
+    Jsonstrlen = "JSON.STRLEN",
+    Jsonarrappend = "JSON.ARRAPPEND",
+    Jsonarrinsert = "JSON.ARRINSERT",
+    Jsonarrpop = "JSON.ARRPOP",
+    Jsonarrtrim = "JSON.ARRTRIM",
+    Jsonarrindex = "JSON.ARRINDEX",
+    Jsonarrlen = "JSON.ARRLEN",
+    Jsonobjkeys = "JSON.OBJKEYS",
+    Jsonobjlen = "JSON.OBJLEN",
+    Jsonresp = "JSON.RESP",
+    Jsondebug = "JSON.DEBUG"
 );
 #[derive(Clone, Debug)]
 pub struct Request {
@@ -272,6 +297,7 @@ pub struct Request {
 }
 #[derive(Clone, Debug, PartialEq)]
 pub enum Reply {
+    Protocol(Box<Reply>, Box<Reply>),
     Simple(&'static str),
     Status(String),
     Error(String),
@@ -453,6 +479,12 @@ fn fits(reply: &Reply, remaining: &mut usize) -> bool {
     };
     *remaining = left;
     match reply {
+        Reply::Protocol(two, three) => {
+            let mut other = *remaining;
+            let ok = fits(two, remaining) && fits(three, &mut other);
+            *remaining = (*remaining).min(other);
+            ok
+        }
         Reply::Array(items) | Reply::Set(items) | Reply::Push(items) => {
             items.iter().all(|v| fits(v, remaining))
         }
@@ -495,6 +527,11 @@ fn encode_reply(reply: &Reply, format: Format, out: &mut Vec<u8>) {
     use Reply::*;
     let native = format == Format::Native;
     match reply {
+        Protocol(two, three) => encode_reply(
+            if format == Format::Resp2 { two } else { three },
+            format,
+            out,
+        ),
         Simple(s) if native => native_bytes(out, 1, s.as_bytes()),
         Status(s) if native => native_bytes(out, 1, s.as_bytes()),
         Error(s) if native => native_bytes(out, 2, s.as_bytes()),
