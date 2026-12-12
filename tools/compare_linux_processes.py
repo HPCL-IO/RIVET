@@ -486,13 +486,17 @@ def main():
                 "poll settings require a configured RIVET label and nonnegative microseconds"
             )
         server_env[label] = {"RIVET_NETWORK_POLL_US": str(int(value))}
-    bounds = {"RIVET_GROUP_WRITES": 1, "RIVET_POLL_GAP_NS": 4000}
+    bounds = {
+        "RIVET_GROUP_WRITES": (0, 1),
+        "RIVET_POLL_GAP_NS": (0, 4000),
+        "RIVET_REACTOR_INTERVAL": (1, 256),
+    }
     for spec in args.rivet_setting:
         label, name, value = spec.split("=", 2)
         if (
             label not in config
             or name not in bounds
-            or not 0 <= int(value) <= bounds[name]
+            or not bounds[name][0] <= int(value) <= bounds[name][1]
         ):
             ap.error("invalid RIVET server networking setting")
         server_env.setdefault(label, {})[name] = str(int(value))

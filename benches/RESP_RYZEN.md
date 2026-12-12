@@ -461,3 +461,26 @@ Both RIVET builds used the same 300 µs poll budget. Each fresh server held the 
 [P1 samples](results/ryzen-7945hx/tcp-17f111d3-p1.json) · [P16 samples](results/ryzen-7945hx/tcp-17f111d3-p16.json) · [P64 samples](results/ryzen-7945hx/tcp-17f111d3-p64.json)
 
 Median SET/GET margins for 17f111d3 against its parent a2605d8f were P1 -1.7%/+1.2%, P16 +2.9%/-1.0%, P64 -1.0%/-0.4%.
+
+## Reactor event interval
+
+Two rounds in opposite order set the Tokio reactor event interval to 4, 16 or 61 and left it unset in a fourth arm. All four arms ran the same 08024d71 executable.
+
+The connection count was eight, and bounded polling was 300 µs in each arm. Throughput and p99 are medians.
+
+| Depth | Interval | SET/s | GET/s | p99 SET/GET (ms) |
+|---:|---|---:|---:|---:|
+| 1 | Unset | 42,106 | 42,524 | 0.283 / 0.275 |
+| 1 | 4 | 42,772 | 43,750 | 0.279 / 0.275 |
+| 1 | 16 | 42,900 | 43,164 | 0.287 / 0.275 |
+| 1 | 61 | 42,140 | 43,687 | 0.283 / 0.271 |
+| 16 | Unset | 552,786 | 666,470 | 0.363 / 0.295 |
+| 16 | 4 | 548,196 | 656,712 | 0.339 / 0.295 |
+| 16 | 16 | 557,683 | 661,473 | 0.351 / 0.287 |
+| 16 | 61 | 530,944 | 644,340 | 0.347 / 0.303 |
+| 64 | Unset | 1,481,686 | 1,584,853 | 0.511 / 0.443 |
+| 64 | 4 | 1,422,638 | 1,500,280 | 0.511 / 0.463 |
+| 64 | 16 | 1,481,721 | 1,565,012 | 0.479 / 0.479 |
+| 64 | 61 | 1,439,302 | 1,570,613 | 0.515 / 0.495 |
+
+[P1 samples](results/ryzen-7945hx/reactor-08024d71-p1.json) · [P16 samples](results/ryzen-7945hx/reactor-08024d71-p16.json) · [P64 samples](results/ryzen-7945hx/reactor-08024d71-p64.json)
