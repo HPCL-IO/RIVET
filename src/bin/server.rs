@@ -65,11 +65,6 @@ fn config() -> io::Result<Config> {
     number!("RIVET_RING_CAPACITY", c.ring_capacity);
     let mut poll_us = 0u64;
     number!("RIVET_NETWORK_POLL_US", poll_us);
-    if poll_us > 1000 {
-        return Err(io::Error::other(
-            "RIVET_NETWORK_POLL_US must be between 0 and 1000",
-        ));
-    }
     c.network_poll = Duration::from_micros(poll_us);
     let mut seconds = c.snapshot_interval.as_secs();
     number!("RIVET_SNAPSHOT_SECONDS", seconds);

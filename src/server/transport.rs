@@ -85,6 +85,11 @@ impl Config {
                 "a non-loopback listener requires RIVET_PASSWORD or RIVET_PASSWORD_FILE",
             ));
         }
+        if self.network_poll > Duration::from_millis(1) {
+            return Err(io::Error::other(
+                "RIVET_NETWORK_POLL_US must be between 0 and 1000",
+            ));
+        }
         if self.ring_capacity == 0 || self.max_clients == 0 || self.snapshot_interval.is_zero() {
             return Err(io::Error::other(
                 "ring capacity, max clients and snapshot interval must be positive",
