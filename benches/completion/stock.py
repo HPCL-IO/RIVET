@@ -1,6 +1,6 @@
 """Compare the completion probe and standalone servers with a stock redis-benchmark."""
 import argparse
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 import csv
 import hashlib
 import io
@@ -20,6 +20,7 @@ from run import binary, canary, drivers, pressure, save, server
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
 from linux_process_counters import ProcessCounters
+from compare_linux_processes import own_listener
 
 LABELS = ("RIVET", "epoll", "defer", "Redis", "Valkey", "Dragonfly/uring")
 POSITION = (0, 1, 5, 2, 4, 3)
@@ -60,7 +61,7 @@ def check_state(port, keys, expected, marker=None):
 
 def bench(args, port, op, keys, size, count, depth):
     cmd = ["taskset", "-c", str(args.client_cpu), args.benchmark, "-h", "127.0.0.1", "-p",
-           str(port), "-c", "8", "-r", str(keys), "-d", str(size), "-n", str(count),
+           str(port), "-c", str(args.connections), "-r", str(keys), "-d", str(size), "-n", str(count),
            "-P", str(depth), "-t", op.lower(), "--csv"]
     run = subprocess.run(cmd, capture_output=True, text=True, check=True, timeout=180)
     rows = list(csv.DictReader(io.StringIO(run.stdout)))
@@ -94,7 +95,7 @@ def participant(args, label, paths):
         with launch(args, label, args.poll_us, {}) as ready:
             yield ready
     else:
-        spin = args.poll_us if label in ("RIVET", "Dragonfly/uring") else 0
+        spin = args.poll_us if label in ("RIVET", "Dragonfly/uring", "Dragonfly/epoll300") else 0
         with server(label, paths, args.server_cpu, spin) as ready:
             yield ready
 
@@ -102,6 +103,8 @@ def participant(args, label, paths):
 def measure(args, label, paths, depth, rnd, size, keys, count):
     samples = []
     with participant(args, label, paths) as (child, port):
+        if not own_listener(child, port):
+            raise RuntimeError(f"{label} does not own the loopback listener")
         actual_drivers = drivers(child.pid)
         expect_ring = label in ("defer", "Dragonfly/uring")
         if ("anon_inode:[io_uring]" in actual_drivers) != expect_ring:
@@ -115,8 +118,8 @@ def measure(args, label, paths, depth, rnd, size, keys, count):
             load = pressure()
             cpu = process_cpu(child.pid)
             prior = resource.getrusage(resource.RUSAGE_CHILDREN)
-            event_counter = ProcessCounters(child.pid)
-            with event_counter:
+            event_counter = None if args.no_hardware_counters else ProcessCounters(child.pid)
+            with event_counter or nullcontext():
                 start = time.monotonic()
                 row = bench(args, port, op, keys, size, count, depth)
                 elapsed = time.monotonic() - start
@@ -145,7 +148,7 @@ def measure(args, label, paths, depth, rnd, size, keys, count):
                 "client_user": usage.ru_utime - prior.ru_utime,
                 "client_sys": usage.ru_stime - prior.ru_stime,
                 "client_switches": [usage.ru_nvcsw - prior.ru_nvcsw, usage.ru_nivcsw - prior.ru_nivcsw],
-                "server_counters": event_counter.result,
+                "server_counters": event_counter.result if event_counter else None,
                 "kernel_drivers": actual_drivers,
                 "canary_before": available,
                 "canary_after": available_after,
@@ -163,15 +166,31 @@ def main():
     parser.add_argument("--benchmark", default="redis-benchmark")
     parser.add_argument("--server-cpu", type=int, required=True)
     parser.add_argument("--client-cpu", type=int, required=True)
+    parser.add_argument("--connections", type=int, default=8)
     parser.add_argument("--rounds", type=int, default=6)
     parser.add_argument("--poll-us", type=int, default=300)
+    parser.add_argument("--p1-ceiling", action="store_true",
+                        help="compare the epoll C ABI probe with standalone servers at depth one")
+    parser.add_argument("--no-hardware-counters", action="store_true")
+    parser.add_argument("--memory-gib", type=int)
+    parser.add_argument("--binary-file", action="append", default=[], metavar="LABEL=ELF",
+                        help="record the ELF digest when a loader wrapper starts a participant")
     parser.add_argument("--p1-requests", type=int, default=200000)
     parser.add_argument("--p16-requests", type=int, default=1000000)
     parser.add_argument("--p64-requests", type=int, default=500000)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--resume", action="store_true",
+                        help="continue an interrupted output with the same configuration")
     args = parser.parse_args()
-    if args.output.exists() or args.rounds < 1 or args.server_cpu == args.client_cpu:
-        parser.error("Select a new output file, a positive round count and separate CPUs")
+    if args.output.exists() != args.resume or args.rounds < 1 or args.server_cpu == args.client_cpu:
+        parser.error("Use --resume for an existing output, a positive round count and separate CPUs")
+    if not 1 <= args.connections <= 256:
+        parser.error("The completion probe supports 1 to 256 connections")
+    if args.memory_gib is not None:
+        if args.memory_gib < 1:
+            parser.error("The memory limit must be positive")
+        limit = args.memory_gib * 1024**3
+        resource.setrlimit(resource.RLIMIT_AS, (limit, limit))
     args.server = args.server.resolve(strict=True)
     args.benchmark = binary(args.benchmark)
     paths = {"RIVET": binary(args.rivet), "Redis": binary("redis-server"),
@@ -189,24 +208,59 @@ def main():
         "sha256": {k: checksum(Path(p)) for k, p in paths_to_hash.items()},
         "versions": {}, "samples": [],
     }
+    if args.memory_gib is not None:
+        data["memory_gib"] = args.memory_gib
+    if args.binary_file:
+        data["elf_sha256"] = {}
+        for item in args.binary_file:
+            label, sep, filename = item.partition("=")
+            if not sep or label not in paths_to_hash or label in data["elf_sha256"]:
+                parser.error("Binary files require a distinct participant label and path")
+            data["elf_sha256"][label] = checksum(Path(filename).resolve(strict=True))
     for name in ("benchmark", "Redis", "Valkey", "Dragonfly"):
         run = subprocess.run([paths_to_hash[name], "--version"], capture_output=True, text=True, check=True)
         data["versions"][name] = (run.stdout + run.stderr).strip()
     cases = [(1, 65536, 256, args.p1_requests), (16, 1024, 64, args.p16_requests),
              (64, 1024, 64, args.p64_requests)]
+    labels = LABELS
+    if args.p1_ceiling:
+        cases = cases[:1]
+        labels = ("RIVET", "epoll", "Redis", "Valkey", "Dragonfly", "Dragonfly/epoll300")
+        data["connections"] = args.connections
+        data["participants"] = list(labels)
+    previous = []
+    if args.resume:
+        checkpoint = json.loads(args.output.read_text())
+        previous = checkpoint.pop("samples")
+        if checkpoint != {key: value for key, value in data.items() if key != "samples"}:
+            parser.error("Output metadata differs from the current executables or configuration")
+        if len(previous) % 2 or len(previous) > 2 * args.rounds * len(cases) * len(labels):
+            parser.error("Incomplete or oversized output checkpoint")
     payload_digests = {}
     for rnd in range(args.rounds):
         rot = rnd % len(cases)
         for depth, keys, size, count in cases[rot:] + cases[:rot]:
             for index in POSITION:
-                label = LABELS[(index + rnd) % len(LABELS)]
-                rows = measure(args, label, paths, depth, rnd, size, keys, count)
+                label = labels[(index + rnd) % len(labels)]
+                offset = len(data["samples"])
+                if offset < len(previous):
+                    rows = previous[offset:offset + 2]
+                    order = ["SET", "GET"] if rnd % 2 == 0 else ["GET", "SET"]
+                    if [row["op"] for row in rows] != order or any(
+                        (row["label"], row["depth"], row["round"], row["keys"],
+                         row["value_bytes"], row["commands"], row["validated_keys"])
+                        != (label, depth, rnd + 1, keys, size, count, keys) for row in rows
+                    ):
+                        parser.error("Output samples differ from the requested order or workload")
+                else:
+                    rows = measure(args, label, paths, depth, rnd, size, keys, count)
                 for row in rows:
                     digest = row["payload_sha256"]
                     if payload_digests.setdefault(size, digest) != digest:
                         raise ValueError(f"{label} disagrees about the stock client payload")
                 data["samples"].extend(rows)
-                save(args.output, data)
+                if offset >= len(previous):
+                    save(args.output, data)
             print(f"round {rnd + 1}, pipeline {depth}, {len(data['samples'])} samples", flush=True)
 
 
