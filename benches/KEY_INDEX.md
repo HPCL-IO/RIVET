@@ -65,3 +65,18 @@ Three prototypes kept the keyed hash, linear page splitting and row layout. One 
 The original production directory was retained. The chunked variant increased the Linux 65,536-key string update median from 931 to 1,370 ns. At 262,144 keys the inline-handle variant increased the Windows median cost of scattered snapshot writes from 6,213 to 7,672 ns and of traversal from 67 to 78 ns per row. Linux existing-row lookup rose from 1,262 to 1,604 ns at that size. The two bounded prototypes had already promoted to the original vector there. Differences in large-keyspace timing therefore include machine load and code or data placement. The measurements establish a small-keyspace directory cost, with mixed changes across the complete workloads.
 
 Each candidate was compared with a newly run baseline on Windows MSVC and Linux GNU under WSL2 on the same i9-10900KF. Each comparison used four separate processes per build and key count, logical processor 6, in ABBA/BAAB order. Each process seeded its keyed hash independently and exercised 1, 1,024, 65,536 or 262,144 keys. The probe measured lookup, updates, clone/drop, 512 first writes after a fresh snapshot, up to 4,096 writes under one retained snapshot, and complete table iteration. It verified different revisions in the current table and snapshot. These local index operations exclude the network and the revision ring. The single-write timing includes reading the clock. Host activity was not isolated. [Raw samples and binary hashes](results/page-directory-37095e3.json) · [Exact test sources and reproduction instructions](results/page-directory-37095e3-source.tar.gz)
+
+## Hash-table inlining
+
+A separate build of the original `37095e3` directory enabled the `inline-more` feature on hashbrown 0.17.2. Dependency versions, key hashing and page layout were identical. This Cargo feature also reaches the transitive use of hashbrown by indexmap.
+
+| Local Linux Callgrind | Baseline | Inline feature | Change |
+| --- | ---: | ---: | ---: |
+| 1,024-key index probe, instructions including callees in string writes | 65.33 M | 62.25 M | −4.7% |
+| 1,024-key index probe, instructions including callees in lookup | 21.24 M | 21.19 M | −0.2% |
+| Complete server, instructions per SET | 2,546.8 | 2,525.9 | −0.82% |
+| Complete server, instructions per GET | 1,382.4 | 1,384.1 | +0.12% |
+
+Two independent index processes per build ran under Callgrind. The complete-server experiment alternated four fresh servers in ABBA order in isolated local Linux network namespaces. Stock redis-benchmark used eight connections, pipeline depth 16, 1,024 possible keys, 64-byte values and 25,000 warm-up SETs. A separate instruction counter covered each batch of 20,000 SETs or GETs. The server ran on logical CPU 0 and the client on CPU 2. The table uses the mean of the two counts for each build.
+
+In the separate four-pair elapsed-time comparison at 1,024 keys, median SET times rose from 69 to 74 ns on Windows and from 85 to 88 ns on Linux. The 42 existing library tests passed on both platforms. The experiment retains the existing feature selection for the release comparison. The small instruction reduction in the full server did not produce a repeatable elapsed-time improvement in the index measurements. [Raw samples and executable hashes](results/hashbrown-inline-37095e3.json) · [Original Callgrind profiles](results/hashbrown-inline-37095e3-profiles.tar.gz)

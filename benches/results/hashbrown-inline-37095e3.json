@@ -1,0 +1,1389 @@
+{
+  "base": "37095e36e541d23943e0c96e1d629a964e1df045",
+  "candidate_change": {
+    "dependency": "hashbrown 0.17.2",
+    "cargo_feature": "inline-more",
+    "default_features": false
+  },
+  "binary_sha256": {
+    "baseline.exe": "a1b0862856f4719a050ee9c46beba4ff7e2c9f0c79e6b002d145b0d9411fd547",
+    "baseline-linux": "e4ace292d29171fafcd9a186aabb25e57dc7ff4f07c8dd975bb7b20b7ee34378",
+    "baseline-server": "b4b6d4a77e6a98765e49a57b0e6c43ce9b2b3b0e4584d68feca43e7a15947137",
+    "hashinline.exe": "df677d9d80f5cd0f33be70da3f5794670aeb8f964ec201f1627104fbf87d23ad",
+    "hashinline-linux": "40944070a353cefecf914dfd9fcab27af030dbc60d14a6b79c3fa6bb178301c0",
+    "hashinline-server": "d29dc4fbeff05499b4be037c706b28aa366f757bb2f85953ea7c506d73ee3aa5"
+  },
+  "compiler": "rustc 1.96.1. Release Windows MSVC static CRT, Linux GNU.",
+  "hardware": "Intel Core i9-10900KF, Windows 10 and local WSL2.",
+  "index_runs": {
+    "Windows": {
+      "machine": "Windows-10-10.0.19045-SP0",
+      "logical_cpu": 6,
+      "order": [
+        "baseline",
+        "hashinline",
+        "hashinline",
+        "baseline",
+        "hashinline",
+        "baseline",
+        "baseline",
+        "hashinline"
+      ],
+      "rows": [
+        {
+          "run": 1,
+          "variant": "baseline",
+          "metrics": {
+            "keys": 1024,
+            "pages": 128,
+            "n": 131072,
+            "hash_ns": 14.6484375,
+            "route_ns": 2.217864990234375,
+            "page_read_ns": 9.22393798828125,
+            "flat_read_ns": 1.515960693359375,
+            "page_mut_ns": 22.945404052734375,
+            "hit_ns": 77.7252197265625,
+            "set_ns": 78.009033203125,
+            "snapshot_ns": 44.1650390625,
+            "first_cow_ns": 1876.171875,
+            "cow_set_ns": 410.7421875,
+            "scan_row_ns": 4.155969619750977
+          }
+        },
+        {
+          "run": 2,
+          "variant": "hashinline",
+          "metrics": {
+            "keys": 1024,
+            "pages": 128,
+            "n": 131072,
+            "hash_ns": 14.139556884765625,
+            "route_ns": 2.15911865234375,
+            "page_read_ns": 9.076690673828125,
+            "flat_read_ns": 1.66168212890625,
+            "page_mut_ns": 19.67620849609375,
+            "hit_ns": 49.72991943359375,
+            "set_ns": 69.79598999023438,
+            "snapshot_ns": 52.685546875,
+            "first_cow_ns": 2044.140625,
+            "cow_set_ns": 794.921875,
+            "scan_row_ns": 5.708122253417969
+          }
+        },
+        {
+          "run": 3,
+          "variant": "hashinline",
+          "metrics": {
+            "keys": 1024,
+            "pages": 128,
+            "n": 131072,
+            "hash_ns": 18.04962158203125,
+            "route_ns": 7.291412353515625,
+            "page_read_ns": 74.09591674804688,
+            "flat_read_ns": 1.863861083984375,
+            "page_mut_ns": 19.40155029296875,
+            "hit_ns": 33.402252197265625,
+            "set_ns": 78.387451171875,
+            "snapshot_ns": 49.853515625,
+            "first_cow_ns": 4692.3828125,
+            "cow_set_ns": 385.44921875,
+            "scan_row_ns": 3.7943363189697266
+          }
+        },
+        {
+          "run": 4,
+          "variant": "baseline",
+          "metrics": {
+            "keys": 1024,
+            "pages": 128,
+            "n": 131072,
+            "hash_ns": 11.2457275390625,
+            "route_ns": 2.42156982421875,
+            "page_read_ns": 12.86773681640625,
+            "flat_read_ns": 1.602935791015625,
+            "page_mut_ns": 26.4556884765625,
+            "hit_ns": 110.13641357421875,
+            "set_ns": 56.490325927734375,
+            "snapshot_ns": 40.869140625,
+            "first_cow_ns": 1703.3203125,
+            "cow_set_ns": 513.8671875,
+            "scan_row_ns": 3.867006301879883
+          }
+        },
+        {
+          "run": 5,
+          "variant": "hashinline",
+          "metrics": {
+            "keys": 1024,
+            "pages": 128,
+            "n": 131072,
+            "hash_ns": 21.660614013671875,
+            "route_ns": 2.8350830078125,
+            "page_read_ns": 9.326934814453125,
+            "flat_read_ns": 1.525115966796875,
+            "page_mut_ns": 19.305419921875,
+            "hit_ns": 42.5445556640625,
+            "set_ns": 86.53030395507812,
+            "snapshot_ns": 50.0244140625,
+            "first_cow_ns": 1286.1328125,
+            "cow_set_ns": 373.046875,
+            "scan_row_ns": 3.2929420471191406
+          }
+        },
+        {
+          "run": 6,
+          "variant": "baseline",
+          "metrics": {
+            "keys": 1024,
+            "pages": 128,
+            "n": 131072,
+            "hash_ns": 12.6617431640625,
+            "route_ns": 2.233123779296875,
+            "page_read_ns": 17.630767822265625,
+            "flat_read_ns": 1.4862060546875,
+            "page_mut_ns": 20.755767822265625,
+            "hit_ns": 45.684814453125,
+            "set_ns": 71.48971557617188,
+            "snapshot_ns": 41.064453125,
+            "first_cow_ns": 1773.6328125,
+            "cow_set_ns": 363.0859375,
+            "scan_row_ns": 3.033113479614258
+          }
+        },
+        {
+          "run": 7,
+          "variant": "baseline",
+          "metrics": {
+            "keys": 1024,
+            "pages": 128,
+            "n": 131072,
+            "hash_ns": 17.568206787109375,
+            "route_ns": 3.41339111328125,
+            "page_read_ns": 16.1285400390625,
+            "flat_read_ns": 1.497650146484375,
+            "page_mut_ns": 27.858734130859375,
+            "hit_ns": 26.74560546875,
+            "set_ns": 66.552734375,
+            "snapshot_ns": 41.796875,
+            "first_cow_ns": 1294.53125,
+            "cow_set_ns": 314.55078125,
+            "scan_row_ns": 3.003263473510742
+          }
+        },
+        {
+          "run": 8,
+          "variant": "hashinline",
+          "metrics": {
+            "keys": 1024,
+            "pages": 128,
+            "n": 131072,
+            "hash_ns": 13.0096435546875,
+            "route_ns": 2.0050048828125,
+            "page_read_ns": 8.104705810546875,
+            "flat_read_ns": 1.77764892578125,
+            "page_mut_ns": 16.019439697265625,
+            "hit_ns": 33.545684814453125,
+            "set_ns": 58.213043212890625,
+            "snapshot_ns": 46.4111328125,
+            "first_cow_ns": 1013.28125,
+            "cow_set_ns": 223.6328125,
+            "scan_row_ns": 3.021097183227539
+          }
+        },
+        {
+          "run": 1,
+          "variant": "baseline",
+          "metrics": {
+            "keys": 65536,
+            "pages": 8192,
+            "n": 262144,
+            "hash_ns": 192.62161254882812,
+            "route_ns": 4.335784912109375,
+            "page_read_ns": 53.7567138671875,
+            "flat_read_ns": 3.9234161376953125,
+            "page_mut_ns": 56.94313049316406,
+            "hit_ns": 448.8822937011719,
+            "set_ns": 643.3765411376953,
+            "snapshot_ns": 38.1103515625,
+            "first_cow_ns": 3694.3359375,
+            "cow_set_ns": 3335.693359375,
+            "scan_row_ns": 47.21341133117676
+          }
+        },
+        {
+          "run": 2,
+          "variant": "hashinline",
+          "metrics": {
+            "keys": 65536,
+            "pages": 8192,
+            "n": 262144,
+            "hash_ns": 274.58839416503906,
+            "route_ns": 5.96923828125,
+            "page_read_ns": 80.49201965332031,
+            "flat_read_ns": 5.53131103515625,
+            "page_mut_ns": 53.64532470703125,
+            "hit_ns": 504.8290252685547,
+            "set_ns": 785.6216430664062,
+            "snapshot_ns": 45.80078125,
+            "first_cow_ns": 6200.78125,
+            "cow_set_ns": 4373.583984375,
+            "scan_row_ns": 50.54678916931152
+          }
+        },
+        {
+          "run": 3,
+          "variant": "hashinline",
+          "metrics": {
+            "keys": 65536,
+            "pages": 8192,
+            "n": 262144,
+            "hash_ns": 249.9073028564453,
+            "route_ns": 2.651214599609375,
+            "page_read_ns": 38.84391784667969,
+            "flat_read_ns": 4.2102813720703125,
+            "page_mut_ns": 72.57499694824219,
+            "hit_ns": 779.6882629394531,
+            "set_ns": 1453.4515380859375,
+            "snapshot_ns": 47.4365234375,
+            "first_cow_ns": 5352.1484375,
+            "cow_set_ns": 5195.1904296875,
+            "scan_row_ns": 103.47070693969727
+          }
+        },
+        {
+          "run": 4,
+          "variant": "baseline",
+          "metrics": {
+            "keys": 65536,
+            "pages": 8192,
+            "n": 262144,
+            "hash_ns": 263.8816833496094,
+            "route_ns": 3.64990234375,
+            "page_read_ns": 52.42195129394531,
+            "flat_read_ns": 12.657546997070312,
+            "page_mut_ns": 130.6232452392578,
+            "hit_ns": 785.8894348144531,
+            "set_ns": 942.3854827880859,
+            "snapshot_ns": 40.9423828125,
+            "first_cow_ns": 6246.484375,
+            "cow_set_ns": 5722.216796875,
+            "scan_row_ns": 51.062631607055664
+          }
+        },
+        {
+          "run": 5,
+          "variant": "hashinline",
+          "metrics": {
+            "keys": 65536,
+            "pages": 8192,
+            "n": 262144,
+            "hash_ns": 449.9195098876953,
+            "route_ns": 14.746475219726562,
+            "page_read_ns": 124.72572326660156,
+            "flat_read_ns": 12.545394897460938,
+            "page_mut_ns": 213.73138427734375,
+            "hit_ns": 712.9314422607422,
+            "set_ns": 794.8356628417969,
+            "snapshot_ns": 52.2705078125,
+            "first_cow_ns": 5790.0390625,
+            "cow_set_ns": 3542.8466796875,
+            "scan_row_ns": 45.55516242980957
+          }
+        },
+        {
+          "run": 6,
+          "variant": "baseline",
+          "metrics": {
+            "keys": 65536,
+            "pages": 8192,
+            "n": 262144,
+            "hash_ns": 241.16554260253906,
+            "route_ns": 7.167816162109375,
+            "page_read_ns": 74.89662170410156,
+            "flat_read_ns": 7.352447509765625,
+            "page_mut_ns": 58.56971740722656,
+            "hit_ns": 550.1007080078125,
+            "set_ns": 941.1933898925781,
+            "snapshot_ns": 89.0625,
+            "first_cow_ns": 9124.609375,
+            "cow_set_ns": 5206.15234375,
+            "scan_row_ns": 107.75899887084961
+          }
+        },
+        {
+          "run": 7,
+          "variant": "baseline",
+          "metrics": {
+            "keys": 65536,
+            "pages": 8192,
+            "n": 262144,
+            "hash_ns": 214.60342407226562,
+            "route_ns": 2.317047119140625,
+            "page_read_ns": 32.34672546386719,
+            "flat_read_ns": 5.6735992431640625,
+            "page_mut_ns": 53.62586975097656,
+            "hit_ns": 383.1718444824219,
+            "set_ns": 533.1100463867188,
+            "snapshot_ns": 38.7939453125,
+            "first_cow_ns": 2835.15625,
+            "cow_set_ns": 2281.9580078125,
+            "scan_row_ns": 26.85699462890625
+          }
+        },
+        {
+          "run": 8,
+          "variant": "hashinline",
+          "metrics": {
+            "keys": 65536,
+            "pages": 8192,
+            "n": 262144,
+            "hash_ns": 254.46319580078125,
+            "route_ns": 4.3590545654296875,
+            "page_read_ns": 29.329681396484375,
+            "flat_read_ns": 5.2516937255859375,
+            "page_mut_ns": 52.414703369140625,
+            "hit_ns": 507.3600769042969,
+            "set_ns": 465.6822204589844,
+            "snapshot_ns": 45.556640625,
+            "first_cow_ns": 4407.2265625,
+            "cow_set_ns": 2655.0537109375,
+            "scan_row_ns": 41.888999938964844
+          }
+        },
+        {
+          "run": 1,
+          "variant": "baseline",
+          "metrics": {
+            "keys": 262144,
+            "pages": 32768,
+            "n": 524288,
+            "hash_ns": 270.06397247314453,
+            "route_ns": 7.370758056640625,
+            "page_read_ns": 248.14014434814453,
+            "flat_read_ns": 10.857772827148438,
+            "page_mut_ns": 175.5596160888672,
+            "hit_ns": 1338.6198043823242,
+            "set_ns": 1771.4656829833984,
+            "snapshot_ns": 43.359375,
+            "first_cow_ns": 8871.6796875,
+            "cow_set_ns": 6381.7138671875,
+            "scan_row_ns": 72.98188209533691
+          }
+        },
+        {
+          "run": 2,
+          "variant": "hashinline",
+          "metrics": {
+            "keys": 262144,
+            "pages": 32768,
+            "n": 524288,
+            "hash_ns": 290.3972625732422,
+            "route_ns": 5.162239074707031,
+            "page_read_ns": 244.05155181884766,
+            "flat_read_ns": 33.327484130859375,
+            "page_mut_ns": 243.76697540283203,
+            "hit_ns": 1092.4962997436523,
+            "set_ns": 1167.3839569091797,
+            "snapshot_ns": 51.806640625,
+            "first_cow_ns": 8620.5078125,
+            "cow_set_ns": 8049.853515625,
+            "scan_row_ns": 68.20478439331055
+          }
+        },
+        {
+          "run": 3,
+          "variant": "hashinline",
+          "metrics": {
+            "keys": 262144,
+            "pages": 32768,
+            "n": 524288,
+            "hash_ns": 425.5708694458008,
+            "route_ns": 6.533050537109375,
+            "page_read_ns": 170.18871307373047,
+            "flat_read_ns": 18.05591583251953,
+            "page_mut_ns": 236.3138198852539,
+            "hit_ns": 1080.032730102539,
+            "set_ns": 1993.9811706542969,
+            "snapshot_ns": 53.4912109375,
+            "first_cow_ns": 11520.1171875,
+            "cow_set_ns": 6758.544921875,
+            "scan_row_ns": 89.87469673156738
+          }
+        },
+        {
+          "run": 4,
+          "variant": "baseline",
+          "metrics": {
+            "keys": 262144,
+            "pages": 32768,
+            "n": 524288,
+            "hash_ns": 253.7881851196289,
+            "route_ns": 3.1955718994140625,
+            "page_read_ns": 105.34782409667969,
+            "flat_read_ns": 19.426345825195312,
+            "page_mut_ns": 186.00826263427734,
+            "hit_ns": 1151.6582489013672,
+            "set_ns": 1992.5237655639648,
+            "snapshot_ns": 41.89453125,
+            "first_cow_ns": 13732.6171875,
+            "cow_set_ns": 6612.9150390625,
+            "scan_row_ns": 71.30427360534668
+          }
+        },
+        {
+          "run": 5,
+          "variant": "hashinline",
+          "metrics": {
+            "keys": 262144,
+            "pages": 32768,
+            "n": 524288,
+            "hash_ns": 412.0443344116211,
+            "route_ns": 12.895584106445312,
+            "page_read_ns": 417.64488220214844,
+            "flat_read_ns": 58.83808135986328,
+            "page_mut_ns": 312.1950149536133,
+            "hit_ns": 1317.445182800293,
+            "set_ns": 1343.5436248779297,
+            "snapshot_ns": 53.5400390625,
+            "first_cow_ns": 11873.046875,
+            "cow_set_ns": 7675.390625,
+            "scan_row_ns": 88.60630989074707
+          }
+        },
+        {
+          "run": 6,
+          "variant": "baseline",
+          "metrics": {
+            "keys": 262144,
+            "pages": 32768,
+            "n": 524288,
+            "hash_ns": 431.2114715576172,
+            "route_ns": 12.945938110351562,
+            "page_read_ns": 287.9789352416992,
+            "flat_read_ns": 60.722923278808594,
+            "page_mut_ns": 277.07462310791016,
+            "hit_ns": 876.1547088623047,
+            "set_ns": 1302.5047302246094,
+            "snapshot_ns": 43.0419921875,
+            "first_cow_ns": 7551.7578125,
+            "cow_set_ns": 5480.8349609375,
+            "scan_row_ns": 61.59710884094238
+          }
+        },
+        {
+          "run": 7,
+          "variant": "baseline",
+          "metrics": {
+            "keys": 262144,
+            "pages": 32768,
+            "n": 524288,
+            "hash_ns": 429.81128692626953,
+            "route_ns": 13.616752624511719,
+            "page_read_ns": 282.4573516845703,
+            "flat_read_ns": 33.94756317138672,
+            "page_mut_ns": 258.98094177246094,
+            "hit_ns": 830.5751800537109,
+            "set_ns": 1072.2955703735352,
+            "snapshot_ns": 45.1904296875,
+            "first_cow_ns": 5446.875,
+            "cow_set_ns": 3882.7880859375,
+            "scan_row_ns": 44.54827308654785
+          }
+        },
+        {
+          "run": 8,
+          "variant": "hashinline",
+          "metrics": {
+            "keys": 262144,
+            "pages": 32768,
+            "n": 524288,
+            "hash_ns": 301.6054153442383,
+            "route_ns": 5.2593231201171875,
+            "page_read_ns": 311.12613677978516,
+            "flat_read_ns": 18.680572509765625,
+            "page_mut_ns": 328.13282012939453,
+            "hit_ns": 990.7432556152344,
+            "set_ns": 1032.484245300293,
+            "snapshot_ns": 60.9619140625,
+            "first_cow_ns": 14292.578125,
+            "cow_set_ns": 6529.736328125,
+            "scan_row_ns": 99.3525505065918
+          }
+        },
+        {
+          "run": 1,
+          "variant": "baseline",
+          "metrics": {
+            "keys": 1,
+            "pages": 1,
+            "n": 131072,
+            "hash_ns": 10.184478759765625,
+            "route_ns": 1.73187255859375,
+            "page_read_ns": 4.396820068359375,
+            "flat_read_ns": 1.56707763671875,
+            "page_mut_ns": 8.701324462890625,
+            "hit_ns": 18.54248046875,
+            "set_ns": 32.26165771484375,
+            "snapshot_ns": 12.158203125,
+            "first_cow_ns": 359.1796875,
+            "cow_set_ns": 400.0,
+            "scan_row_ns": 9.765625
+          }
+        },
+        {
+          "run": 2,
+          "variant": "hashinline",
+          "metrics": {
+            "keys": 1,
+            "pages": 1,
+            "n": 131072,
+            "hash_ns": 12.78839111328125,
+            "route_ns": 2.487945556640625,
+            "page_read_ns": 3.40118408203125,
+            "flat_read_ns": 1.491546630859375,
+            "page_mut_ns": 12.158203125,
+            "hit_ns": 15.076446533203125,
+            "set_ns": 34.082794189453125,
+            "snapshot_ns": 13.232421875,
+            "first_cow_ns": 240.625,
+            "cow_set_ns": 500.0,
+            "scan_row_ns": 12.109375
+          }
+        },
+        {
+          "run": 3,
+          "variant": "hashinline",
+          "metrics": {
+            "keys": 1,
+            "pages": 1,
+            "n": 131072,
+            "hash_ns": 11.46392822265625,
+            "route_ns": 1.689910888671875,
+            "page_read_ns": 23.96697998046875,
+            "flat_read_ns": 2.849578857421875,
+            "page_mut_ns": 10.82611083984375,
+            "hit_ns": 25.08392333984375,
+            "set_ns": 34.5703125,
+            "snapshot_ns": 13.623046875,
+            "first_cow_ns": 268.359375,
+            "cow_set_ns": 300.0,
+            "scan_row_ns": 13.134765625
+          }
+        },
+        {
+          "run": 4,
+          "variant": "baseline",
+          "metrics": {
+            "keys": 1,
+            "pages": 1,
+            "n": 131072,
+            "hash_ns": 13.36669921875,
+            "route_ns": 2.25982666015625,
+            "page_read_ns": 3.131103515625,
+            "flat_read_ns": 1.38702392578125,
+            "page_mut_ns": 15.23284912109375,
+            "hit_ns": 16.7205810546875,
+            "set_ns": 55.275726318359375,
+            "snapshot_ns": 12.20703125,
+            "first_cow_ns": 332.6171875,
+            "cow_set_ns": 900.0,
+            "scan_row_ns": 9.08203125
+          }
+        },
+        {
+          "run": 5,
+          "variant": "hashinline",
+          "metrics": {
+            "keys": 1,
+            "pages": 1,
+            "n": 131072,
+            "hash_ns": 11.853790283203125,
+            "route_ns": 1.830291748046875,
+            "page_read_ns": 3.27301025390625,
+            "flat_read_ns": 1.360321044921875,
+            "page_mut_ns": 9.22698974609375,
+            "hit_ns": 15.53497314453125,
+            "set_ns": 38.295745849609375,
+            "snapshot_ns": 14.1845703125,
+            "first_cow_ns": 214.6484375,
+            "cow_set_ns": 200.0,
+            "scan_row_ns": 12.01171875
+          }
+        },
+        {
+          "run": 6,
+          "variant": "baseline",
+          "metrics": {
+            "keys": 1,
+            "pages": 1,
+            "n": 131072,
+            "hash_ns": 11.757659912109375,
+            "route_ns": 1.935577392578125,
+            "page_read_ns": 3.033447265625,
+            "flat_read_ns": 1.37939453125,
+            "page_mut_ns": 10.128021240234375,
+            "hit_ns": 11.224365234375,
+            "set_ns": 33.518218994140625,
+            "snapshot_ns": 15.0634765625,
+            "first_cow_ns": 314.2578125,
+            "cow_set_ns": 500.0,
+            "scan_row_ns": 9.47265625
+          }
+        },
+        {
+          "run": 7,
+          "variant": "baseline",
+          "metrics": {
+            "keys": 1,
+            "pages": 1,
+            "n": 131072,
+            "hash_ns": 13.53302001953125,
+            "route_ns": 1.540374755859375,
+            "page_read_ns": 3.464508056640625,
+            "flat_read_ns": 1.812744140625,
+            "page_mut_ns": 8.61968994140625,
+            "hit_ns": 21.323394775390625,
+            "set_ns": 37.3992919921875,
+            "snapshot_ns": 11.7919921875,
+            "first_cow_ns": 248.2421875,
+            "cow_set_ns": 300.0,
+            "scan_row_ns": 7.2265625
+          }
+        },
+        {
+          "run": 8,
+          "variant": "hashinline",
+          "metrics": {
+            "keys": 1,
+            "pages": 1,
+            "n": 131072,
+            "hash_ns": 13.201904296875,
+            "route_ns": 1.922607421875,
+            "page_read_ns": 3.328704833984375,
+            "flat_read_ns": 1.737213134765625,
+            "page_mut_ns": 8.91265869140625,
+            "hit_ns": 21.987152099609375,
+            "set_ns": 39.62249755859375,
+            "snapshot_ns": 13.134765625,
+            "first_cow_ns": 1426.5625,
+            "cow_set_ns": 300.0,
+            "scan_row_ns": 13.232421875
+          }
+        }
+      ]
+    },
+    "Linux": {
+      "machine": "Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.39",
+      "logical_cpu": 6,
+      "order": [
+        "baseline",
+        "hashinline",
+        "hashinline",
+        "baseline",
+        "hashinline",
+        "baseline",
+        "baseline",
+        "hashinline"
+      ],
+      "rows": [
+        {
+          "run": 1,
+          "variant": "baseline",
+          "metrics": {
+            "keys": 1024,
+            "pages": 128,
+            "n": 131072,
+            "hash_ns": 15.14434814453125,
+            "route_ns": 1.834869384765625,
+            "page_read_ns": 13.8458251953125,
+            "flat_read_ns": 1.66168212890625,
+            "page_mut_ns": 24.24774169921875,
+            "hit_ns": 39.125823974609375,
+            "set_ns": 85.90774536132812,
+            "snapshot_ns": 207.0068359375,
+            "first_cow_ns": 4125.390625,
+            "cow_set_ns": 394.140625,
+            "scan_row_ns": 3.934144973754883
+          }
+        },
+        {
+          "run": 2,
+          "variant": "hashinline",
+          "metrics": {
+            "keys": 1024,
+            "pages": 128,
+            "n": 131072,
+            "hash_ns": 19.84100341796875,
+            "route_ns": 2.80609130859375,
+            "page_read_ns": 17.15545654296875,
+            "flat_read_ns": 1.800537109375,
+            "page_mut_ns": 21.134185791015625,
+            "hit_ns": 44.956207275390625,
+            "set_ns": 80.33065795898438,
+            "snapshot_ns": 123.3154296875,
+            "first_cow_ns": 2383.0078125,
+            "cow_set_ns": 287.20703125,
+            "scan_row_ns": 6.043052673339844
+          }
+        },
+        {
+          "run": 3,
+          "variant": "hashinline",
+          "metrics": {
+            "keys": 1024,
+            "pages": 128,
+            "n": 131072,
+            "hash_ns": 13.8458251953125,
+            "route_ns": 2.133941650390625,
+            "page_read_ns": 16.902923583984375,
+            "flat_read_ns": 2.167510986328125,
+            "page_mut_ns": 27.872467041015625,
+            "hit_ns": 66.14608764648438,
+            "set_ns": 118.54705810546875,
+            "snapshot_ns": 128.3935546875,
+            "first_cow_ns": 2162.109375,
+            "cow_set_ns": 492.578125,
+            "scan_row_ns": 4.42657470703125
+          }
+        },
+        {
+          "run": 4,
+          "variant": "baseline",
+          "metrics": {
+            "keys": 1024,
+            "pages": 128,
+            "n": 131072,
+            "hash_ns": 15.814208984375,
+            "route_ns": 2.086639404296875,
+            "page_read_ns": 14.5477294921875,
+            "flat_read_ns": 1.64337158203125,
+            "page_mut_ns": 23.061370849609375,
+            "hit_ns": 57.523345947265625,
+            "set_ns": 83.83941650390625,
+            "snapshot_ns": 633.7890625,
+            "first_cow_ns": 6358.984375,
+            "cow_set_ns": 434.27734375,
+            "scan_row_ns": 4.57911491394043
+          }
+        },
+        {
+          "run": 5,
+          "variant": "hashinline",
+          "metrics": {
+            "keys": 1024,
+            "pages": 128,
+            "n": 131072,
+            "hash_ns": 14.063262939453125,
+            "route_ns": 2.72674560546875,
+            "page_read_ns": 12.607574462890625,
+            "flat_read_ns": 1.653289794921875,
+            "page_mut_ns": 19.27947998046875,
+            "hit_ns": 36.072540283203125,
+            "set_ns": 96.56753540039062,
+            "snapshot_ns": 144.7998046875,
+            "first_cow_ns": 2559.765625,
+            "cow_set_ns": 403.90625,
+            "scan_row_ns": 4.827117919921875
+          }
+        },
+        {
+          "run": 6,
+          "variant": "baseline",
+          "metrics": {
+            "keys": 1024,
+            "pages": 128,
+            "n": 131072,
+            "hash_ns": 14.2486572265625,
+            "route_ns": 2.060699462890625,
+            "page_read_ns": 10.971832275390625,
+            "flat_read_ns": 1.6510009765625,
+            "page_mut_ns": 19.597625732421875,
+            "hit_ns": 34.48638916015625,
+            "set_ns": 65.11001586914062,
+            "snapshot_ns": 136.3525390625,
+            "first_cow_ns": 4958.7890625,
+            "cow_set_ns": 286.23046875,
+            "scan_row_ns": 3.770780563354492
+          }
+        },
+        {
+          "run": 7,
+          "variant": "baseline",
+          "metrics": {
+            "keys": 1024,
+            "pages": 128,
+            "n": 131072,
+            "hash_ns": 16.158294677734375,
+            "route_ns": 2.356719970703125,
+            "page_read_ns": 12.149040222167969,
+            "flat_read_ns": 1.361083984375,
+            "page_mut_ns": 20.478057861328125,
+            "hit_ns": 36.365509033203125,
+            "set_ns": 91.36581420898438,
+            "snapshot_ns": 171.826171875,
+            "first_cow_ns": 4323.828125,
+            "cow_set_ns": 443.65234375,
+            "scan_row_ns": 3.9192676544189453
+          }
+        },
+        {
+          "run": 8,
+          "variant": "hashinline",
+          "metrics": {
+            "keys": 1024,
+            "pages": 128,
+            "n": 131072,
+            "hash_ns": 15.72418212890625,
+            "route_ns": 4.15191650390625,
+            "page_read_ns": 10.048675537109375,
+            "flat_read_ns": 1.8829345703125,
+            "page_mut_ns": 16.582489013671875,
+            "hit_ns": 24.7650146484375,
+            "set_ns": 70.97244262695312,
+            "snapshot_ns": 130.37109375,
+            "first_cow_ns": 2757.03125,
+            "cow_set_ns": 370.21484375,
+            "scan_row_ns": 4.295063018798828
+          }
+        },
+        {
+          "run": 1,
+          "variant": "baseline",
+          "metrics": {
+            "keys": 65536,
+            "pages": 8192,
+            "n": 262144,
+            "hash_ns": 353.21006774902344,
+            "route_ns": 5.6598663330078125,
+            "page_read_ns": 180.63125228881836,
+            "flat_read_ns": 17.195510864257812,
+            "page_mut_ns": 243.2300567626953,
+            "hit_ns": 872.7989158630371,
+            "set_ns": 1749.2210311889648,
+            "snapshot_ns": 163.1591796875,
+            "first_cow_ns": 15567.96875,
+            "cow_set_ns": 39272.973388671875,
+            "scan_row_ns": 147.85022640228271
+          }
+        },
+        {
+          "run": 2,
+          "variant": "hashinline",
+          "metrics": {
+            "keys": 65536,
+            "pages": 8192,
+            "n": 262144,
+            "hash_ns": 377.839656829834,
+            "route_ns": 4.8282623291015625,
+            "page_read_ns": 200.20904541015625,
+            "flat_read_ns": 17.888259887695312,
+            "page_mut_ns": 252.1556854248047,
+            "hit_ns": 989.3024368286133,
+            "set_ns": 2403.121555328369,
+            "snapshot_ns": 447.021484375,
+            "first_cow_ns": 16088.8671875,
+            "cow_set_ns": 13488.4765625,
+            "scan_row_ns": 198.39463138580322
+          }
+        },
+        {
+          "run": 3,
+          "variant": "hashinline",
+          "metrics": {
+            "keys": 65536,
+            "pages": 8192,
+            "n": 262144,
+            "hash_ns": 564.2948112487793,
+            "route_ns": 10.217666625976562,
+            "page_read_ns": 245.64247131347656,
+            "flat_read_ns": 24.806591033935547,
+            "page_mut_ns": 280.3535461425781,
+            "hit_ns": 1211.8476829528809,
+            "set_ns": 1927.59321975708,
+            "snapshot_ns": 153.7353515625,
+            "first_cow_ns": 8069.7265625,
+            "cow_set_ns": 7184.3994140625,
+            "scan_row_ns": 122.34506559371948
+          }
+        },
+        {
+          "run": 4,
+          "variant": "baseline",
+          "metrics": {
+            "keys": 65536,
+            "pages": 8192,
+            "n": 262144,
+            "hash_ns": 288.2755241394043,
+            "route_ns": 4.81719970703125,
+            "page_read_ns": 136.82174682617188,
+            "flat_read_ns": 15.242767333984375,
+            "page_mut_ns": 240.1763916015625,
+            "hit_ns": 933.2603416442871,
+            "set_ns": 1630.4126663208008,
+            "snapshot_ns": 133.9111328125,
+            "first_cow_ns": 11906.8359375,
+            "cow_set_ns": 8637.157958984375,
+            "scan_row_ns": 154.0519232749939
+          }
+        },
+        {
+          "run": 5,
+          "variant": "hashinline",
+          "metrics": {
+            "keys": 65536,
+            "pages": 8192,
+            "n": 262144,
+            "hash_ns": 373.7445831298828,
+            "route_ns": 4.7489166259765625,
+            "page_read_ns": 183.91265869140625,
+            "flat_read_ns": 15.563201904296875,
+            "page_mut_ns": 235.14518356323242,
+            "hit_ns": 929.6710929870605,
+            "set_ns": 1782.6942329406738,
+            "snapshot_ns": 754.1015625,
+            "first_cow_ns": 14563.8671875,
+            "cow_set_ns": 9179.00390625,
+            "scan_row_ns": 128.87816333770752
+          }
+        },
+        {
+          "run": 6,
+          "variant": "baseline",
+          "metrics": {
+            "keys": 65536,
+            "pages": 8192,
+            "n": 262144,
+            "hash_ns": 482.8804016113281,
+            "route_ns": 4.9526214599609375,
+            "page_read_ns": 193.03779220581055,
+            "flat_read_ns": 16.763687133789062,
+            "page_mut_ns": 271.6930389404297,
+            "hit_ns": 1034.4497604370117,
+            "set_ns": 1698.7224502563477,
+            "snapshot_ns": 133.30078125,
+            "first_cow_ns": 11362.3046875,
+            "cow_set_ns": 6372.924560546875,
+            "scan_row_ns": 85.09306859970093
+          }
+        },
+        {
+          "run": 7,
+          "variant": "baseline",
+          "metrics": {
+            "keys": 65536,
+            "pages": 8192,
+            "n": 262144,
+            "hash_ns": 310.5949401855469,
+            "route_ns": 6.1832427978515625,
+            "page_read_ns": 234.34409713745117,
+            "flat_read_ns": 90.92750549316406,
+            "page_mut_ns": 459.32006454467773,
+            "hit_ns": 1482.7087326049805,
+            "set_ns": 1933.4991340637207,
+            "snapshot_ns": 196.7041015625,
+            "first_cow_ns": 14809.1796875,
+            "cow_set_ns": 6397.2412109375,
+            "scan_row_ns": 73.11925840377808
+          }
+        },
+        {
+          "run": 8,
+          "variant": "hashinline",
+          "metrics": {
+            "keys": 65536,
+            "pages": 8192,
+            "n": 262144,
+            "hash_ns": 261.43264389038086,
+            "route_ns": 2.1640777587890625,
+            "page_read_ns": 67.91610717773438,
+            "flat_read_ns": 6.3014984130859375,
+            "page_mut_ns": 143.64089965820312,
+            "hit_ns": 653.3695182800293,
+            "set_ns": 957.7129325866699,
+            "snapshot_ns": 235.0341796875,
+            "first_cow_ns": 8400.193359375,
+            "cow_set_ns": 5540.8447265625,
+            "scan_row_ns": 72.06683111190796
+          }
+        },
+        {
+          "run": 1,
+          "variant": "baseline",
+          "metrics": {
+            "keys": 262144,
+            "pages": 32768,
+            "n": 524288,
+            "hash_ns": 367.9775218963623,
+            "route_ns": 4.4292449951171875,
+            "page_read_ns": 611.2298927307129,
+            "flat_read_ns": 55.42030334472656,
+            "page_mut_ns": 612.5299415588379,
+            "hit_ns": 832.760232925415,
+            "set_ns": 1248.908800125122,
+            "snapshot_ns": 123.046875,
+            "first_cow_ns": 10341.990234375,
+            "cow_set_ns": 6090.7470703125,
+            "scan_row_ns": 74.71651983261108
+          }
+        },
+        {
+          "run": 2,
+          "variant": "hashinline",
+          "metrics": {
+            "keys": 262144,
+            "pages": 32768,
+            "n": 524288,
+            "hash_ns": 343.1085567474365,
+            "route_ns": 4.04510498046875,
+            "page_read_ns": 181.8012237548828,
+            "flat_read_ns": 19.89288330078125,
+            "page_mut_ns": 240.75946617126465,
+            "hit_ns": 1248.1273593902588,
+            "set_ns": 1215.1496849060059,
+            "snapshot_ns": 110.83984375,
+            "first_cow_ns": 9149.21875,
+            "cow_set_ns": 6207.470703125,
+            "scan_row_ns": 74.29060888290405
+          }
+        },
+        {
+          "run": 3,
+          "variant": "hashinline",
+          "metrics": {
+            "keys": 262144,
+            "pages": 32768,
+            "n": 524288,
+            "hash_ns": 583.533857345581,
+            "route_ns": 8.135414123535156,
+            "page_read_ns": 316.0409908294678,
+            "flat_read_ns": 38.98963928222656,
+            "page_mut_ns": 397.0661144256592,
+            "hit_ns": 1343.4295597076416,
+            "set_ns": 1742.2361297607422,
+            "snapshot_ns": 193.26171875,
+            "first_cow_ns": 18801.3671875,
+            "cow_set_ns": 12217.041015625,
+            "scan_row_ns": 117.24958324432373
+          }
+        },
+        {
+          "run": 4,
+          "variant": "baseline",
+          "metrics": {
+            "keys": 262144,
+            "pages": 32768,
+            "n": 524288,
+            "hash_ns": 490.832706451416,
+            "route_ns": 17.702484130859375,
+            "page_read_ns": 589.0384654998779,
+            "flat_read_ns": 121.08612060546875,
+            "page_mut_ns": 597.2845039367676,
+            "hit_ns": 1376.0601139068604,
+            "set_ns": 2164.0840911865234,
+            "snapshot_ns": 155.9326171875,
+            "first_cow_ns": 16551.953125,
+            "cow_set_ns": 6232.568359375,
+            "scan_row_ns": 98.42777442932129
+          }
+        },
+        {
+          "run": 5,
+          "variant": "hashinline",
+          "metrics": {
+            "keys": 262144,
+            "pages": 32768,
+            "n": 524288,
+            "hash_ns": 526.7049865722656,
+            "route_ns": 6.653785705566406,
+            "page_read_ns": 343.86883544921875,
+            "flat_read_ns": 36.396217346191406,
+            "page_mut_ns": 492.71374702453613,
+            "hit_ns": 956.9236907958984,
+            "set_ns": 1470.5040245056152,
+            "snapshot_ns": 103.8330078125,
+            "first_cow_ns": 7834.5703125,
+            "cow_set_ns": 6512.646484375,
+            "scan_row_ns": 67.05403470993042
+          }
+        },
+        {
+          "run": 6,
+          "variant": "baseline",
+          "metrics": {
+            "keys": 262144,
+            "pages": 32768,
+            "n": 524288,
+            "hash_ns": 323.02494621276855,
+            "route_ns": 8.308792114257812,
+            "page_read_ns": 172.05906105041504,
+            "flat_read_ns": 18.592071533203125,
+            "page_mut_ns": 290.7379207611084,
+            "hit_ns": 811.0376510620117,
+            "set_ns": 1400.5495300292969,
+            "snapshot_ns": 149.0966796875,
+            "first_cow_ns": 9862.3046875,
+            "cow_set_ns": 6420.80078125,
+            "scan_row_ns": 67.96927547454834
+          }
+        },
+        {
+          "run": 7,
+          "variant": "baseline",
+          "metrics": {
+            "keys": 262144,
+            "pages": 32768,
+            "n": 524288,
+            "hash_ns": 345.4124526977539,
+            "route_ns": 7.466697692871094,
+            "page_read_ns": 477.58389472961426,
+            "flat_read_ns": 68.02520942687988,
+            "page_mut_ns": 524.1417045593262,
+            "hit_ns": 792.1882781982422,
+            "set_ns": 1423.8527603149414,
+            "snapshot_ns": 125.29296875,
+            "first_cow_ns": 10413.8671875,
+            "cow_set_ns": 6475.9765625,
+            "scan_row_ns": 70.43881559371948
+          }
+        },
+        {
+          "run": 8,
+          "variant": "hashinline",
+          "metrics": {
+            "keys": 262144,
+            "pages": 32768,
+            "n": 524288,
+            "hash_ns": 479.7281379699707,
+            "route_ns": 6.420707702636719,
+            "page_read_ns": 256.2124309539795,
+            "flat_read_ns": 17.00439453125,
+            "page_mut_ns": 389.3140869140625,
+            "hit_ns": 1122.2196807861328,
+            "set_ns": 1341.7030620574951,
+            "snapshot_ns": 110.888671875,
+            "first_cow_ns": 6716.6015625,
+            "cow_set_ns": 5640.4296875,
+            "scan_row_ns": 64.91913938522339
+          }
+        },
+        {
+          "run": 1,
+          "variant": "baseline",
+          "metrics": {
+            "keys": 1,
+            "pages": 1,
+            "n": 131072,
+            "hash_ns": 9.9365234375,
+            "route_ns": 1.354217529296875,
+            "page_read_ns": 4.34722900390625,
+            "flat_read_ns": 0.86517333984375,
+            "page_mut_ns": 7.666015625,
+            "hit_ns": 10.776519775390625,
+            "set_ns": 33.97674560546875,
+            "snapshot_ns": 12.6220703125,
+            "first_cow_ns": 2524.21875,
+            "cow_set_ns": 100.0,
+            "scan_row_ns": 14.111328125
+          }
+        },
+        {
+          "run": 2,
+          "variant": "hashinline",
+          "metrics": {
+            "keys": 1,
+            "pages": 1,
+            "n": 131072,
+            "hash_ns": 9.9151611328125,
+            "route_ns": 1.570892333984375,
+            "page_read_ns": 5.6793212890625,
+            "flat_read_ns": 0.865936279296875,
+            "page_mut_ns": 7.149505615234375,
+            "hit_ns": 8.7066650390625,
+            "set_ns": 29.50897216796875,
+            "snapshot_ns": 12.40234375,
+            "first_cow_ns": 986.9140625,
+            "cow_set_ns": 100.0,
+            "scan_row_ns": 11.23046875
+          }
+        },
+        {
+          "run": 3,
+          "variant": "hashinline",
+          "metrics": {
+            "keys": 1,
+            "pages": 1,
+            "n": 131072,
+            "hash_ns": 9.97161865234375,
+            "route_ns": 1.438140869140625,
+            "page_read_ns": 4.923248291015625,
+            "flat_read_ns": 0.882720947265625,
+            "page_mut_ns": 7.56988525390625,
+            "hit_ns": 8.6883544921875,
+            "set_ns": 29.357147216796875,
+            "snapshot_ns": 12.40234375,
+            "first_cow_ns": 1051.5625,
+            "cow_set_ns": 100.0,
+            "scan_row_ns": 12.353515625
+          }
+        },
+        {
+          "run": 4,
+          "variant": "baseline",
+          "metrics": {
+            "keys": 1,
+            "pages": 1,
+            "n": 131072,
+            "hash_ns": 9.670257568359375,
+            "route_ns": 1.598358154296875,
+            "page_read_ns": 5.219268798828125,
+            "flat_read_ns": 0.841522216796875,
+            "page_mut_ns": 7.96661376953125,
+            "hit_ns": 14.93377685546875,
+            "set_ns": 31.48194122314453,
+            "snapshot_ns": 13.28125,
+            "first_cow_ns": 2604.1015625,
+            "cow_set_ns": 200.0,
+            "scan_row_ns": 11.9140625
+          }
+        },
+        {
+          "run": 5,
+          "variant": "hashinline",
+          "metrics": {
+            "keys": 1,
+            "pages": 1,
+            "n": 131072,
+            "hash_ns": 10.944366455078125,
+            "route_ns": 1.363372802734375,
+            "page_read_ns": 5.90667724609375,
+            "flat_read_ns": 0.850677490234375,
+            "page_mut_ns": 6.801605224609375,
+            "hit_ns": 8.570098876953125,
+            "set_ns": 28.80401611328125,
+            "snapshot_ns": 12.4267578125,
+            "first_cow_ns": 1032.03125,
+            "cow_set_ns": 200.0,
+            "scan_row_ns": 11.23046875
+          }
+        },
+        {
+          "run": 6,
+          "variant": "baseline",
+          "metrics": {
+            "keys": 1,
+            "pages": 1,
+            "n": 131072,
+            "hash_ns": 9.5123291015625,
+            "route_ns": 1.47552490234375,
+            "page_read_ns": 5.365753173828125,
+            "flat_read_ns": 1.082611083984375,
+            "page_mut_ns": 8.0230712890625,
+            "hit_ns": 10.794830322265625,
+            "set_ns": 32.070159912109375,
+            "snapshot_ns": 13.4033203125,
+            "first_cow_ns": 2114.0625,
+            "cow_set_ns": 100.0,
+            "scan_row_ns": 12.3046875
+          }
+        },
+        {
+          "run": 7,
+          "variant": "baseline",
+          "metrics": {
+            "keys": 1,
+            "pages": 1,
+            "n": 131072,
+            "hash_ns": 10.295867919921875,
+            "route_ns": 2.095794677734375,
+            "page_read_ns": 6.91375732421875,
+            "flat_read_ns": 0.905609130859375,
+            "page_mut_ns": 7.358551025390625,
+            "hit_ns": 11.92626953125,
+            "set_ns": 38.465118408203125,
+            "snapshot_ns": 14.4775390625,
+            "first_cow_ns": 2079.6875,
+            "cow_set_ns": 100.0,
+            "scan_row_ns": 11.279296875
+          }
+        },
+        {
+          "run": 8,
+          "variant": "hashinline",
+          "metrics": {
+            "keys": 1,
+            "pages": 1,
+            "n": 131072,
+            "hash_ns": 9.377288818359375,
+            "route_ns": 1.37939453125,
+            "page_read_ns": 4.9713134765625,
+            "flat_read_ns": 1.592254638671875,
+            "page_mut_ns": 7.53936767578125,
+            "hit_ns": 13.657379150390625,
+            "set_ns": 37.030029296875,
+            "snapshot_ns": 12.451171875,
+            "first_cow_ns": 1119.3359375,
+            "cow_set_ns": 100.0,
+            "scan_row_ns": 11.474609375
+          }
+        }
+      ]
+    }
+  },
+  "instruction_profiles": {
+    "baseline": [
+      {
+        "all": 213485544,
+        "lookup": 21177270,
+        "ordinary_string_write": 65275644
+      },
+      {
+        "all": 213857825,
+        "lookup": 21305236,
+        "ordinary_string_write": 65376539
+      }
+    ],
+    "hashinline": [
+      {
+        "all": 210532276,
+        "lookup": 21224540,
+        "ordinary_string_write": 62286646
+      },
+      {
+        "all": 210197324,
+        "lookup": 21153970,
+        "ordinary_string_write": 62218142
+      }
+    ]
+  },
+  "server_workload": "Local Linux, isolated network namespace, server CPU 0, redis-benchmark CPU 2. 8 RESP2 connections, depth 16, 1024 keys, 64-byte values, initial 25000 SET warmup. Each operation measured for 20000 requests and counter reset before collecting.",
+  "server_instruction_profiles": {
+    "baseline": [
+      {
+        "SET": 50953236,
+        "GET": 27660695
+      },
+      {
+        "SET": 50920610,
+        "GET": 27636133
+      }
+    ],
+    "hashinline": [
+      {
+        "SET": 50500408,
+        "GET": 27717145
+      },
+      {
+        "SET": 50535770,
+        "GET": 27645879
+      }
+    ]
+  },
+  "validation": {
+    "library_tests_per_os": 42,
+    "systems": [
+      "Windows MSVC",
+      "Linux GNU"
+    ],
+    "probe_test_filtered_during_library_tests": true
+  }
+}
