@@ -83,20 +83,46 @@ fn finish(state: &State, engines: &mut Engines<'_>, decision: &Decision) -> io::
         .copied()
         .min()
         .filter(|_| decision.ownership.is_none());
-    for (i, engine) in engines.iter_mut().enumerate() {
+    let mut order: Vec<_> = affected.iter().copied().collect();
+    order.sort_unstable();
+    let mut moved = std::collections::HashMap::new();
+    if let Some((_, target)) = decision.ownership {
+        order.sort_by_key(|i| *i != usize::from(target));
+        for entry in decision
+            .effects
+            .iter()
+            .filter(|e| e.node != target && e.value.is_none())
+        {
+            let receipt = &engines[usize::from(entry.node)].dbs[RECEIPT_DB];
+            moved.insert(entry.key.clone(), feed::version(receipt, &entry.key)?);
+        }
+    }
+    let mut revision = state.sequence.load(Ordering::Acquire);
+    for i in order {
+        let engine = &mut engines[i];
         let pending =
             history_owner == Some(i) && !feed::recorded(&engine.dbs[RECEIPT_DB], &decision.id);
-        if !affected.contains(&i) || receipt_matches(engine, &decision.id) && !pending {
+        if receipt_matches(engine, &decision.id) && !pending {
             continue;
         }
         if pending {
-            let rows = decision
+            let mut rows = decision
                 .effects
                 .iter()
                 .map(|e| (e.key.clone(), e.value.clone()))
                 .collect();
-            engine.stage_cluster_batch(state, rows)?;
+            revision = engine.stage_cluster_batch(state, &mut rows)?;
             feed::mark(&mut engine.dbs[RECEIPT_DB], &decision.id);
+        }
+        for entry in decision.effects.iter().filter(|e| usize::from(e.node) == i) {
+            let next = if entry.value.is_none() {
+                None
+            } else if decision.ownership.is_none() {
+                Some(revision)
+            } else {
+                moved.get(&entry.key).copied().filter(|r| *r != 0)
+            };
+            feed::set_version(&mut engine.dbs[RECEIPT_DB], &entry.key, next);
         }
         mark(engine, decision);
         engine.commit_journal()?;
@@ -172,7 +198,9 @@ impl Local {
         if s.queue.is_some() && r.op != Op::Exec {
             return false;
         }
-        if r.op == Op::Rvcluster {
+        if r.op == Op::Rvcluster
+            || (r.op == Op::Rvcas && r.args.first().is_some_and(|id| id.len() == 32))
+        {
             return true;
         }
         if r.op == Op::Cluster {
@@ -244,6 +272,7 @@ impl Local {
         }
         let txn = r.op == Op::Exec;
         let rollback = txn && s.rollback;
+        let mut guard = None;
         let commands = if txn {
             let q = s.queue.take().ok_or("ERR EXEC without MULTI")?;
             for (i, k, _) in &s.watches {
@@ -262,6 +291,10 @@ impl Local {
                 return Ok(Reply::NullArray);
             }
             q
+        } else if r.op == Op::Rvcas {
+            let (pairs, child) = transactions::guarded_request(&r.args)?;
+            guard = Some((r.args[0].clone(), pairs.to_vec()));
+            vec![child]
         } else {
             vec![r]
         };
@@ -318,6 +351,18 @@ impl Local {
                 scratch.store(k, v.value.clone(), db.deadlines.get(k).copied());
             }
         }
+        if let Some((epoch, pairs)) = guard {
+            let mut valid = epoch == self.state.epoch;
+            for pair in pairs.chunks_exact(2) {
+                let requested = u64::try_from(db::integer(&pair[1])?).map_err(|_| db::SYNTAX)?;
+                let shard = &engines[usize::from(self.owner(slot(&pair[0])))];
+                let revision = feed::key_revision(shard, &pair[0]).map_err(|e| e.to_string())?;
+                valid &= revision == requested;
+            }
+            if !valid {
+                return Err("STALE revision or epoch changed".into());
+            }
+        }
         scratch.cluster_keys = Some(HashSet::new());
         let home = &mut engines[me];
         let original = std::mem::replace(&mut home.dbs[0], scratch);
@@ -365,6 +410,30 @@ impl Local {
     }
     fn manage(&self, engines: &mut Engines<'_>, a: &[Bytes], op: Op) -> Result<Reply, String> {
         match a {
+            [sub, key] if db::eq(sub, b"GET") => {
+                let slot = slot(key);
+                let mut owner = self.owner(slot);
+                let target = self.state.migrating[slot].load(Ordering::Acquire);
+                if target != NONE
+                    && !engines[usize::from(owner)].dbs[0]
+                        .data
+                        .entries
+                        .contains_key(key)
+                {
+                    owner = target;
+                }
+                let engine = &mut engines[usize::from(owner)];
+                let now = engine.now();
+                engine.dbs[0].expire_key(key, now);
+                engine.commit_journal().map_err(|e| e.to_string())?;
+                let entry = engine.dbs[0].data.entries.get(key);
+                let revision = feed::key_revision(engine, key).map_err(|e| e.to_string())?;
+                Ok(Reply::Array(vec![
+                    Reply::Bulk(self.state.epoch.clone()),
+                    Reply::Int(revision as i64),
+                    entry.map_or(Reply::Null, |e| e.value.reply()),
+                ]))
+            }
             [sub] if db::eq(sub, b"CURSOR") => Ok(Reply::Array(vec![
                 Reply::Bulk(self.state.epoch.clone()),
                 Reply::Int(self.state.sequence.load(Ordering::Acquire) as i64),
@@ -584,12 +653,14 @@ mod tests {
             persist_decision(&state(&engines), &decision).unwrap();
             let mut first = engines[0].lock();
             effect(&mut first, &decision.effects[0]);
-            let rows = decision
+            let mut rows = decision
                 .effects
                 .iter()
                 .map(|e| (e.key.clone(), e.value.clone()))
                 .collect();
-            first.stage_cluster_batch(&state(&engines), rows).unwrap();
+            first
+                .stage_cluster_batch(&state(&engines), &mut rows)
+                .unwrap();
             feed::mark(&mut first.dbs[RECEIPT_DB], &decision.id);
             mark(&mut first, &decision);
             first.commit_journal().unwrap();
@@ -607,7 +678,7 @@ mod tests {
         for engine in &engines {
             let e = engine.lock();
             assert!(receipt_matches(&e, &decision.id));
-            assert_eq!(e.journal.as_ref().unwrap().revision, first_revision + 1);
+            assert_eq!(e.journal.as_ref().unwrap().revision, first_revision + 2);
             assert_eq!(
                 e.dbs[0].data.entries[b"k".as_slice()].value.reply(),
                 Reply::text("value")

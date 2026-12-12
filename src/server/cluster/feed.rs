@@ -4,6 +4,8 @@ use db::Object;
 
 type Rows = Vec<(Bytes, Option<Object>)>;
 const EPOCH: &[u8] = b"cdc1.epoch";
+const VERSION: &[u8] = b"cdc2.key:";
+const INITIALIZED: &[u8] = b"cdc2.ready";
 const FLOOR: &[u8] = b"cdc1.floor";
 const LAST: &[u8] = b"cdc1.decision";
 const BATCH: &[u8] = b"cdc1.batch:";
@@ -23,6 +25,89 @@ fn value(db: &Db, key: &[u8]) -> io::Result<Option<Bytes>> {
             _ => Err(io::Error::other("invalid cluster feed metadata type")),
         })
         .transpose()
+}
+
+pub(super) fn version(db: &Db, key: &[u8]) -> io::Result<u64> {
+    value(db, &[VERSION, key].concat())?
+        .map(|v| number(&v))
+        .transpose()
+        .map(|n| n.unwrap_or(0))
+}
+
+pub(super) fn key_revision(engine: &Engine, key: &[u8]) -> io::Result<u64> {
+    if !engine.dbs[0].data.entries.contains_key(key) {
+        return Ok(0);
+    }
+    let rev = version(&engine.dbs[RECEIPT_DB], key)?;
+    if rev == 0 {
+        return Err(io::Error::other("live cluster key has no revision"));
+    }
+    Ok(rev)
+}
+
+pub(super) fn set_version(db: &mut Db, key: &[u8], revision: Option<u64>) {
+    let stamp = Bytes::from([VERSION, key].concat());
+    if let Some(rev) = revision {
+        store(db, stamp, Bytes::copy_from_slice(&rev.to_be_bytes()));
+    } else {
+        db.delete(&stamp);
+    }
+}
+
+fn initialize_versions(shards: &[Arc<Mutex<Engine>>], latest: &mut u64) -> io::Result<()> {
+    let pending: Vec<_> = shards
+        .iter()
+        .filter(|shard| {
+            !shard.lock().dbs[RECEIPT_DB]
+                .data
+                .entries
+                .contains_key(INITIALIZED)
+        })
+        .collect();
+    if pending.is_empty() {
+        return Ok(());
+    }
+    let mut known = std::collections::HashMap::<Bytes, u64>::new();
+    for shard in shards {
+        for (revision, bytes) in &shard.lock().cluster_log.batches {
+            for (key, _) in decode(bytes)? {
+                let old = known.entry(key).or_default();
+                *old = (*old).max(*revision);
+            }
+        }
+    }
+    if *latest == 0
+        && pending
+            .iter()
+            .any(|shard| !shard.lock().dbs[0].data.entries.is_empty())
+    {
+        let mut e = shards[0].lock();
+        *latest = 1;
+        e.cluster_log.dropped = 1;
+        store(
+            &mut e.dbs[RECEIPT_DB],
+            Bytes::from_static(FLOOR),
+            Bytes::copy_from_slice(&1u64.to_be_bytes()),
+        );
+        e.commit_journal()?;
+        e.sync_journal()?;
+    }
+    for shard in pending {
+        let mut e = shard.lock();
+        let entries = e.dbs[0].data.entries.clone();
+        for key in entries.keys() {
+            let rev = known.get(key).copied().unwrap_or(*latest);
+            set_version(&mut e.dbs[RECEIPT_DB], key, Some(rev));
+        }
+        store(
+            &mut e.dbs[RECEIPT_DB],
+            Bytes::from_static(INITIALIZED),
+            Bytes::from_static(b"1"),
+        );
+        e.commit_journal()?;
+        e.sync_journal()?;
+    }
+    Ok(())
 }
 
 fn batch_key(revision: u64) -> Bytes {
@@ -125,7 +210,7 @@ pub(super) fn restore(nodes: &[Node]) -> io::Result<(Bytes, u64)> {
             format!("{:032x}", u128::from_be_bytes(entropy)).into()
         }
     };
-    for shard in shards {
+    for shard in &shards {
         let mut e = shard.lock();
         if value(&e.dbs[RECEIPT_DB], EPOCH)?.is_none() {
             store(
@@ -137,6 +222,7 @@ pub(super) fn restore(nodes: &[Node]) -> io::Result<(Bytes, u64)> {
             e.sync_journal()?;
         }
     }
+    initialize_versions(&shards, &mut latest)?;
     Ok((epoch, latest))
 }
 
@@ -163,11 +249,23 @@ impl Engine {
         if changes.is_empty() {
             return Ok(false);
         }
-        self.stage_cluster_batch(&local.state, changes)?;
+        let mut changes = changes;
+        let revision = self.stage_cluster_batch(&local.state, &mut changes)?;
+        for (key, value) in &changes {
+            set_version(
+                &mut self.dbs[RECEIPT_DB],
+                key,
+                value.as_ref().map(|_| revision),
+            );
+        }
         Ok(true)
     }
 
-    pub(super) fn stage_cluster_batch(&mut self, state: &State, mut rows: Rows) -> io::Result<()> {
+    pub(super) fn stage_cluster_batch(
+        &mut self,
+        state: &State,
+        rows: &mut Rows,
+    ) -> io::Result<u64> {
         rows.sort_unstable_by(|a, b| a.0.cmp(&b.0));
         let length = bincode::DefaultOptions::new()
             .with_fixint_encoding()
@@ -218,6 +316,6 @@ impl Engine {
                 Bytes::copy_from_slice(&history.dropped.to_be_bytes()),
             );
         }
-        Ok(())
+        Ok(rev)
     }
 }

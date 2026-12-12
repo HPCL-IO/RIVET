@@ -421,6 +421,7 @@ pub fn export_file(source: &Path, output: &Path, cfg: Config) -> io::Result<()> 
         db.expire_due(now, usize::MAX);
         if index == private
             || index == crate::server::search::CATALOG_DB
+            || index == crate::server::cluster::RECEIPT_DB
             || db.data.entries.is_empty()
         {
             continue;
