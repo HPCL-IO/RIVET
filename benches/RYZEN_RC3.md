@@ -115,3 +115,26 @@ Two reverse-order rounds on the same packaged RC3 executable compared the unmodi
 | Dedicated | 10000 | 10,088 | 389 | 559 | 768 |
 
 Sparse RTTs are pooled per profile and requested gap across all six post-workload probes. The workstation guest reports process CPU time in 10 ms ticks.
+
+## More connections at the same request counts
+
+At 128 live client connections, the load driver and server retained the same guest CPUs and resource limits as in the eight-connection RC3 matrix. Each of six balanced rounds measured one million SETs and GETs per participant at P16 and 500,000 at P64, with 1,024 keys and 64-byte values. All keys were populated before timing. Rates and p99 values are medians across rounds. The depth-one full-state experiment used 200,000 requests and the larger canonical key space. [P1 at 128 connections](completion/RYZEN_CEILING_128.md)
+
+| Depth | Profile | SET/s | GET/s | p99 SET/GET (ms) | Server CPU SET/GET | Client CPU SET/GET |
+|---:|---|---:|---:|---:|---:|---:|
+| 16 | Archived RC2 | 1,002,527 | 1,310,616 | 2.531 / 2.039 | 94% / 93% | 89% / 92% |
+| 16 | Dedicated RC3 | 1,314,060 | 1,476,022 | 1.999 / 1.047 | 93% / 92% | 93% / 93% |
+| 16 | Redis | 1,103,144 | 1,414,472 | 2.595 / 2.023 | 94% / 92% | 80% / 91% |
+| 16 | Valkey | 1,041,125 | 1,345,897 | 2.715 / 2.223 | 94% / 92% | 77% / 88% |
+| 16 | Dragonfly | 641,231 | 693,241 | 4.111 / 4.115 | 96% / 96% | 56% / 58% |
+| 16 | Redis 100 Hz | 1,116,094 | 1,418,451 | 2.579 / 1.999 | 94% / 92% | 81% / 92% |
+| 64 | Archived RC2 | 1,579,884 | 1,919,516 | 5.827 / 4.847 | 85% / 83% | 67% / 71% |
+| 64 | Dedicated RC3 | 2,985,292 | 3,460,802 | 3.143 / 3.559 | 74% / 73% | 72% / 74% |
+| 64 | Redis | 1,960,910 | 2,227,414 | 5.075 / 4.939 | 83% / 79% | 45% / 56% |
+| 64 | Valkey | 1,712,438 | 1,992,286 | 5.671 / 5.519 | 83% / 81% | 42% / 50% |
+| 64 | Dragonfly | 874,225 | 854,787 | 13.503 / 12.323 | 91% / 92% | 25% / 32% |
+| 64 | Redis 100 Hz | 1,941,938 | 2,304,295 | 5.131 / 4.847 | 82% / 78% | 44% / 57% |
+
+The margins to the fastest peer median were P16 SET +17.7% (Redis100), P16 GET +4.1% (Redis100), P64 SET +52.2% (Redis), P64 GET +50.2% (Redis100).
+
+[P16 samples](results/ryzen-7945hx/rc3-128-p16.json) · [P64 samples](results/ryzen-7945hx/rc3-128-p64.json)
