@@ -5,6 +5,7 @@ mod cluster;
 pub use cluster::{serve_cluster, serve_cluster_ready};
 mod db;
 mod debug;
+mod debug_reload;
 mod encryption;
 pub use db::rdb::{export_file as export_rdb, import_file as import_rdb};
 pub mod extensions;
@@ -70,6 +71,7 @@ struct Engine {
     running: Arc<scripts::Running>,
     scripts: HashMap<Bytes, Bytes>,
     script_bytes: usize,
+    debug_rdb: Option<Bytes>,
     hub: Hub,
     tracking: tracking::Tracking,
     tracking_writer: Option<u64>,
@@ -161,6 +163,7 @@ impl Engine {
                 .collect(),
             scripts: HashMap::new(),
             script_bytes: 0,
+            debug_rdb: None,
             hub: Hub::default(),
             tracking: Default::default(),
             tracking_writer: None,
@@ -603,53 +606,48 @@ impl Engine {
                 _ => Reply::error(SYNTAX),
             },
             Eval | Evalsha | EvalRo | EvalshaRo | Fcall | FcallRo => {
-                let Ok(n) = integer(&a[1]).and_then(|n| usize::try_from(n).map_err(|_| SYNTAX))
-                else {
-                    return Reply::error("ERR invalid number of keys");
+                let n = match integer(&a[1]) {
+                    Ok(n) => n,
+                    Err(_) if matches!(r.op, Fcall | FcallRo) => return Reply::error("ERR Bad number of keys provided"),
+                    Err(e) => return Reply::error(e),
                 };
-                if n > a.len() - 2 {
-                    return Reply::error("ERR number of keys exceeds arguments");
+                if n < 0 {
+                    return Reply::error("ERR Number of keys can't be negative");
                 }
-                let free = self.tenant_remaining();
-                let make_call = |db| scripts::Call {
-                    declared_only: false,
-                    free,
-                    db,
-                    running: &self.running,
-                    acl: self.acl.clone(),
-                    rate: self.tenant_rate.clone(),
-                    user: s.user.clone(),
-                    addr: s.addr,
-                    op: r.op,
-                    argv: a,
-                    nkeys: n,
-                    now,
-                    readonly: matches!(r.op, EvalRo | EvalshaRo | FcallRo),
-                };
-                if matches!(r.op, Fcall | FcallRo) {
-                    return self
-                        .functions
-                        .invoke(make_call(&mut self.dbs[s.db]))
-                        .unwrap_or_else(Reply::Error);
+                if n as u64 > (a.len() - 2) as u64 {
+                    return Reply::error("ERR Number of keys can't be greater than number of args");
                 }
-                let src = if matches!(r.op, Eval | EvalRo) {
-                    if let Err(e) = self.cache_script(&a[0]) {
-                        return Reply::error(e);
-                    }
-                    a[0].clone()
-                } else {
-                    match self.scripts.get(&a[0]) {
-                        Some(src) => src.clone(),
-                        None => {
-                            return Reply::error("NOSCRIPT No matching script. Please use EVAL.");
+                let src = match r.op {
+                    Fcall | FcallRo => None,
+                    Eval | EvalRo => {
+                        if let Err(e) = self.cache_script(&a[0]) {
+                            return Reply::error(e);
                         }
+                        Some(a[0].clone())
                     }
+                    _ => match self.scripts.get(a[0].to_ascii_lowercase().as_slice()) {
+                        Some(src) => Some(src.clone()),
+                        None => return Reply::error("NOSCRIPT No matching script. Please use EVAL."),
+                    },
                 };
                 let free = self.tenant_remaining();
+                let acknowledgements = scripts::Acknowledgements {
+                    replicas: self.replication.count(s.last_replication, false),
+                    durable: self.replication.count(s.last_replication, true),
+                    local: self.locally_synced(s.last_journal),
+                    journal: self.journal.is_some(),
+                };
+                let (dbs, selected) = if self.cluster.is_some() {
+                    (std::slice::from_mut(&mut self.dbs[s.db]), 0)
+                } else {
+                    (&mut self.dbs[..functions::CATALOG_DB], s.db)
+                };
                 let call = scripts::Call {
                     declared_only: false,
                     free,
-                    db: &mut self.dbs[s.db],
+                    dbs,
+                    selected,
+                    acknowledgements,
                     running: &self.running,
                     acl: self.acl.clone(),
                     rate: self.tenant_rate.clone(),
@@ -657,12 +655,15 @@ impl Engine {
                     addr: s.addr,
                     op: r.op,
                     argv: a,
-                    nkeys: n,
+                    nkeys: n as usize,
                     now,
-                    readonly: matches!(r.op, EvalRo | EvalshaRo),
+                    readonly: matches!(r.op, EvalRo | EvalshaRo | FcallRo),
                 };
-                scripts::run(call, &src)
-                    .unwrap_or_else(|e| Reply::Error(format!("ERR script: {e}")))
+                match src {
+                    Some(src) => scripts::run(call, &src)
+                        .unwrap_or_else(|e| Reply::Error(format!("ERR script: {e}"))),
+                    None => self.functions.invoke(call).unwrap_or_else(Reply::Error),
+                }
             }
             _ => self.dbs[s.db]
                 .run(r.op, a, now)
@@ -907,7 +908,7 @@ impl Engine {
         );
         let now = self.epoch + finished.duration_since(self.started).as_millis() as i64;
         let completed =
-            self.wake_waiters(matches!(op, Op::Exec | Op::Copy | Op::Rvcas), initial, now);
+            self.wake_waiters(matches!(op, Op::Exec | Op::Copy | Op::Rvcas | Op::Fcall | Op::FcallRo | Op::Eval | Op::EvalRo | Op::Evalsha | Op::EvalshaRo), initial, now);
         let committed = match self.commit_request(op, initial) {
             Ok(revision) => revision,
             Err(error) => {

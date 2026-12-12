@@ -195,7 +195,9 @@ impl Engine {
                         return Err(io::Error::other("invalid number of declared keys"));
                     }
                     let call = scripts::Call {
-                        db,
+                        dbs: std::slice::from_mut(db),
+                        selected: 0,
+                        acknowledgements: Default::default(),
                         running: &self.running,
                         acl: self.acl.clone(),
                         rate: None,

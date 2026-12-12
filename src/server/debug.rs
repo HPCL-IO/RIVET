@@ -23,6 +23,7 @@ impl Engine {
                 }
                 Ok(Reply::ok())
             }
+            [cmd, rest @ ..] if eq(cmd, b"RELOAD") => self.debug_reload(rest),
             [cmd, state] if eq(cmd, b"SET-ACTIVE-EXPIRE") => {
                 self.active_expire = match state.as_ref() {
                     b"0" => false,

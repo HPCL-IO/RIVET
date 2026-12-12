@@ -17,7 +17,7 @@ pub(super) fn skip_empty(buf: &mut BytesMut) {
     buf.advance(discard);
 }
 
-pub(super) fn parse(line: Bytes) -> io::Result<Request> {
+pub(crate) fn split_arguments(line: Bytes) -> io::Result<Vec<Bytes>> {
     let mut args = Vec::new();
     let mut i = 0;
     while i < line.len() {
@@ -79,7 +79,11 @@ pub(super) fn parse(line: Bytes) -> io::Result<Request> {
         }
         args.push(word.into());
     }
-    let mut words = args.into_iter();
+    Ok(args)
+}
+
+pub(super) fn parse(line: Bytes) -> io::Result<Request> {
+    let mut words = split_arguments(line)?.into_iter();
     Ok(named_request(words.next().ok_or_else(bad)?, words))
 }
 #[cfg(test)]

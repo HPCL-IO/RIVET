@@ -5,7 +5,7 @@ use super::{
     wire::{Op, Reply},
 };
 use bytes::Bytes;
-use mlua::{Function, MultiValue, Table, Value};
+use mlua::{Function, MultiValue, Value};
 use std::{
     cell::RefCell,
     collections::{BTreeMap, BTreeSet},
@@ -35,47 +35,69 @@ struct Registered {
 
 impl Registered {
     fn parse(args: MultiValue) -> mlua::Result<Self> {
+        let error = mlua::Error::runtime;
         let mut flags = BTreeSet::new();
         let mut description = None;
         let args = args.into_vec();
         let (n, callback) = match args.as_slice() {
-            [Value::String(n), Value::Function(callback)] => (n.clone(), callback.clone()),
+            [n, callback] => {
+                let Value::String(n) = n else {
+                    return Err(error("first argument to redis.register_function must be a string"));
+                };
+                let Value::Function(callback) = callback else {
+                    return Err(error("second argument to redis.register_function must be a function"));
+                };
+                (n.clone(), callback.clone())
+            }
             [Value::Table(t)] => {
-                for entry in t.clone().pairs::<String, Value>() {
-                    let (k, _) = entry?;
-                    if !matches!(
-                        k.as_str(),
-                        "function_name" | "callback" | "flags" | "description"
-                    ) {
-                        return Err(mlua::Error::runtime(format!(
-                            "unknown registration argument {k}"
-                        )));
+                let mut name = None;
+                let mut callback = None;
+                for entry in t.clone().pairs::<Value, Value>() {
+                    let (Value::String(k), value) = entry? else {
+                        return Err(error("named argument key given to redis.register_function is not a string"));
+                    };
+                    match k.as_bytes().to_ascii_lowercase().as_slice() {
+                        b"function_name" => {
+                            let Value::String(text) = value else {
+                                return Err(error("function_name argument given to redis.register_function must be a string"));
+                            };
+                            name = Some(text);
+                        }
+                        b"callback" => {
+                            let Value::Function(f) = value else {
+                                return Err(error("callback argument given to redis.register_function must be a function"));
+                            };
+                            callback = Some(f);
+                        }
+                        b"description" => {
+                            let Value::String(text) = value else {
+                                return Err(error("description argument given to redis.register_function must be a string"));
+                            };
+                            description = Some(Bytes::copy_from_slice(&text.as_bytes()));
+                        }
+                        b"flags" => {
+                            let Value::Table(options) = value else {
+                                return Err(error("flags argument to redis.register_function must be a table representing function flags"));
+                            };
+                            for flag in options.sequence_values::<Value>() {
+                                let Value::String(text) = flag? else {
+                                    return Err(error("unknown flag given"));
+                                };
+                                let flag = text.to_string_lossy().to_ascii_lowercase();
+                                validate_flag(&flag).map_err(|_| error("unknown flag given"))?;
+                                flags.insert(flag);
+                            }
+                        }
+                        _ => return Err(error("unknown argument given to redis.register_function")),
                     }
                 }
-                if let Some(desc) = t.raw_get::<Option<mlua::String>>("description")? {
-                    description = Some(Bytes::copy_from_slice(&desc.as_bytes()));
-                }
-                if let Some(options) = t.raw_get::<Option<Table>>("flags")? {
-                    for flag in options.sequence_values::<String>() {
-                        let flag = flag?;
-                        validate_flag(&flag)?;
-                        flags.insert(flag);
-                    }
-                }
-                (t.raw_get("function_name")?, t.raw_get("callback")?)
+                (name.ok_or_else(|| error("redis.register_function must get a function name argument"))?,
+                 callback.ok_or_else(|| error("redis.register_function must get a callback argument"))?)
             }
-            _ => {
-                return Err(mlua::Error::runtime(
-                    "wrong number or type of arguments to redis.register_function",
-                ));
-            }
+            [_] => return Err(error("calling redis.register_function with a single argument is only applicable to Lua table")),
+            _ => return Err(error("wrong number of arguments to redis.register_function")),
         };
-        Ok(Self {
-            name: name(&n.as_bytes())?,
-            callback,
-            flags,
-            description,
-        })
+        Ok(Self { name: name(&n.as_bytes())?, callback, flags, description })
     }
     fn info(&self) -> Reply {
         Reply::Map(vec![
@@ -111,26 +133,25 @@ impl Library {
         if source.len() > MAX_CODE {
             return Err("ERR Library code too large".into());
         }
-        let end = source
-            .iter()
-            .position(|b| *b == b'\n')
-            .ok_or("ERR Missing library metadata")?;
-        let mut words = std::str::from_utf8(&source[..end])
-            .map_err(|_| "ERR Invalid library metadata")?
-            .split_ascii_whitespace();
-        if !words
-            .next()
-            .is_some_and(|w| w.eq_ignore_ascii_case("#!lua"))
-        {
-            return Err("ERR Unknown engine or missing library metadata".into());
+        if !source.starts_with(b"#!") {
+            return Err("ERR Missing library metadata".into());
         }
-        let n = words
-            .next()
-            .and_then(|w| w.strip_prefix("name="))
-            .ok_or("ERR Library name was not given")?;
-        let n = name(n.as_bytes()).map_err(|e| format!("ERR {e}"))?;
-        if words.next().is_some() {
-            return Err("ERR Invalid library metadata".into());
+        let end = source.iter().position(|b| *b == b'\n').ok_or("ERR Invalid library metadata")?;
+        let words = super::wire::split_arguments(source.slice(..end)).map_err(|_| "ERR Invalid library metadata")?;
+        let (engine, metadata) = words.split_first().ok_or("ERR Invalid library metadata")?;
+        let mut library_name = None;
+        for word in metadata {
+            if !word.get(..5).is_some_and(|s| s.eq_ignore_ascii_case(b"name=")) {
+                return Err(format!("ERR Invalid metadata value given: {}", String::from_utf8_lossy(word)));
+            }
+            if library_name.replace(&word[5..]).is_some() {
+                return Err("ERR Invalid metadata value, name argument was given multiple times".into());
+            }
+        }
+        let n = name(library_name.ok_or("ERR Library name was not given")?).map_err(|e| format!("ERR {e}"))?;
+        let engine = engine.strip_prefix(b"#!").ok_or("ERR Invalid library metadata")?;
+        if !engine.eq_ignore_ascii_case(b"lua") {
+            return Err(format!("ERR Engine '{}' not found", String::from_utf8_lossy(engine)));
         }
         let vm = Vm::new().map_err(|e| format!("ERR {e}"))?;
         let chunk = vm
@@ -145,12 +166,14 @@ impl Library {
                     scope.create_function(|_, args: MultiValue| {
                         let f = Registered::parse(args)?;
                         let mut map = functions.borrow_mut();
-                        if map.len() >= 4096 || map.insert(f.name.to_ascii_lowercase(), f).is_some()
-                        {
-                            return Err(mlua::Error::runtime(
-                                "function already exists or function limit reached",
-                            ));
+                        let name = f.name.to_ascii_lowercase();
+                        if map.contains_key(&name) {
+                            return Err(mlua::Error::runtime("Function already exists in the library"));
                         }
+                        if map.len() >= 4096 {
+                            return Err(mlua::Error::runtime("function limit reached"));
+                        }
+                        map.insert(name, f);
                         Ok(())
                     })?,
                 )?;
@@ -367,13 +390,13 @@ impl Engine {
                     if eq(opt, b"LIBRARYNAME") && pattern.is_none() {
                         pattern = Some(
                             opts.next()
-                                .ok_or("ERR missing library pattern")?
+                                .ok_or("ERR library name argument was not given")?
                                 .to_ascii_lowercase(),
                         );
                     } else if eq(opt, b"WITHCODE") && !code {
                         code = true;
                     } else {
-                        return Err("ERR syntax error".into());
+                        return Err(format!("ERR Unknown argument {}", String::from_utf8_lossy(opt)));
                     }
                 }
                 Ok(Reply::Array(

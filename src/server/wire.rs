@@ -6,6 +6,7 @@ use std::ops::Range;
 mod aggregate;
 #[path = "wire/inline.rs"]
 mod inline;
+pub(super) use inline::split_arguments;
 #[path = "wire/lookup.rs"]
 mod lookup;
 #[cfg(test)]

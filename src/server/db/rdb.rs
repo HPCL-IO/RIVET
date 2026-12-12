@@ -297,7 +297,13 @@ pub fn import_file(source: &Path, output: &Path, cfg: Config) -> io::Result<()> 
     let _lock = persist::lock(output)?;
     let file = File::open(source)?;
     let mut engine = conversion_engine(cfg)?;
-    let mut data = Reader::new(CheckedIo::new(BufReader::new(file)), OBJECT_LIMIT);
+    read_dataset(BufReader::new(file), &mut engine)?;
+    let now = engine.now();
+    persist::write_snapshot(output, &mut engine, now, false)
+}
+
+pub(in crate::server) fn read_dataset(input: impl Read, engine: &mut Engine) -> io::Result<()> {
+    let mut data = Reader::new(CheckedIo::new(input), OBJECT_LIMIT);
     let header: [u8; 9] = data.fixed()?;
     if &header[..5] != b"REDIS" || !header[5..].iter().all(u8::is_ascii_digit) {
         return Err(invalid("invalid Redis RDB header"));
@@ -379,7 +385,7 @@ pub fn import_file(source: &Path, output: &Path, cfg: Config) -> io::Result<()> 
     if data.io.read(&mut [0u8; 1])? != 0 {
         return Err(invalid("trailing Redis RDB data"));
     }
-    persist::write_snapshot(output, &mut engine, now, false)
+    Ok(())
 }
 
 pub fn export_file(source: &Path, output: &Path, cfg: Config) -> io::Result<()> {
@@ -391,7 +397,17 @@ pub fn export_file(source: &Path, output: &Path, cfg: Config) -> io::Result<()> 
     let now = engine.now();
     let parent = persist::parent(output);
     let mut tmp = tempfile::NamedTempFile::new_in(parent)?;
-    let mut out = CheckedIo::new(BufWriter::new(&mut tmp));
+    for db in &mut engine.dbs {
+        db.expire_due(now, usize::MAX);
+    }
+    write_dataset(BufWriter::new(&mut tmp), &engine, now)?;
+    tmp.as_file().sync_all()?;
+    tmp.persist_noclobber(output).map_err(|e| e.error)?;
+    persist::sync_directory(parent)
+}
+
+pub(in crate::server) fn write_dataset(output: impl Write, engine: &Engine, now: i64) -> io::Result<()> {
+    let mut out = CheckedIo::new(output);
     let private = crate::server::functions::CATALOG_DB;
     let definitions =
         crate::server::search::validate(&engine.dbs[crate::server::search::CATALOG_DB])?;
@@ -418,8 +434,7 @@ pub fn export_file(source: &Path, output: &Path, cfg: Config) -> io::Result<()> 
         out.write_all(&[245])?;
         write_string(&mut out, &source.read().map_err(io::Error::other)?)?;
     }
-    for (index, db) in engine.dbs.iter_mut().enumerate() {
-        db.expire_due(now, usize::MAX);
+    for (index, db) in engine.dbs.iter().enumerate() {
         if index == private
             || index == crate::server::search::CATALOG_DB
             || index == crate::server::cluster::RECEIPT_DB
@@ -434,6 +449,7 @@ pub fn export_file(source: &Path, output: &Path, cfg: Config) -> io::Result<()> 
         write_len(&mut out, index)?;
         for (key, entry) in &db.data.entries {
             if let Some(at) = db.deadlines.get(key) {
+                if *at <= now { continue; }
                 out.write_all(&[252])?;
                 out.write_all(&at.to_le_bytes())?;
             }
@@ -444,9 +460,5 @@ pub fn export_file(source: &Path, output: &Path, cfg: Config) -> io::Result<()> 
     }
     out.write_all(&[255])?;
     out.io.write_all(&out.crc.to_le_bytes())?;
-    out.io.flush()?;
-    drop(out);
-    tmp.as_file().sync_all()?;
-    tmp.persist_noclobber(output).map_err(|e| e.error)?;
-    persist::sync_directory(parent)
+    out.io.flush()
 }

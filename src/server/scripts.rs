@@ -25,8 +25,18 @@ pub(super) struct Vm {
     env: Table,
 }
 
+#[derive(Clone, Copy, Default)]
+pub(super) struct Acknowledgements {
+    pub replicas: i64,
+    pub durable: i64,
+    pub local: bool,
+    pub journal: bool,
+}
+
 pub(super) struct Call<'a> {
-    pub db: &'a mut Db,
+    pub dbs: &'a mut [Db],
+    pub selected: usize,
+    pub acknowledgements: Acknowledgements,
     pub running: &'a Running,
     pub acl: Arc<super::acl::Registry>,
     pub rate: Option<Arc<super::tenants::Rate>>,
@@ -257,7 +267,9 @@ impl Vm {
             self.globals.raw_set("KEYS", keys.clone())?;
             self.globals.raw_set("ARGV", args.clone())?;
         }
-        let db = RefCell::new(call.db);
+        let dbs = RefCell::new(call.dbs);
+        let selected = Cell::new(call.selected);
+        let changed = Cell::new(false);
         let resp3 = Cell::new(false);
         let propagation = Cell::new(3);
         let reply = self.lua.scope(|scope| {
@@ -287,7 +299,9 @@ impl Vm {
                 })?,
             )?;
             for (method, raise) in [("call", true), ("pcall", false)] {
-                let db = &db;
+                let dbs = &dbs;
+                let selected = &selected;
+                let changed = &changed;
                 let execution = &execution;
                 let propagation = &propagation;
                 let resp3 = &resp3;
@@ -328,7 +342,7 @@ impl Vm {
                                 to_lua(lua, Reply::error(e), resp3.get())
                             };
                         }
-                        let write = !super::read_only(op);
+                        let write = !super::read_only(op) && !matches!(op, Op::Select | Op::Wait | Op::Waitaof);
                         let result = if matches!(
                             op,
                             Op::Debug
@@ -351,7 +365,9 @@ impl Vm {
                             if write {
                                 execution.before_write()?;
                             }
-                            let mut db = db.borrow_mut();
+                            let mut dbs = dbs.borrow_mut();
+                            let count = dbs.len();
+                            let db = &mut dbs[selected.get()];
                             let before = db.feed_position();
                             let excluded = if propagation.get() & 1 == 0 {
                                 db.journal_keys.take()
@@ -370,12 +386,36 @@ impl Vm {
                                     .map(Reply::Bulk)
                                     .unwrap_or(Reply::Simple("PONG"))),
                                 Op::Echo => Ok(Reply::Bulk(args[0].clone())),
+                                Op::Wait => {
+                                    match (super::db::integer(&args[0]), super::db::integer(&args[1])) {
+                                        (Err(e), _) | (_, Err(e)) => Err(e),
+                                        (Ok(n), _) if n < 0 => Err("ERR negative replica count"),
+                                        (_, Ok(ms)) if ms < 0 => Err("ERR negative timeout"),
+                                        _ => Ok(Reply::Int(if changed.get() { 0 } else { call.acknowledgements.replicas })),
+                                    }
+                                }
+                                Op::Waitaof => match super::Engine::wait_args(&args) {
+                                    Err(e) => Err(e),
+                                    Ok((true, _, _)) if !call.acknowledgements.journal => Err("ERR WAITAOF requires an enabled local journal"),
+                                    Ok(_) => Ok(Reply::Array(vec![
+                                        Reply::Int(i64::from(!changed.get() && call.acknowledgements.local)),
+                                        Reply::Int(if changed.get() { 0 } else { call.acknowledgements.durable }),
+                                    ])),
+                                },
+                                Op::Select => match super::db::integer(&args[0]) {
+                                    Ok(index) if (0..count as i64).contains(&index) => {
+                                        selected.set(index as usize);
+                                        Ok(Reply::ok())
+                                    }
+                                    _ => Err("ERR DB index is out of range"),
+                                },
                                 Op::Time => Ok(Reply::Array(vec![
                                     Reply::Bulk((call.now / 1000).to_string().into()),
                                     Reply::Bulk(((call.now % 1000) * 1000).to_string().into()),
                                 ])),
                                 _ => db.run(op, &args, call.now),
                             };
+                            changed.set(changed.get() || before != db.feed_position());
                             if excluded.is_some() {
                                 db.journal_keys = excluded;
                             }
