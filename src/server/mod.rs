@@ -273,7 +273,7 @@ impl Engine {
                 }
                 _ => Reply::error("ERR DB index is out of range"),
             },
-            Publish => Reply::Int(self.hub.publish(&a[0], &a[1])),
+            Publish | Spublish => Reply::Int(self.hub.publish(&a[0], &a[1], r.op == Spublish)),
             Pubsub => self.hub.info(a),
             Info => self.info(a, now),
             Rvbackup => self
@@ -375,7 +375,13 @@ impl Engine {
             && s.members.count() > 0
             && !matches!(
                 op,
-                Ping | Quit | Subscribe | Unsubscribe | Psubscribe | Punsubscribe
+                Ping | Quit
+                    | Subscribe
+                    | Unsubscribe
+                    | Psubscribe
+                    | Punsubscribe
+                    | Ssubscribe
+                    | Sunsubscribe
             )
         {
             return vec![Reply::error("ERR command not allowed in subscribed mode")];
@@ -431,6 +437,8 @@ impl Engine {
                 if matches!(
                     op,
                     Subscribe
+                        | Ssubscribe
+                        | Sunsubscribe
                         | Psubscribe
                         | Unsubscribe
                         | Punsubscribe
@@ -461,7 +469,7 @@ impl Engine {
                 self.unwatch(s);
                 Reply::ok()
             }
-            Subscribe | Psubscribe | Unsubscribe | Punsubscribe => {
+            Subscribe | Psubscribe | Unsubscribe | Punsubscribe | Ssubscribe | Sunsubscribe => {
                 return self.hub.membership(op, a, s.id, &s.peer, &mut s.members);
             }
             _ => self.command(s, &r, now),
@@ -626,7 +634,12 @@ fn bounds(op: Op) -> (usize, usize) {
         | Scard | Incr | Decr | Select | Echo | Strlen | Keys | Expiretime | Pexpiretime => (1, 1),
         Set => (2, any),
         Setnx | Getset | Append | Hget | Hexists | Sismember | Incrby | Decrby | Publish => (2, 2),
-        Rvchanges | Waitaof => (3, 3),
+        Rvsnapshot => (0, 2),
+        Rvchanges => (3, 5),
+        Spublish => (2, 2),
+        Ssubscribe => (1, any),
+        Sunsubscribe => (0, any),
+        Waitaof => (3, 3),
         Expire | Pexpire | Expireat | Pexpireat => (2, 4),
         Hsetnx | Hincrby | Setex | Psetex => (3, 3),
         Hset | Hmset => (3, any),
@@ -686,6 +699,8 @@ fn arity(op: Op, n: usize) -> bool {
         && match op {
             Op::Mset | Op::Msetnx => n.is_multiple_of(2),
             Op::Hset | Op::Hmset => !n.is_multiple_of(2),
+            Op::Rvsnapshot => n == 0 || n == 2,
+            Op::Rvchanges => n == 3 || n == 5,
             Op::Rvvalidate => !n.is_multiple_of(2),
             _ => true,
         }

@@ -551,7 +551,7 @@ impl Db {
                 Reply::Bulk(self.epoch.clone()),
                 Reply::Int(self.data.revision as i64),
             ])),
-            Rvsnapshot if a.is_empty() => {
+            Rvsnapshot if a.is_empty() || a.len() == 2 && eq(&a[0], b"MATCH") => {
                 self.expire_due(now, usize::MAX);
                 Ok(Reply::Array(vec![
                     Reply::Bulk(self.epoch.clone()),
@@ -560,12 +560,13 @@ impl Db {
                         self.data
                             .entries
                             .iter()
+                            .filter(|(key, _)| a.get(1).is_none_or(|pat| glob(pat, key)))
                             .map(|(key, e)| (Reply::Bulk(key.clone()), e.value.reply()))
                             .collect(),
                     ),
                 ]))
             }
-            Rvchanges if a.len() == 3 => {
+            Rvchanges if a.len() == 3 || a.len() == 5 && eq(&a[3], b"MATCH") => {
                 if a[0] != self.epoch {
                     return Err("LAGGED table epoch changed");
                 }
@@ -581,20 +582,31 @@ impl Db {
                         self.data.revision
                     )));
                 }
-                Ok(Reply::Array(
-                    self.data
-                        .events
-                        .range((seen - oldest) as usize..)
-                        .take(limit)
-                        .map(|c| {
-                            Reply::Array(vec![
-                                Reply::Int(c.revision as i64),
-                                Reply::Bulk(c.key.clone()),
-                                c.value.as_ref().map(Object::reply).unwrap_or(Reply::Null),
-                            ])
-                        })
-                        .collect(),
-                ))
+                let mut cursor = seen;
+                let mut rows = Vec::new();
+                for c in self
+                    .data
+                    .events
+                    .range((seen - oldest) as usize..)
+                    .take(limit)
+                {
+                    cursor = c.revision;
+                    if a.get(3).is_none_or(|pat| glob(pat, &c.key)) {
+                        rows.push(Reply::Array(vec![
+                            Reply::Int(c.revision as i64),
+                            Reply::Bulk(c.key.clone()),
+                            c.value.as_ref().map(Object::reply).unwrap_or(Reply::Null),
+                        ]));
+                    }
+                }
+                if a.len() == 4 {
+                    Ok(Reply::Array(vec![
+                        Reply::Int(cursor as i64),
+                        Reply::Array(rows),
+                    ]))
+                } else {
+                    Ok(Reply::Array(rows))
+                }
             }
             Keys if a.len() == 1 => {
                 self.expire_due(now, usize::MAX);

@@ -246,7 +246,10 @@ commands!(
     Hpersist,
     Hgetex,
     Hsetex,
-    Hgetdel
+    Hgetdel,
+    Ssubscribe,
+    Sunsubscribe,
+    Spublish
 );
 #[derive(Clone, Debug)]
 pub struct Request {

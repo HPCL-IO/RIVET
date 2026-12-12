@@ -45,15 +45,17 @@ impl Peer {
 pub(super) struct Hub {
     channels: Channels,
     patterns: Channels,
+    shards: Channels,
 }
 #[derive(Default)]
 pub(super) struct Membership {
     pub channels: HashSet<Bytes>,
     pub patterns: HashSet<Bytes>,
+    shards: HashSet<Bytes>,
 }
 impl Membership {
     pub fn count(&self) -> usize {
-        self.channels.len() + self.patterns.len()
+        self.channels.len() + self.patterns.len() + self.shards.len()
     }
 }
 impl Hub {
@@ -69,6 +71,9 @@ impl Hub {
         for k in &m.channels {
             Self::drop_id(&mut self.channels, k, id);
         }
+        for k in &m.shards {
+            Self::drop_id(&mut self.shards, k, id);
+        }
         for k in &m.patterns {
             Self::drop_id(&mut self.patterns, k, id);
         }
@@ -81,29 +86,20 @@ impl Hub {
         peer: &Peer,
         owned: &mut Membership,
     ) -> Vec<Reply> {
-        let pattern = matches!(op, Op::Psubscribe | Op::Punsubscribe);
-        let subscribe = matches!(op, Op::Subscribe | Op::Psubscribe);
-        let map = if pattern {
-            &mut self.patterns
-        } else {
-            &mut self.channels
+        let subscribe = matches!(op, Op::Subscribe | Op::Psubscribe | Op::Ssubscribe);
+        let total = owned.count();
+        let (verb, map, set) = match op {
+            Op::Subscribe => ("subscribe", &mut self.channels, &mut owned.channels),
+            Op::Unsubscribe => ("unsubscribe", &mut self.channels, &mut owned.channels),
+            Op::Psubscribe => ("psubscribe", &mut self.patterns, &mut owned.patterns),
+            Op::Punsubscribe => ("punsubscribe", &mut self.patterns, &mut owned.patterns),
+            Op::Ssubscribe => ("ssubscribe", &mut self.shards, &mut owned.shards),
+            _ => ("sunsubscribe", &mut self.shards, &mut owned.shards),
         };
-        let verb = match op {
-            Op::Subscribe => "subscribe",
-            Op::Unsubscribe => "unsubscribe",
-            Op::Psubscribe => "psubscribe",
-            _ => "punsubscribe",
-        };
+        let other = total - set.len();
         let all;
         let names = if !subscribe && args.is_empty() {
-            all = if pattern {
-                &owned.patterns
-            } else {
-                &owned.channels
-            }
-            .iter()
-            .cloned()
-            .collect::<Vec<_>>();
+            all = set.iter().cloned().collect::<Vec<_>>();
             all.as_slice()
         } else {
             args
@@ -112,16 +108,11 @@ impl Hub {
             return vec![Reply::Push(vec![
                 Reply::text(verb),
                 Reply::Null,
-                Reply::Int(owned.count() as i64),
+                Reply::Int((other + set.len()) as i64),
             ])];
         }
         let mut replies = Vec::new();
         for name in names {
-            let set = if pattern {
-                &mut owned.patterns
-            } else {
-                &mut owned.channels
-            };
             if subscribe {
                 set.insert(name.clone());
                 map.entry(name.clone())
@@ -134,75 +125,69 @@ impl Hub {
             replies.push(Reply::Push(vec![
                 Reply::text(verb),
                 Reply::Bulk(name.clone()),
-                Reply::Int(owned.count() as i64),
+                Reply::Int((other + set.len()) as i64),
             ]));
         }
         replies
     }
-    pub fn publish(&self, channel: &Bytes, message: &Bytes) -> i64 {
+    pub fn publish(&self, channel: &Bytes, message: &Bytes, shard: bool) -> i64 {
         let mut delivered = 0;
         let mut send = |peers: &HashMap<u64, Peer>, pattern: Option<&Bytes>| {
-            let cost = (channel.len() + message.len() + pattern.map_or(0, Bytes::len) + 128) as u32;
+            let cost = channel.len() + message.len() + pattern.map_or(0, Bytes::len) + 128;
+            let mut item = Vec::with_capacity(4);
+            if let Some(p) = pattern {
+                item.extend([Reply::text("pmessage"), Reply::Bulk(p.clone())]);
+            } else {
+                item.push(Reply::text(if shard { "smessage" } else { "message" }));
+            }
+            item.extend([Reply::Bulk(channel.clone()), Reply::Bulk(message.clone())]);
+            let push = Reply::Push(item);
             for peer in peers.values() {
-                if *peer.close.borrow() {
-                    continue;
-                }
-                let Ok(bytes) = peer.budget.clone().try_acquire_many_owned(cost) else {
-                    peer.close.send_replace(true);
-                    continue;
-                };
-                let mut item = Vec::with_capacity(4);
-                if let Some(p) = pattern {
-                    item.extend([Reply::text("pmessage"), Reply::Bulk(p.clone())]);
-                } else {
-                    item.push(Reply::text("message"));
-                }
-                item.extend([Reply::Bulk(channel.clone()), Reply::Bulk(message.clone())]);
-                if peer
-                    .tx
-                    .try_send(Delivery {
-                        value: Reply::Push(item),
-                        _bytes: bytes,
-                    })
-                    .is_ok()
-                {
-                    delivered += 1;
-                } else {
-                    peer.close.send_replace(true);
-                }
+                delivered += i64::from(peer.deliver(push.clone(), cost));
             }
         };
-        if let Some(peers) = self.channels.get(channel) {
+        let channels = if shard { &self.shards } else { &self.channels };
+        if let Some(peers) = channels.get(channel) {
             send(peers, None);
         }
-        for (p, peers) in &self.patterns {
-            if glob(p, channel) {
-                send(peers, Some(p));
+        if !shard {
+            for (p, peers) in &self.patterns {
+                if glob(p, channel) {
+                    send(peers, Some(p));
+                }
             }
         }
         delivered
     }
     pub fn info(&self, a: &[Bytes]) -> Reply {
+        let shards = a
+            .first()
+            .is_some_and(|cmd| eq(cmd, b"SHARDCHANNELS") || eq(cmd, b"SHARDNUMSUB"));
+        let channels = if shards { &self.shards } else { &self.channels };
         match a {
-            [cmd, rest @ ..] if eq(cmd, b"NUMSUB") => Reply::Array(
+            [cmd, rest @ ..] if eq(cmd, b"NUMSUB") || eq(cmd, b"SHARDNUMSUB") => Reply::Array(
                 rest.iter()
                     .flat_map(|k| {
                         [
                             Reply::Bulk(k.clone()),
-                            Reply::Int(self.channels.get(k).map_or(0, HashMap::len) as i64),
+                            Reply::Int(channels.get(k).map_or(0, HashMap::len) as i64),
                         ]
                     })
                     .collect(),
             ),
             [cmd] if eq(cmd, b"NUMPAT") => Reply::Int(self.patterns.len() as i64),
-            [cmd, rest @ ..] if eq(cmd, b"CHANNELS") && rest.len() <= 1 => Reply::Array(
-                self.channels
-                    .keys()
-                    .filter(|k| rest.first().is_none_or(|p| glob(p, k)))
-                    .cloned()
-                    .map(Reply::Bulk)
-                    .collect(),
-            ),
+            [cmd, rest @ ..]
+                if (eq(cmd, b"CHANNELS") || eq(cmd, b"SHARDCHANNELS")) && rest.len() <= 1 =>
+            {
+                Reply::Array(
+                    channels
+                        .keys()
+                        .filter(|k| rest.first().is_none_or(|p| glob(p, k)))
+                        .cloned()
+                        .map(Reply::Bulk)
+                        .collect(),
+                )
+            }
             _ => Reply::error("ERR invalid PUBSUB subcommand"),
         }
     }

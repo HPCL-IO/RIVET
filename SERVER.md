@@ -252,3 +252,10 @@ On December 12, 2026, the same Redis 8.10.5 benchmark client measured the follow
 The [raw results](benches/results/resp-9da1aa1.json) include the image IDs, the server arguments, throughput and latency percentiles for every run. RIVET used Cargo's release profile and the server and client features. Valkey used the source tag 9.0.1 with libc allocation and `OPT=-O2`. Dragonfly used one proactor thread and epoll.
 
 Run `python tools/compare_servers.py --rivet-image <image> --valkey-image <image> --out results.json` on a Linux Podman host or Podman machine. Each image needs `taskset` and its server executable on PATH. The harness binds CPU 0 and CPU 1 by default. Use `--server-cpus` and `--client-cpus` to choose available cores.
+### Sharded and replayable subscriptions
+
+`SSUBSCRIBE`, `SUNSUBSCRIBE` and `SPUBLISH` share a separate channel namespace. `PUBSUB SHARDCHANNELS` and `PUBSUB SHARDNUMSUB` report shard subscriptions on this node.
+
+For replayable messages, publish using `XADD news * message payload` and read with `XREAD BLOCK 5000 STREAMS news last-delivered-id`. Each subscriber persists its last processed ID and can resume after disconnect or server restart. Enable the journal and select the fsync policy required by the publisher. Entries remain available until explicitly deleted or trimmed.
+
+`RVSNAPSHOT MATCH pattern` returns a filtered snapshot and an atomic starting cursor. Poll with `RVCHANGES epoch cursor scan-limit MATCH pattern`. The reply contains the next cursor and the matching changes. Advance to that cursor even for an empty batch. After `LAGGED`, take a fresh filtered snapshot.
