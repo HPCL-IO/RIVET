@@ -1,0 +1,35 @@
+{
+  "protocol": "RESP2",
+  "windows_hosts": 2,
+  "same_binary_sha256": "a48e33ae9c70340942854f81c791272f2df901c26fd60b3b79b837b7e56aa6be",
+  "keys_per_view": 96,
+  "binary_bytes_per_view": 86576,
+  "initial_full_syncs": 1,
+  "full_syncs_after_reconnect": 1,
+  "partial_syncs_before": 0,
+  "partial_syncs_after": 1,
+  "revisions": [
+    3,
+    4,
+    5,
+    6
+  ],
+  "replica_revision_timeout_during_cut": 0,
+  "replica_ack_timeout_during_cut": 0,
+  "durable_acks_before_restart": [
+    1,
+    1
+  ],
+  "offline_journal_readback": true,
+  "absolute_expiry_preserved": true,
+  "second_database_preserved": true,
+  "final_durable_acks": [
+    1,
+    1
+  ],
+  "final_roles": [
+    "replica",
+    "primary"
+  ],
+  "temporary_nodes_removed": true
+}
