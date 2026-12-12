@@ -236,7 +236,7 @@ def create_app(args):
                     batch = await asyncio.to_thread(
                         read_batch, client, pattern.encode(), cursor, revision
                     )
-                    if batch.snapshot or batch.revision != revision:
+                    if batch.snapshot or batch.revision != revision or batch.epoch != cursor:
                         await ws.send_json(batch.json())
                     else:
                         await asyncio.wait([receiver], timeout=0.1)

@@ -3,6 +3,7 @@ use super::{
     lineage::Lineage,
     peer::{Peer, Value},
 };
+use crate::server::db::cdc::{self, Source, Window};
 use crate::server::{
     Config,
     db::{Db, JournalValue},
@@ -73,7 +74,7 @@ pub(super) fn validate_epoch(epoch: &Bytes) -> io::Result<()> {
     Ok(())
 }
 
-fn read_batch(source: impl Read) -> io::Result<Vec<Change>> {
+fn read_batch(source: impl Read) -> io::Result<(Vec<Change>, Vec<Window>)> {
     let mut source = source.take(super::HISTORY_LIMIT as u64 + 1);
     let mut word = [0; 8];
     source.read_exact(&mut word)?;
@@ -94,10 +95,11 @@ fn read_batch(source: impl Read) -> io::Result<Vec<Change>> {
         }
         changes.push(change);
     }
+    let windows = cdc::read_windows(&mut source, usize::MAX)?;
     if source.read(&mut word)? != 0 || source.limit() == 0 {
         return Err(io::Error::other("trailing replication data"));
     }
-    Ok(changes)
+    Ok((changes, windows))
 }
 
 fn committed(
@@ -127,9 +129,9 @@ impl Connection {
         epoch: Bytes,
         revision: u64,
         origin: (Bytes, u64),
-        topology: (Vec<Bytes>, Lineage),
+        topology: (Vec<Bytes>, Lineage, Vec<Source>),
     ) -> io::Result<()> {
-        let (ancestors, lineage) = topology;
+        let (ancestors, lineage, sources) = topology;
         let (config, old) = {
             let engine = self.db.lock();
             self.check(&engine)?;
@@ -152,14 +154,22 @@ impl Connection {
             )
         };
         let mut staging = Engine::new(&config)?;
-        persist::read_rows(
-            Chunks {
-                connection: self,
-                current: Bytes::new(),
-                end: false,
-            },
-            &mut staging,
-        )?;
+        let mut input = Chunks {
+            connection: self,
+            current: Bytes::new(),
+            end: false,
+        };
+        let windows = cdc::read_windows(&mut input, config.ring_capacity)?;
+        if windows.len() != 16 {
+            return Err(io::Error::other("incomplete database histories"));
+        }
+        persist::read_rows(input, &mut staging)?;
+        for (db, source) in staging.dbs.iter_mut().zip(sources) {
+            db.set_source(source, true);
+        }
+        for win in &windows {
+            staging.dbs[usize::from(win.db)].apply_window(win)?;
+        }
         let catalog = functions::Catalog::recover(&staging.dbs[functions::CATALOG_DB])
             .map_err(io::Error::other)?;
         staging
@@ -237,14 +247,21 @@ impl Connection {
         epoch: Bytes,
         revision: u64,
         origin: (Bytes, u64),
-        changes: Vec<Change>,
+        batch: (Vec<Change>, Vec<Window>),
         record_history: Bytes,
     ) -> io::Result<()> {
+        let (changes, windows) = batch;
         let mut engine = self.db.lock();
         self.check(&engine)?;
         let link = engine.replication.upstream.as_ref().unwrap();
         if link.epoch != epoch || link.applied.checked_add(1) != Some(revision) {
             return Err(io::Error::other("gap in replication history"));
+        }
+        if windows
+            .iter()
+            .any(|window| !window.can_apply(&engine.dbs[usize::from(window.db)]))
+        {
+            return Err(io::Error::other("nonmonotonic database change window"));
         }
         let stage_catalog = |index: usize| {
             if !changes.iter().any(|c| usize::from(c.db) == index) {
@@ -285,8 +302,13 @@ impl Connection {
                 }
             }
         }
+        for win in &windows {
+            engine.dbs[usize::from(win.db)].apply_window(win)?;
+        }
         committed(&mut engine, epoch, revision, origin)?;
-        engine.replication.retain_batch(record_history, changes);
+        engine
+            .replication
+            .retain_batch(record_history, changes, windows);
         Ok(())
     }
 
@@ -342,8 +364,19 @@ impl Connection {
             match (kind.bytes()?.as_ref(), extra) {
                 (
                     kind @ (b"FULL" | b"CONTINUE"),
-                    [Value::Array(ancestry), Value::Array(historical)],
+                    [
+                        Value::Array(ancestry),
+                        Value::Array(historical),
+                        Value::Bytes(meta),
+                    ],
                 ) => {
+                    let sources: Vec<Source> = persist::codec()
+                        .with_limit(256 * 1024)
+                        .deserialize(meta)
+                        .map_err(io::Error::other)?;
+                    if sources.len() != 16 || !sources.iter().all(Source::valid) {
+                        return Err(io::Error::other("invalid database lineage"));
+                    }
                     let ancestors = ancestry
                         .iter()
                         .map(|v| {
@@ -360,7 +393,7 @@ impl Connection {
                     }
                     let lineage = Lineage::parse(historical, &epoch)?;
                     if kind == b"FULL" {
-                        self.full(epoch, revision, position, (ancestors, lineage))?;
+                        self.full(epoch, revision, position, (ancestors, lineage, sources))?;
                         resumed = true;
                     } else {
                         if revision != applied
@@ -370,6 +403,9 @@ impl Connection {
                         }
                         let mut engine = self.db.lock();
                         self.check(&engine)?;
+                        for (db, source) in engine.dbs.iter_mut().zip(sources) {
+                            db.set_source(source, false);
+                        }
                         engine.replication.lineage = lineage;
                         engine.replication.epoch = epoch.clone();
                         let link = engine.replication.upstream.as_mut().unwrap();

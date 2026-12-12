@@ -1,3 +1,4 @@
+use super::db::cdc::{self, Source, Window};
 use super::{
     Engine, Reply, Session,
     db::{Db, Object, eq, integer},
@@ -51,6 +52,7 @@ struct Batch {
     history: Bytes,
     revision: u64,
     changes: Vec<Change>,
+    windows: Vec<Window>,
     size: usize,
 }
 
@@ -62,7 +64,7 @@ impl Batch {
                 .serialize_into(&mut out, change)
                 .map_err(io::Error::other)?;
         }
-        Ok(())
+        cdc::write_windows(&mut out, &self.windows)
     }
 }
 
@@ -99,6 +101,7 @@ pub(super) struct Replication {
     pub generation: u64,
     pub updates: watch::Sender<u64>,
     revisions: Vec<u64>,
+    cdc_revisions: Vec<u64>,
     history: VecDeque<Arc<Batch>>,
     history_bytes: usize,
     lineage: Lineage,
@@ -141,6 +144,7 @@ impl Replication {
             generation: 0,
             updates: watch::channel(0).0,
             revisions: Vec::new(),
+            cdc_revisions: Vec::new(),
             history: VecDeque::new(),
             history_bytes: 0,
             lineage: Lineage::default(),
@@ -176,14 +180,29 @@ impl Replication {
         if !active {
             return;
         }
-        self.retain_batch(self.epoch.clone(), changes);
+        let mut windows = Vec::new();
+        self.cdc_revisions.resize(16, 0);
+        for (i, db) in dbs.iter().take(16).enumerate() {
+            let previous = std::mem::replace(&mut self.cdc_revisions[i], db.feed_position());
+            if previous != db.feed_position() {
+                windows.push(db.public_window(i as u8, previous));
+            }
+        }
+        self.retain_batch(self.epoch.clone(), changes, windows);
     }
 
-    fn retain_batch(&mut self, history: Bytes, changes: Vec<Change>) {
-        let size = changes.iter().try_fold(8usize, |n, change| {
-            let size = usize::try_from(persist::codec().serialized_size(change).ok()?).ok()?;
-            n.checked_add(size)?
-                .checked_add(std::mem::size_of::<Change>())
+    fn retain_batch(&mut self, history: Bytes, changes: Vec<Change>, windows: Vec<Window>) {
+        let overhead = persist::codec()
+            .serialized_size(&windows)
+            .ok()
+            .and_then(|n| usize::try_from(n).ok())
+            .and_then(|n| n.checked_add(8));
+        let size = overhead.and_then(|base| {
+            changes.iter().try_fold(base, |n, change| {
+                let size = usize::try_from(persist::codec().serialized_size(change).ok()?).ok()?;
+                n.checked_add(size)?
+                    .checked_add(std::mem::size_of::<Change>())
+            })
         });
         let Some(size) = size.filter(|n| *n <= HISTORY_LIMIT) else {
             self.history.clear();
@@ -198,6 +217,7 @@ impl Replication {
             history,
             revision: self.revision,
             changes,
+            windows,
             size,
         }));
     }
@@ -396,6 +416,7 @@ impl Engine {
                 Reply::Int(offset as i64),
                 Reply::Array(ancestors.into_iter().map(Reply::Bulk).collect()),
                 feed.lineage.reply(),
+                Reply::Bulk(database_sources(&self.dbs)?),
             ]));
         }
         let peer = feed.peers.entry(s.id).or_insert_with(|| Downstream {
@@ -458,15 +479,33 @@ impl Engine {
             Reply::Int(feed.revision as i64),
             Reply::Array(ancestors.into_iter().map(Reply::Bulk).collect()),
             feed.lineage.reply(),
+            Reply::Bulk(database_sources(&self.dbs)?),
         ]);
+        let windows = self
+            .dbs
+            .iter()
+            .take(16)
+            .enumerate()
+            .map(|(i, db)| db.public_window(i as u8, 0))
+            .collect::<Vec<_>>();
         let snapshot = persist::Snapshot::capture(self, self.now());
         s.replication_stream = Some(SessionTransfer {
-            stream: Transfer::start(move |w| snapshot.write_rows(w))?,
+            stream: Transfer::start(move |mut w| {
+                cdc::write_windows(&mut w, &windows)?;
+                snapshot.write_rows(w)
+            })?,
         });
         Ok(reply)
     }
 }
 
+fn database_sources(dbs: &[Db]) -> io::Result<Bytes> {
+    let sources: Vec<Source> = dbs.iter().take(16).map(Db::feed_source).collect();
+    persist::codec()
+        .serialize(&sources)
+        .map(Bytes::from)
+        .map_err(io::Error::other)
+}
 fn timeout(arg: &[u8]) -> Result<Option<Instant>, &'static str> {
     let ms = u64::try_from(integer(arg)?).map_err(|_| "ERR negative timeout")?;
     if ms == 0 {
@@ -501,6 +540,10 @@ impl Engine {
                 feed.lineage.promote(feed.epoch.clone(), feed.revision);
             }
             feed.epoch = format!("{:032x}00000000", u128::from_be_bytes(nonce)).into();
+            for (i, db) in self.dbs.iter_mut().take(16).enumerate() {
+                db.promote_feed(format!("{}-{i}", String::from_utf8_lossy(&feed.epoch)).into());
+            }
+            feed.cdc_revisions = self.dbs.iter().take(16).map(Db::feed_position).collect();
             feed.upstream = None;
             feed.peers.clear();
             self.enable_history();

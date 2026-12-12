@@ -9,7 +9,7 @@ import sys
 from opentelemetry import trace
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "bindings" / "python"))
-from rivet import Client, ServerError
+from rivet import Client, Cursor, ServerError
 
 
 SESSION_COMMANDS = frozenset(
@@ -177,5 +177,5 @@ def read_batch(client, pattern, epoch, revision):
         return Batch(
             True, epoch, revision, [(revision, k, v) for k, v in entries.items()]
         )
-    end, rows = client.call("RVCHANGES", epoch, str(revision), "256", "MATCH", pattern)
-    return Batch(False, epoch, end, rows)
+    cursor, rows = client.changes(Cursor(epoch, revision), 256, pattern)
+    return Batch(False, cursor.epoch, cursor.revision, rows)

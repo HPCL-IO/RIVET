@@ -4,6 +4,8 @@ use std::collections::HashMap;
 
 pub(super) struct Savepoint {
     revision: u64,
+    feed: Option<super::cdc::History>,
+    private_floor: u64,
     memory_bytes: Option<u64>,
     pending_invalidations: usize,
     pending_events: usize,
@@ -32,6 +34,8 @@ impl Db {
         debug_assert!(self.transaction.is_none());
         self.transaction = Some(Savepoint {
             revision: self.data.revision,
+            feed: self.feed.clone(),
+            private_floor: self.private_floor,
             memory_bytes: self.memory_bytes,
             pending_invalidations: self.invalidations.as_ref().map_or(0, Vec::len),
             pending_events: self.key_events.as_ref().map_or(0, Vec::len),
@@ -124,6 +128,8 @@ impl Db {
                 self.data.events.push_front(event);
             }
             self.data.revision = tx.revision;
+            self.feed = tx.feed;
+            self.private_floor = tx.private_floor;
         }
     }
 }

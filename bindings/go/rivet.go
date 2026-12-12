@@ -199,7 +199,21 @@ func (c *Client) Snapshot() (Cursor, Map, error) {
 }
 
 func (c *Client) Changes(cursor Cursor, limit int) (Cursor, []Change, error) {
-	reply, err := c.Call(66, cursor.Epoch, []byte(strconv.FormatInt(cursor.Revision, 10)), []byte(strconv.Itoa(limit)))
+	var reply any
+	var err error
+	revisionText := strconv.FormatInt(cursor.Revision, 10)
+	for attempt := 0; attempt < 33; attempt++ {
+		reply, err = c.Call(66, cursor.Epoch, []byte(revisionText), []byte(strconv.Itoa(limit)))
+		if err == nil {
+			break
+		}
+		var remote ServerError
+		fields := strings.Fields(err.Error())
+		if !errors.As(err, &remote) || len(fields) != 3 || fields[0] != "HISTORY" || fields[2] != revisionText {
+			return cursor, nil, err
+		}
+		cursor.Epoch = []byte(fields[1])
+	}
 	if err != nil {
 		return cursor, nil, err
 	}

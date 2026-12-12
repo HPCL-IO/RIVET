@@ -139,7 +139,17 @@ export class Client {
     }
 
     async changes(cursor, limit = 256) {
-        const rows = await this.call(66, cursor.epoch, String(cursor.revision), String(limit));
-        return {cursor: {epoch: cursor.epoch, revision: rows.at(-1)?.[0] ?? cursor.revision}, rows};
+        for (let i = 0; i < 33; i++) {
+            try {
+                const rows = await this.call(66, cursor.epoch, String(cursor.revision), String(limit));
+                return {cursor: {epoch: cursor.epoch, revision: rows.at(-1)?.[0] ?? cursor.revision}, rows};
+            } catch (error) {
+                const parts = error.message.split(" ");
+                if (!(error instanceof ServerError) || parts.length !== 3 ||
+                    parts[0] !== "HISTORY" || parts[2] !== String(cursor.revision)) throw error;
+                cursor = {epoch: Buffer.from(parts[1], "ascii"), revision: cursor.revision};
+            }
+        }
+        throw new ServerError("LAGGED too many database promotions");
     }
 }
