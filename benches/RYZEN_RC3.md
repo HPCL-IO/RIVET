@@ -1,0 +1,84 @@
+# Standalone RC3 and RC2 on Ryzen 9 7945HX
+
+Release candidate RC3 (deee0a3e) ran with TOKIO_WORKER_THREADS=1 and RIVET_NETWORK_POLL_US=300, allocating a dedicated reactor core with a 300 µs bounded poll interval against the archived RC2 and four peer configurations in each workload. The six-round matrix contains 122,400,000 timed requests and retained all complete samples. The release executable and the archived RC2 ran from their measured binary images in fresh processes. RC2 used its shipped defaults. RC3 defaults to a zero polling budget; a separate matched comparison below measures that configuration.
+
+Each participant occupied every position once at each depth. The balanced order also placed every distinct ordered pair of participants in consecutive positions exactly once. The primary comparison is the candidate median divided by the highest peer median in the same workload. A second comparison finds the fastest peer within each individual round. The 20% target was registered before these runs.
+
+| Depth | Command | Candidate/s | Best peer/s | Change in medians | Paired changes, min–max | Paired rounds ≥20% |
+|---:|---|---:|---:|---:|---:|---:|
+| 1 | SET | 44,214 | 37,360 (Dragonfly, epoll 300 µs) | +18.3% | +13.0% to +18.2% | 0/6 |
+| 1 | GET | 44,307 | 36,255 (Dragonfly 1.34.1) | +22.2% | +14.6% to +23.0% | 2/6 |
+| 16 | SET | 547,345 | 471,319 (Redis 8.10.5) | +16.1% | +9.2% to +17.2% | 0/6 |
+| 16 | GET | 662,971 | 491,280 (Redis 8.10.5) | +34.9% | +24.5% to +38.4% | 6/6 |
+| 64 | SET | 1,490,423 | 1,248,521 (Redis 8.10.5) | +19.4% | +12.7% to +23.9% | 3/6 |
+| 64 | GET | 1,579,873 | 1,345,971 (Redis, 100 Hz) | +17.4% | +11.0% to +22.4% | 2/6 |
+
+The ratio-of-medians criterion was met in 2 of the six command/workload combinations. Each latency entry below is the median of six per-run p99 values. At pipeline depths above one, Redis Benchmark assigns the time to the first readable response of a batch to the replies in that batch. The brackets show the lowest and highest measured throughput. CPU is process user plus system time divided by wall time.
+
+The server and client ran on guest CPUs 4 and 6, which the WSL2 guest reports as separate physical core IDs. Every server had the same 8 GiB virtual-address-space limit. The 8-connection workload ran inside Ubuntu 22.04.3 on Windows 11 Pro with the Turbo host power plan. The RC2 release, Redis, Valkey and Dragonfly build provenance and the selection of peer settings are recorded in the accompanying benchmark report. [Runtime and peers](RESP_RYZEN.md)
+
+## Depth 1 · 65,536 keys · 256 bytes
+
+Each round measured 200,000 SET and 200,000 GET requests per participant. The driver first filled the exact keyspace using depth-64 writes and verified eight independently read values after each timed sample. [All six rounds](results/ryzen-7945hx/rc3-deee0a3e-p1.json)
+
+| Server | SET/s [min–max] | SET p99 (ms) | SET CPU server/client | GET/s [min–max] | GET p99 (ms) | GET CPU server/client |
+|---|---:|---:|---:|---:|---:|---:|
+| RIVET RC2 | 37,668 [37,113–40,177] | 0.359 | 49% / 52% | 37,334 [36,543–39,643] | 0.347 | 47% / 50% |
+| RIVET deee0a3e | 44,214 [41,964–44,893] | 0.271 | 100% / 60% | 44,307 [42,526–45,882] | 0.271 | 100% / 60% |
+| Redis 8.10.5 | 35,939 [33,881–37,140] | 0.383 | 42% / 47% | 35,540 [33,223–37,223] | 0.387 | 40% / 46% |
+| Valkey 9.0.1 | 35,418 [33,767–38,168] | 0.383 | 41% / 47% | 33,843 [31,969–35,619] | 0.403 | 39% / 45% |
+| Dragonfly 1.34.1 | 36,546 [34,370–38,752] | 0.383 | 50% / 50% | 36,255 [35,721–38,573] | 0.371 | 51% / 49% |
+| Dragonfly, epoll 300 µs | 37,360 [35,746–38,911] | 0.371 | 50% / 50% | 36,053 [34,783–37,334] | 0.387 | 49% / 48% |
+
+## Depth 16 · 1,024 keys · 64 bytes
+
+Each round measured 1,000,000 SET and 1,000,000 GET requests per participant. The driver first filled the exact keyspace using depth-64 writes and verified eight independently read values after each timed sample. [All six rounds](results/ryzen-7945hx/rc3-deee0a3e-p16.json)
+
+| Server | SET/s [min–max] | SET p99 (ms) | SET CPU server/client | GET/s [min–max] | GET p99 (ms) | GET CPU server/client |
+|---|---:|---:|---:|---:|---:|---:|
+| RIVET RC2 | 470,152 [465,116–477,783] | 0.451 | 74% / 54% | 535,332 [530,786–599,880] | 0.387 | 64% / 53% |
+| RIVET deee0a3e | 547,345 [534,759–581,058] | 0.339 | 100% / 63% | 662,971 [651,042–708,717] | 0.287 | 99% / 63% |
+| Redis 8.10.5 | 471,319 [462,535–497,018] | 0.463 | 65% / 50% | 491,280 [443,066–502,765] | 0.475 | 48% / 44% |
+| Valkey 9.0.1 | 468,056 [466,200–477,783] | 0.479 | 68% / 49% | 483,795 [471,921–569,476] | 0.475 | 50% / 44% |
+| Dragonfly 1.34.1 | 354,433 [340,483–387,597] | 0.755 | 76% / 38% | 363,575 [346,981–393,856] | 0.743 | 71% / 35% |
+| Redis, 100 Hz | 470,489 [462,107–531,915] | 0.475 | 65% / 50% | 486,851 [472,367–516,262] | 0.467 | 50% / 45% |
+
+## Depth 64 · 1,024 keys · 64 bytes
+
+Each round measured 500,000 SET and 500,000 GET requests per participant. The driver first filled the exact keyspace using depth-64 writes and verified eight independently read values after each timed sample. [All six rounds](results/ryzen-7945hx/rc3-deee0a3e-p64.json)
+
+| Server | SET/s [min–max] | SET p99 (ms) | SET CPU server/client | GET/s [min–max] | GET p99 (ms) | GET CPU server/client |
+|---|---:|---:|---:|---:|---:|---:|
+| RIVET RC2 | 1,097,727 [1,094,162–1,126,198] | 0.783 | 93% / 59% | 1,179,642 [1,103,753–1,231,527] | 0.651 | 79% / 60% |
+| RIVET deee0a3e | 1,490,423 [1,445,179–1,515,248] | 0.471 | 98% / 69% | 1,579,873 [1,488,190–1,602,667] | 0.475 | 100% / 71% |
+| Redis 8.10.5 | 1,248,521 [1,222,572–1,282,133] | 0.755 | 84% / 47% | 1,305,524 [1,288,680–1,336,976] | 0.691 | 74% / 59% |
+| Valkey 9.0.1 | 1,148,253 [1,108,718–1,199,118] | 0.887 | 85% / 42% | 1,243,809 [1,222,572–1,312,412] | 0.727 | 76% / 56% |
+| Dragonfly 1.34.1 | 665,402 [584,150–741,887] | 1.483 | 84% / 24% | 869,002 [819,725–892,904] | 1.147 | 94% / 44% |
+| Redis, 100 Hz | 1,210,766 [1,193,394–1,243,861] | 0.783 | 84% / 46% | 1,345,971 [1,259,526–1,385,055] | 0.659 | 74% / 59% |
+
+## Host observations
+
+The benchmark window ran from 2026-12-12T09:53:27+00:00 through 2026-12-12T10:04:31+00:00. Windows Performance Data Helper supplied 132 host-wide observations within the window at five-second intervals, with additional samples around startup and shutdown in the raw file. The Windows frequency counter reports a nominal clock. Processor Performance measures delivered performance relative to nominal across the host. These host-wide values cannot isolate the instantaneous frequency of a guest CPU. [Raw Windows samples](results/ryzen-7945hx/rc3-deee0a3e-host.jsonl)
+
+| Windows host counter | Minimum | Median | Maximum |
+|---|---:|---:|---:|
+| % processor performance | 0.00 | 154.27 | 167.32 |
+| processor frequency | 2,501.00 | 2,501.00 | 2,501.00 |
+| % processor utility | 23.04 | 43.39 | 58.26 |
+| processor queue length | 0.00 | 0.00 | 0.00 |
+
+Linux one-minute load ranged from 1.23 to 2.23 (median 1.58). The guest recorded 0 steal ticks on the server vCPU and 0 on the client vCPU across all timed commands. Hyper-V controls physical scheduling. The guest steal counter alone cannot establish exclusive physical CPU access.
+
+The candidate server SHA-256 is bd5f8f18a7006bc0029dce3494394c5d169df9ac3d3475dcc004d4949d0cebb1. The complete Linux and Windows RC2 packages and their original checksums were preserved. [Driver](../tools/compare_linux_processes.py)
+
+## Peak resident memory
+
+The table gives the maximum per-process Linux VmHWM in MiB across the six complete runs of each profile. Each server was newly started and populated before every run.
+
+| Depth | RC3 dedicated | Archived RC2 | Redis | Valkey | Dragonfly | Additional peer |
+|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 51.65 | 205.16 | 38.30 | 31.76 | 45.80 | 46.57 |
+| 16 | 10.53 | 8.93 | 13.83 | 7.92 | 27.56 | 13.88 |
+| 64 | 10.55 | 8.95 | 13.94 | 7.96 | 27.70 | 13.94 |
+
+The additional peer is Dragonfly epoll with 300 µs shard polling at P1 and Redis 100 Hz at P16/P64.
