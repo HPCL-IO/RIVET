@@ -136,3 +136,14 @@ On the local i9-10900KF Linux guest, four fresh processes ran in A–B–B–A o
 | Compact keys, second process | 51.29 | 69.33 | 64.63 | 64.63 |
 
 The four-process stock-client comparison on Ryzen recorded peak RSS throughout each complete run. The changes reduced the large-keyspace peak from 108.20 to 51.72 MiB, and raised the small-keyspace peak by 2.13–2.16 MiB. Those are separate machines, clients and sampling methods. [Reproduction driver](../tools/compare_value_residency.py) · [All per-phase Linux counters and executable hashes](results/profile-aa2058c1/verified-string-residency.json) · [Ryzen stock-client comparison](RESP_RYZEN.md#reusing-short-value-buffers)
+
+## RC3 instruction counts
+
+The packaged Linux server at product revision `deee0a3e` has SHA-256 `bd5f8f18a7006bc0029dce3494394c5d169df9ac3d3475dcc004d4949d0cebb1`. Its stripped release code and the symbolized profile companion have identical `.text` sections, SHA-256 `05566170094a3fc4c57bd474728429cf2bb138793bf37006612e895a53b865af`. Callgrind counted the server's instructions over 20,000 timed requests per command, after 25,000 SETs. The client used eight connections, pipeline depth 16, 1,024 random keys and 64-byte values. Bounded socket polling was disabled for instruction accounting. [SET profile](results/profile-deee0a3e/set.callgrind.gz) · [GET profile](results/profile-deee0a3e/get.callgrind.gz)
+
+| Command | RC3 total instructions | RC3 per request | RC2 per request |
+|---|---:|---:|---:|
+| SET | 35,128,097 | 1,756 | 3,907 |
+| GET | 21,688,759 | 1,084 | 2,738 |
+
+A separate loopback packet count used revision `36b63b3c`, the fully checked changing-value client and 75,776 commands per process. At P1 Linux recorded 151,622 and 151,632 outgoing segments in two runs, including connection setup and teardown. Both runs recorded zero retransmissions, zero auto-corking events, 24 pure ACK events and fewer than ten delayed ACKs. At P16 the corresponding segment counts were 13,384 and 13,386. These observations place the P1 data exchange close to one request segment and one reply segment per command on this host. [Linux TCP counters and client samples](results/profile-deee0a3e/tcp-segments-36b63b3c.json)
