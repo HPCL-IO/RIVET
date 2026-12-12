@@ -640,3 +640,20 @@ Both profiles used eight connections, a 300 µs bounded poll budget and the cano
 | 64 | Standard | 1,472,928 | 1,571,667 | 0.471 / 0.459 | 9.18 |
 
 [P1 samples](results/ryzen-7945hx/ordered-a2605d8f-p1.json) · [P16 samples](results/ryzen-7945hx/ordered-a2605d8f-p16.json) · [P64 samples](results/ryzen-7945hx/ordered-a2605d8f-p64.json)
+
+## mimalloc on a2605d8f
+
+Revision 6a8aceba substitutes mimalloc 3.7.2 for the standard Rust heap allocator. The comparison used its direct parent a2605d8f.
+
+Both profiles used eight connections, a 300 µs bounded poll budget and the canonical request/key counts. One round ran each profile in forward order and one in reverse. The table gives the median of both samples.
+
+| Depth | Profile | SET/s | GET/s | p99 SET/GET (ms) | Peak RSS (MiB) |
+|---:|---|---:|---:|---:|---:|
+| 1 | Mimalloc | 43,160 | 44,403 | 0.275 / 0.271 | 211.28 |
+| 1 | Standard | 44,310 | 42,556 | 0.279 / 0.283 | 183.06 |
+| 16 | Mimalloc | 551,578 | 675,712 | 0.355 / 0.291 | 13.13 |
+| 16 | Standard | 567,288 | 669,133 | 0.327 / 0.283 | 9.21 |
+| 64 | Mimalloc | 1,473,772 | 1,589,674 | 0.475 / 0.467 | 13.13 |
+| 64 | Standard | 1,454,577 | 1,590,832 | 0.455 / 0.483 | 9.17 |
+
+[P1 samples](results/ryzen-7945hx/mimalloc-6a8aceba-p1.json) · [P16 samples](results/ryzen-7945hx/mimalloc-6a8aceba-p16.json) · [P64 samples](results/ryzen-7945hx/mimalloc-6a8aceba-p64.json)
