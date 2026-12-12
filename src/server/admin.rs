@@ -372,14 +372,6 @@ impl Admin {
     pub(super) fn paused_count(&self) -> usize {
         self.pause.as_ref().map_or(0, |p| p.receiver_count())
     }
-    pub(super) fn reject(&mut self, r: &Request) {
-        if let Some(i) = super::acl::stats_index(r.op, &r.args) {
-            if i >= self.stats.len() {
-                self.stats.resize_with(i + 1, || None);
-            }
-            self.stats[i].get_or_insert_with(Box::default).reject();
-        }
-    }
     pub(super) fn has_pause(&self) -> bool {
         self.pause.as_ref().is_some_and(|pause| {
             pause
@@ -523,6 +515,35 @@ impl Admin {
         }
         finished
     }
+    pub(super) fn reject(&mut self, op: Op, args: &[Bytes]) {
+        if let Some(index) = super::acl::stats_index(op, args) {
+            if self.stats.len() <= index {
+                self.stats.resize_with(index + 1, || None);
+            }
+            let stats = self.stats[index].get_or_insert_with(Box::default);
+            stats.rejected = stats.rejected.saturating_add(1);
+        }
+    }
+    pub(super) fn finish_script_call(
+        &mut self,
+        op: Op,
+        args: &[Bytes],
+        start: Instant,
+        failed: bool,
+        now: i64,
+        addr: SocketAddr,
+    ) {
+        self.commands = self.commands.saturating_add(1);
+        let elapsed = micros(start, Instant::now());
+        if let Some(sec) =
+            self.record_timing(super::acl::stats_index(op, args), elapsed, failed, || {
+                now / 1000
+            })
+        {
+            self.log_slow(op, args, elapsed, sec, addr, Bytes::new());
+        }
+    }
+
     fn record_timing(
         &mut self,
         index: Option<usize>,
@@ -956,7 +977,14 @@ impl Engine {
                 }
                 self.admin.slow.truncate(next.slow_limit);
                 self.track_memory(next.memory > 0);
+                let adjust_memory = next.memory > 0
+                    && next.policy != "noeviction"
+                    && (next.memory != self.admin.settings.memory
+                        || next.policy != self.admin.settings.policy);
                 self.admin.settings = next;
+                if adjust_memory {
+                    let _ = self.enforce_memory(0);
+                }
                 self.limit_tracking_table();
                 self.running.set_threshold(self.admin.script_busy_ms());
                 self.apply_zset_limits();

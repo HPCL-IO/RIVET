@@ -109,18 +109,31 @@ impl Engine {
         true
     }
 
-    pub(super) fn commit_request(&mut self, op: Op, db: usize) -> io::Result<Option<u64>> {
-        if super::transactions::single_db_operation(op)
+    pub(super) fn commit_request(
+        &mut self,
+        op: Op,
+        db: usize,
+        completed: &mut super::blocking::Completed,
+    ) -> io::Result<Option<u64>> {
+        if completed.is_empty()
+            && super::transactions::single_db_operation(op)
             && self.local_commits()
             && self.commit_local(db)
         {
             self.replication.wake();
             return Ok(None);
         }
-        self.commit_journal()
+        self.commit_waiters(completed)
     }
 
     pub(super) fn commit_journal(&mut self) -> io::Result<Option<u64>> {
+        self.commit_waiters(&mut Vec::new())
+    }
+
+    pub(super) fn commit_waiters(
+        &mut self,
+        completed: &mut super::blocking::Completed,
+    ) -> io::Result<Option<u64>> {
         self.journal_ok()?;
         self.capture_triggers()?;
         let cluster_write = self
@@ -137,11 +150,14 @@ impl Engine {
         };
         self.replication.record(&mut self.dbs);
         self.replication.wake();
-        self.publish_invalidations(self.tracking_writer);
-        self.publish_key_events();
         if cluster_write {
             self.sync_journal()?;
         }
+        for (tx, reply) in completed.drain(..) {
+            let _ = tx.send((reply, committed.unwrap_or(0)));
+        }
+        self.publish_invalidations(self.tracking_writer);
+        self.publish_key_events();
         Ok(committed)
     }
 

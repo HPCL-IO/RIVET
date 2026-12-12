@@ -232,6 +232,7 @@ pub(super) async fn listen_router(
                 for endpoint in router.endpoints() {
                     let Some(mut engine) = endpoint.engine.try_lock() else { continue };
                     engine.replication.redis_heartbeat();
+                    if engine.cron_paused { continue; }
                     engine.run_trigger()?;
                     let now = engine.now();
                     if engine.active_expire {
@@ -239,11 +240,8 @@ pub(super) async fn listen_router(
                             space.expire_due(now, 128);
                         }
                     }
-                    let completed = engine.wake_waiters(true, 0, now);
-                    let revision = engine.commit_journal()?.unwrap_or(0);
-                    for (tx, reply) in completed {
-                        let _ = tx.send((reply, revision));
-                    }
+                    let mut completed = engine.wake_waiters(true, 0, now);
+                    engine.commit_waiters(&mut completed)?;
                 }
                 continue;
             }
@@ -257,6 +255,7 @@ pub(super) async fn listen_router(
             _ = save.tick(), if router.endpoints().any(|e|e.save) => {
                 for endpoint in router.endpoints().filter(|e| e.save) {
                     let mut engine = acquire(&endpoint.engine).await;
+                    if engine.cron_paused { continue; }
                     engine.reap_snapshot();
                     let changes = engine.total_changes().saturating_sub(engine.saved_changes);
                     if engine.snapshot_job.is_none() && engine.admin.snapshot_due(changes) && let Err(error) = engine.start_snapshot() {
@@ -856,6 +855,7 @@ async fn connection(
                 }
             }
             let flush_batch = !output.is_empty() && first.is_none();
+            let mut processed = 0;
             for _ in 0..128 {
                 if s.quit || flush_batch || output.len() >= 65536 { break; }
                 let initial=first.is_some();
@@ -868,6 +868,7 @@ async fn connection(
                         break;
                     }
                 };
+                processed += 1;
                 let skip = std::mem::take(&mut s.skip_next);
                 let reply_on = r.op == Op::Client && matches!(&r.args[..], [cmd, mode] if cmd.eq_ignore_ascii_case(b"REPLY") && mode.eq_ignore_ascii_case(b"ON"));
                 let mut observation = router.telemetry.as_ref().map(|t| t.observe(r.op, s.format));
@@ -988,6 +989,7 @@ async fn connection(
                     loop {
                         let mut buffer = (&mut input).limit(8192);
                         tokio::select! {
+                            biased;
                             result = async {
                                 match &mut wait.response {
                                     Some(response) => response.await,
@@ -1060,6 +1062,7 @@ async fn connection(
                 }
             }
             if s.quit { break; }
+            if processed == 128 && !input.is_empty() { continue; }
             if input.is_empty() {
                 input.reserve(previous_read);
             }

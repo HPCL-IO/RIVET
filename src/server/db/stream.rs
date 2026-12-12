@@ -265,6 +265,15 @@ impl Db {
             _ => Err(WRONG),
         }
     }
+    fn write_group(&mut self, key: &Bytes, stream: Stream, event: Option<&'static str>) {
+        let previous = std::mem::replace(
+            &mut self.notice_cause,
+            super::super::notifications::Cause::Stream(event),
+        );
+        self.write_stream(key, stream);
+        self.notice_cause = previous;
+    }
+
     fn write_stream(&mut self, key: &Bytes, stream: Stream) {
         self.update(key, Object::Stream(Box::new(stream)));
     }

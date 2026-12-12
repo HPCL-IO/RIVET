@@ -797,6 +797,9 @@ impl Db {
         });
         let previous = self.notice_cause;
         self.notice_cause = super::notifications::Cause::Command(op);
+        let events_before = (op == Hsetex)
+            .then(|| self.key_events.as_ref().map(Vec::len))
+            .flatten();
         let result = self.run_inner(op, a, now).map_err(|err| match (op, err) {
             (Set, "ERR invalid expire time") => "ERR invalid expire time in 'set' command",
             (Getex, "ERR invalid expire time") => "ERR invalid expire time in 'getex' command",
@@ -812,6 +815,11 @@ impl Db {
             }
             _ => err,
         });
+        if let Some(start) = events_before
+            && let [key, ..] = a
+        {
+            self.suppress_transient_hash_delete(key, start);
+        }
         self.notice_cause = previous;
         self.observation = None;
         result

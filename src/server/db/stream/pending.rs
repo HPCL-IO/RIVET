@@ -128,6 +128,7 @@ impl Db {
                 Err(NO_GROUP)
             };
         };
+        let mut new_consumer = false;
         let reply = match op {
             Op::Xpending => return pending(g, &a[2..], now),
             Op::Xack => {
@@ -173,6 +174,7 @@ impl Db {
                     let (ids, opts) = Claim::parse(&a[4..], now)?;
                     (ids, opts, usize::MAX)
                 };
+                new_consumer = !g.consumers.contains_key(owner);
                 let c = g
                     .consumers
                     .entry(owner.clone())
@@ -238,7 +240,7 @@ impl Db {
             }
             _ => return Err(ARITY),
         };
-        self.write_stream(key, s);
+        self.write_group(key, s, new_consumer.then_some("xgroup-createconsumer"));
         Ok(reply)
     }
 }

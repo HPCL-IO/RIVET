@@ -147,6 +147,7 @@ impl Db {
                 let mut rows = Vec::new();
                 let mut changed = false;
                 let consumer = group.consumers.get(owner);
+                let new_consumer = consumer.is_none();
                 if touch && consumer.is_none_or(|c| c.seen != now) {
                     group
                         .consumers
@@ -211,7 +212,7 @@ impl Db {
                     changed = true;
                 }
                 if changed {
-                    self.write_stream(key, s);
+                    self.write_group(key, s, new_consumer.then_some("xgroup-createconsumer"));
                 }
                 rows
             } else {

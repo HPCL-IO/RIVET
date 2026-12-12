@@ -108,7 +108,18 @@ impl Db {
                 }
             }
         };
-        self.write_stream(key, s);
+        let event = if eq(cmd, b"CREATE") {
+            "xgroup-create"
+        } else if eq(cmd, b"SETID") {
+            "xgroup-setid"
+        } else if eq(cmd, b"CREATECONSUMER") {
+            "xgroup-createconsumer"
+        } else if eq(cmd, b"DELCONSUMER") {
+            "xgroup-delconsumer"
+        } else {
+            "xgroup-destroy"
+        };
+        self.write_group(key, s, Some(event));
         Ok(reply)
     }
 }

@@ -226,7 +226,22 @@ impl Db {
             out.push(Reply::Int(status));
         }
         if changed {
+            let change = if set && at <= now {
+                "hdel"
+            } else if set {
+                "hexpire"
+            } else {
+                "hpersist"
+            };
+            let previous = std::mem::replace(
+                &mut self.notice_cause,
+                super::super::notifications::Cause::HashFields {
+                    write: false,
+                    change: Some(change),
+                },
+            );
             self.store_hash(key, h, f);
+            self.notice_cause = previous;
         }
         Ok(Reply::Array(out))
     }
@@ -316,7 +331,21 @@ impl Db {
             }
         }
         if changed {
+            let change = match (op, expiry) {
+                (Op::Hgetdel, _) => Some("hdel"),
+                (_, Expiration::At(at)) => Some(if at <= now { "hdel" } else { "hexpire" }),
+                (Op::Hgetex, Expiration::Persist) => Some("hpersist"),
+                _ => None,
+            };
+            let previous = std::mem::replace(
+                &mut self.notice_cause,
+                super::super::notifications::Cause::HashFields {
+                    write: writing,
+                    change,
+                },
+            );
             self.store_hash(key, h, args);
+            self.notice_cause = previous;
         }
         Ok(if writing {
             Reply::Int(1)

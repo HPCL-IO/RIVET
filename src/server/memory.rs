@@ -328,6 +328,9 @@ impl Engine {
                 return Ok(());
             }
         }
+        if self.dbs.iter().all(|db| !db.in_transaction()) {
+            self.evicted_keys += evicted;
+        }
         Err(OOM)
     }
     pub(super) fn budgeted_command(&mut self, s: &mut Session, r: &Request, now: i64) -> Reply {

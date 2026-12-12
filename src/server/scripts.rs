@@ -37,6 +37,8 @@ pub(super) struct Acknowledgements {
 
 pub(super) struct Call<'a> {
     pub dbs: &'a mut [Db],
+    pub admin: &'a mut super::admin::Admin,
+    pub hub: Option<&'a super::pubsub::Hub>,
     pub selected: usize,
     pub acknowledgements: Acknowledgements,
     pub running: &'a Running,
@@ -325,6 +327,7 @@ impl Vm {
             self.globals.raw_set("KEYS", keys.clone())?;
             self.globals.raw_set("ARGV", args.clone())?;
         }
+        let admin = RefCell::new(call.admin);
         let dbs = RefCell::new(call.dbs);
         let selected = Cell::new(call.selected);
         let changed = Cell::new(false);
@@ -358,6 +361,7 @@ impl Vm {
             )?;
             for (method, raise) in [("call", true), ("pcall", false)] {
                 let dbs = &dbs;
+                let admin = &admin;
                 let selected = &selected;
                 let changed = &changed;
                 let execution = &execution;
@@ -376,6 +380,7 @@ impl Vm {
                             Err(error) => return to_lua(lua, Reply::error(error), resp3.get()),
                         };
                         if let Err(e) = acl.check(user, op, &args, "lua", addr) {
+                            admin.borrow_mut().reject(op, &args);
                             return if raise {
                                 Err(mlua::Error::runtime(e))
                             } else {
@@ -439,6 +444,7 @@ impl Vm {
                             } else {
                                 None
                             };
+                            let started = Instant::now();
                             let reply = match op {
                                 Op::Ping => Ok(args
                                     .first()
@@ -488,8 +494,11 @@ impl Vm {
                                     Reply::Bulk((call.now / 1000).to_string().into()),
                                     Reply::Bulk(((call.now % 1000) * 1000).to_string().into()),
                                 ])),
+                                Op::Publish | Op::Spublish => call.hub.map(|h| Reply::Int(h.publish(&args[0], &args[1], op == Op::Spublish))).ok_or("ERR publishing is unavailable inside a rollback transaction or distributed script"),
                                 _ => db.run(op, &args, call.now),
                             };
+                            let failed = reply.as_ref().map_or(true, |v| v.error_message().is_some());
+                            admin.borrow_mut().finish_script_call(op,&args,started,failed,call.now,addr);
                             changed.set(changed.get() || before != db.feed_position());
                             if excluded.is_some() {
                                 db.journal_keys = excluded;

@@ -6,7 +6,7 @@ use super::{
 use bytes::Bytes;
 
 const CLASSES: &[u8] = b"g$lshztdxe";
-const FLAGS: &[u8] = b"KEAg$lshztdxenocm";
+const FLAGS: &[u8] = b"Ag$lshzxtedmnocKE";
 
 pub(super) fn flags(value: &[u8]) -> Result<String, &'static str> {
     if !value.iter().all(|c| FLAGS.contains(c)) {
@@ -26,6 +26,11 @@ pub(super) enum Cause {
     Command(Op),
     Expired,
     FieldExpired,
+    HashFields {
+        write: bool,
+        change: Option<&'static str>,
+    },
+    Stream(Option<&'static str>),
     Evicted,
 }
 
@@ -48,6 +53,22 @@ fn category(kind: &str) -> u8 {
 }
 
 impl Db {
+    pub(super) fn suppress_transient_hash_delete(&mut self, key: &Bytes, from: usize) {
+        if self.data.entries.contains_key(key)
+            && let Some(events) = &mut self.key_events
+        {
+            let index = events[from..].windows(2).position(|pair| {
+                pair[0].key == *key
+                    && pair[0].name == b"hexpired"[..]
+                    && pair[1].key == *key
+                    && pair[1].name == b"del"[..]
+            });
+            if let Some(index) = index {
+                events.remove(from + index + 1);
+            }
+        }
+    }
+
     pub(super) fn key_miss(&mut self, key: &Bytes) {
         if let Some(log) = &mut self.key_events
             && !self.data.entries.contains_key(key)
@@ -101,6 +122,24 @@ impl Db {
             }
             Cause::Evicted => {
                 event(b'e', "evicted");
+                return;
+            }
+            Cause::Stream(name) => {
+                if let Some(name) = name {
+                    event(b't', name);
+                }
+                return;
+            }
+            Cause::HashFields { write, change } => {
+                if write {
+                    event(b'h', "hset");
+                }
+                if let Some(name) = change {
+                    event(b'h', name);
+                }
+                if removed {
+                    event(b'g', "del");
+                }
                 return;
             }
             Cause::FieldExpired => {

@@ -46,6 +46,14 @@ impl Engine {
                 self.debug_reload(rest)
             }
             [cmd, kind] if eq(cmd, b"PROTOCOL") => protocol(kind),
+            [cmd, state] if eq(cmd, b"PAUSE-CRON") => {
+                self.cron_paused = match state.as_ref() {
+                    b"0" => false,
+                    b"1" => true,
+                    _ => return Err(SYNTAX),
+                };
+                Ok(Reply::ok())
+            }
             [cmd, state] if eq(cmd, b"SET-ACTIVE-EXPIRE") => {
                 self.active_expire = match state.as_ref() {
                     b"0" => false,

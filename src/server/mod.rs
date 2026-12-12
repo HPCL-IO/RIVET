@@ -59,6 +59,7 @@ pub use tls::ServerTls;
 pub use transport::{Config, serve, serve_ready, serve_with_tls};
 struct Engine {
     debug_enabled: bool,
+    cron_paused: bool,
     active_expire: bool,
     cluster: Option<cluster::Local>,
     cluster_log: cluster::History,
@@ -143,6 +144,7 @@ impl Engine {
         getrandom::fill(&mut nonce).map_err(std::io::Error::other)?;
         let mut e = Self {
             debug_enabled: cfg.enable_debug,
+            cron_paused: false,
             active_expire: true,
             cluster: None,
             cluster_log: Default::default(),
@@ -577,6 +579,14 @@ impl Engine {
                 _ => Reply::error("ERR DB index is out of range"),
             },
             Publish | Spublish => Reply::Int(self.hub.publish(&a[0], &a[1], r.op == Spublish)),
+            Subscribe | Ssubscribe | Psubscribe | Unsubscribe | Sunsubscribe | Punsubscribe => {
+                let mut replies = self.hub.membership(r.op, a, s.id, &s.peer, &mut s.members);
+                if replies.len() == 1 {
+                    replies.pop().unwrap()
+                } else {
+                    Reply::Array(replies)
+                }
+            }
             Pubsub => self.hub.info(a),
             Info => self.info(a, now),
             Rvbackup => self
@@ -738,12 +748,15 @@ impl Engine {
                     local: self.locally_synced(s.last_journal),
                     journal: self.journal.is_some(),
                 };
+                let can_publish = !self.dbs[s.db].in_transaction();
                 let (dbs, selected) = if self.cluster.is_some() {
                     (std::slice::from_mut(&mut self.dbs[s.db]), 0)
                 } else {
                     (&mut self.dbs[..functions::CATALOG_DB], s.db)
                 };
                 let call = scripts::Call {
+                    admin: &mut self.admin,
+                    hub: can_publish.then_some(&self.hub),
                     declared_only: false,
                     free,
                     dbs,
@@ -905,14 +918,7 @@ impl Engine {
                     .saturating_add(a.iter().map(|v| v.len() + 32).sum::<usize>() + 32);
                 if matches!(
                     op,
-                    Subscribe
-                        | Ssubscribe
-                        | Sunsubscribe
-                        | Psubscribe
-                        | Unsubscribe
-                        | Punsubscribe
-                        | Acl
-                        | Hello
+                    Acl | Hello
                         | Auth
                         | Unwatch
                         | Save
@@ -925,7 +931,17 @@ impl Engine {
                         | Rvtrigger
                         | Sync
                         | Rvrepl
-                ) || (op == Debug && !matches!(a.as_slice(),[cmd,_] if eq(cmd,b"SLEEP")))
+                ) || (s.rollback
+                    && matches!(
+                        op,
+                        Subscribe
+                            | Ssubscribe
+                            | Psubscribe
+                            | Unsubscribe
+                            | Sunsubscribe
+                            | Punsubscribe
+                    ))
+                    || (op == Debug && !matches!(a.as_slice(),[cmd,_] if eq(cmd,b"SLEEP")))
                     || q.len() >= 16384
                     || s.queued_bytes > wire::MAX_FRAME
                 {
@@ -999,10 +1015,10 @@ impl Engine {
                 "toplevel"
             };
             if let Err(error) = self.acl.check(&s.user, op, &r.args, context, s.addr) {
+                self.admin.reject(op, &r.args);
                 if s.queue.is_some() {
                     s.dirty = true;
                 }
-                self.admin.reject(r);
                 let _ = self.acl.audit(s, op, &r.args, "denied");
                 return (smallvec::smallvec![Reply::Error(error)], None);
             }
@@ -1027,14 +1043,18 @@ impl Engine {
         let replies = self.dispatch(s, r, now);
         let finished = Instant::now();
         self.admin.observe_client(s, op, finished);
-        self.admin.finish(
-            observed,
-            r,
-            finished,
-            replies.iter().any(|reply| reply.error_message().is_some()),
-        );
+        if !arity(op, r.args.len()) || !s.authed && !matches!(op, Op::Hello | Op::Auth | Op::Quit) {
+            self.admin.reject(op, &r.args);
+        } else {
+            self.admin.finish(
+                observed,
+                r,
+                finished,
+                replies.iter().any(|reply| reply.error_message().is_some()),
+            );
+        }
         let now = self.epoch + finished.duration_since(self.started).as_millis() as i64;
-        let completed = self.wake_waiters(
+        let mut completed = self.wake_waiters(
             matches!(
                 op,
                 Op::Exec
@@ -1071,7 +1091,7 @@ impl Engine {
             self.replication
                 .redis_hint(initial, r, reply, self.dbs[initial].lazy_server_del);
         }
-        let committed = match self.commit_request(op, initial) {
+        let committed = match self.commit_request(op, initial, &mut completed) {
             Ok(revision) => revision,
             Err(error) => {
                 self.tracking_writer = None;
@@ -1088,9 +1108,6 @@ impl Engine {
         }
         if self.replication.revision != before {
             s.last_replication = self.replication.revision;
-        }
-        for (tx, reply) in completed {
-            let _ = tx.send((reply, committed.unwrap_or(0)));
         }
         if let Some((condition, deadline)) = wait
             && matches!(replies.as_slice(), [Reply::Int(_)])

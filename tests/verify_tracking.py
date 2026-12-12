@@ -69,7 +69,7 @@ def exercise(p, extra):
         a.call("HELLO", 3)
         a.send("CLIENT", "REPLY", "OFF")
         a.send("SET", "reply-control", "saved")
-        a.send("PING")
+        a.sock.sendall(b"*1\r\n$4\r\nPING\r\n" * 256)
         assert a.call("CLIENT", "REPLY", "ON") == b"+OK"
         a.send("CLIENT", "REPLY", "SKIP")
         a.send("PING")

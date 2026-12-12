@@ -6,14 +6,11 @@ pub(super) struct Timings {
     calls: u64,
     micros: u64,
     errors: u64,
-    rejected: u64,
+    pub(super) rejected: u64,
     histogram: [u64; 32],
     measured: u64,
 }
 impl Timings {
-    pub fn reject(&mut self) {
-        self.rejected = self.rejected.saturating_add(1);
-    }
     pub fn record(&mut self, micros: u64, failed: bool, track: bool) {
         self.calls = self.calls.saturating_add(1);
         self.micros = self.micros.saturating_add(micros);
