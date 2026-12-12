@@ -43,3 +43,5 @@ The same server executable (SHA-256 `797603586fc63adf8ede62101a689c1a4500693d476
 | 64 | GET | 758,977 | 7.243 | 1,275 | 710,273 | 7.327 | 1,345 | -12.9% (3/6) | +12.4% (2/3) |
 
 An independent observation of the kernel epoll registrations during stock traffic counted eight grouped client sockets in all 109 P1 observations. At P16 and P64, all eight established sockets had moved to Tokio in all 76 and 79 observations respectively. A one-second idle interval produced zero process CPU ticks. The adaptive owner switch worked as designed. Gains varied by command and pipeline depth, and only one complete P1 GET pair met the availability threshold. These results leave the default scheduler unchanged.
+
+An [eight-connection socket timeline](TIMELINE.md) measures complete request/reply turns in the stock client and both ends of the standalone and direct-storage TCP paths.
