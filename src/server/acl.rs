@@ -413,7 +413,8 @@ impl Registry {
                 Arc::new(User::initial(cfg.password.as_ref())),
             )])
         };
-        if (!cfg.redis_bind.ip().is_loopback() || !cfg.native_bind.ip().is_loopback())
+        if ((cfg.resp_enabled && !cfg.redis_bind.ip().is_loopback())
+            || !cfg.native_bind.ip().is_loopback())
             && users
                 .get(b"default".as_slice())
                 .is_some_and(|u| u.on && u.nopass)

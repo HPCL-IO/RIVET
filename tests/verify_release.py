@@ -60,18 +60,20 @@ def free_port():
         return sock.getsockname()[1]
 
 
-def smoke(cli, alive, env=None):
+def smoke(cli, alive, env=None, rvt2=False):
     def call(*args):
         return subprocess.run([*cli,*args], capture_output=True, env=env, timeout=20)
+    probe_args, expected_probe = (("GET", "release:absent"), b"(nil)") if rvt2 else (("PING",), b"PONG")
     end = time.monotonic() + 30
     while True:
-        probe = call("PING")
-        if probe.returncode == 0 and probe.stdout.strip() == b"PONG":
+        probe = call(*probe_args)
+        if probe.returncode == 0 and probe.stdout.strip() == expected_probe:
             break
         if not alive() or time.monotonic() >= end:
             raise RuntimeError(f"packaged server did not respond: {probe.stderr.decode(errors='replace')}")
         time.sleep(.1)
-    for args, expected in [(("SET","release:key","verified"),b"OK"), (("GET","release:key"),b"verified")]:
+    verb, key, value = ("PUT", "example", "value") if rvt2 else ("SET", "release:key", "verified")
+    for args, expected in [((verb, key, value), b"OK"), (("GET", key), value.encode())]:
         result = call(*args)
         check(result.returncode == 0 and result.stdout.strip() == expected, f"packaged CLI command failed: {args[0]}")
 
@@ -84,20 +86,43 @@ def native(binaries, root, suffix, version):
     redis, native_port = free_port(), free_port()
     while redis == native_port:
         native_port = free_port()
-    env = {k:v for k,v in os.environ.items() if not k.startswith("RIVET_")}
+    env = {k:v for k,v in os.environ.items() if not k.startswith(("RIVET_", "OTEL_"))}
     env.update(RIVET_REDIS_BIND=f"127.0.0.1:{redis}",RIVET_NATIVE_BIND=f"127.0.0.1:{native_port}")
-    expected = f"rivet-server {version}"
-    server = root / ("rivet-server" + suffix)
-    check(subprocess.check_output([server, "--version"], env=env, text=True, timeout=20).strip() == expected,
-          "packaged server version mismatch")
-    with (root / "server.log").open("w+b") as log:
-        process = subprocess.Popen([server], env=env, cwd=root, stdout=log, stderr=log)
-        try:
-            smoke([root / ("rivet-cli"+suffix), "--addr", f"127.0.0.1:{native_port}"], lambda: process.poll() is None,env)
-        finally:
-            if process.poll() is None:
-                process.terminate()
-            process.wait(20)
+    addr = f"127.0.0.1:{native_port}"
+    cli = root / ("rivet-cli" + suffix)
+    has_rvt2 = "rivet-native" + suffix in binaries
+    servers = ["rivet-server", "rivet-native"] if has_rvt2 else ["rivet-server"]
+    for name in servers:
+        server = root / (name + suffix)
+        check(subprocess.check_output([server, "--version"], env=env, text=True, timeout=20).strip()
+              == f"{name} {version}", f"packaged {name} version mismatch")
+        with (root / (name + ".log")).open("w+b") as log:
+            process = subprocess.Popen([server], env=dict(env, RIVET_NATIVE_WORKERS="1"),
+                                       cwd=root, stdout=log, stderr=log)
+            try:
+                if name == "rivet-server":
+                    smoke([cli, "--addr", addr], lambda: process.poll() is None, env)
+                if has_rvt2:
+                    smoke([cli, "--rvt2", "--addr", addr], lambda: process.poll() is None, env, rvt2=True)
+            finally:
+                if process.poll() is None:
+                    process.terminate()
+                try:
+                    process.wait(20)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait(5)
+                    raise
+
+
+def check_binary_checksums(manifest, files):
+    expected = {name: digest(data) for name, data in files.items()}
+    actual = {}
+    for line in manifest.decode("ascii").splitlines():
+        sha, name = line.split("  ", 1)
+        check(name not in actual, f"duplicate binary checksum: {name}")
+        actual[name] = sha
+    check(actual == expected, "packaged binary checksums mismatch")
 
 
 def embedded(sdk, folder, compiler, windows):
@@ -141,7 +166,11 @@ def oci(archive, linux, revision, version, temporary, podman):
         check(config["rootfs"]["diff_ids"] == ["sha256:"+digest(layer)], "bad uncompressed OCI layer")
         with tarfile.open(fileobj=io.BytesIO(layer)) as filesystem:
             for name,data in linux.items():
+                check(filesystem.getmember("usr/bin/" + name).mode == 0o555, f"incorrect OCI permissions: {name}")
                 check(filesystem.extractfile("usr/bin/"+name).read() == data, f"Linux and OCI binaries differ: {name}")
+            if "rivet-native" in linux:
+                check_binary_checksums(filesystem.extractfile("usr/share/rivet/BINARY-SHA256SUMS").read(),
+                                       {"usr/bin/" + name: data for name, data in linux.items()})
             check(not any(n.startswith(("lib/","lib64/","usr/lib/")) for n in filesystem.getnames()), "expected a scratch image")
         if not podman:
             return
@@ -162,12 +191,23 @@ def oci(archive, linux, revision, version, temporary, podman):
             subprocess.run([podman,*args],capture_output=True,timeout=30)
         subprocess.run([podman,"load","-i",disposable],check=True,timeout=180)
         cleanup.callback(remove,"image","rm",tag)
-        subprocess.run([podman,"run","--detach","--pull=never","--read-only","--cap-drop=ALL",
-                        "--security-opt=no-new-privileges","--name",name,tag],check=True,timeout=45)
-        cleanup.callback(remove,"rm","--force",name)
-        actual = subprocess.check_output([podman,"exec",name,"/usr/bin/rivet-server","--version"],text=True,timeout=20)
-        check(actual.strip() == f"rivet-server {version}", "OCI server version mismatch")
-        smoke([podman,"exec",name,"/usr/bin/rivet-cli"],lambda: True)
+        run = [podman, "run", "--detach", "--pull=never", "--network=none", "--read-only",
+               "--cap-drop=ALL", "--security-opt=no-new-privileges"]
+        servers = ["rivet-server", "rivet-native"] if "rivet-native" in linux else ["rivet-server"]
+        for program in servers:
+            container = name if program == "rivet-server" else name + "-native"
+            entry = [] if program == "rivet-server" else ["--entrypoint", "/usr/bin/rivet-native",
+                                                          "--env", "RIVET_NATIVE_WORKERS=1"]
+            subprocess.run([*run, "--name", container, *entry, tag], check=True, timeout=45)
+            cleanup.callback(remove, "rm", "--force", container)
+            command = [podman, "exec", container]
+            actual = subprocess.check_output([*command, "/usr/bin/" + program, "--version"], text=True, timeout=20)
+            check(actual.strip() == f"{program} {version}", f"OCI {program} version mismatch")
+            cli = [*command, "/usr/bin/rivet-cli"]
+            if program == "rivet-server":
+                smoke(cli, lambda: True)
+            if "rivet-native" in linux:
+                smoke([*cli, "--rvt2", "--addr", "127.0.0.1:6380"], lambda: True, rvt2=True)
 
 
 def check_measured_artifacts(report, version, windows, linux):
@@ -178,7 +218,7 @@ def check_measured_artifacts(report, version, windows, linux):
         check(measured["artifacts_sha256"] == actual, f"{system} build differs from measured artifacts")
         server = "rivet-server.exe" if system == "windows" else "rivet-server"
         check(measured["server_sha256"] == actual[server], f"{system} measured server mismatch")
-    print("Matched both servers, both CLIs and both static libraries to the release measurements")
+    print(f"Matched {len(windows) + len(linux)} native artifacts to the release measurements")
 
 
 def verify(directory, podman, compiler, measurements=None):
@@ -200,6 +240,9 @@ def verify(directory, podman, compiler, measurements=None):
     source = directory/(prefix+"-source.zip")
     revision = source_revision(source)
     with zipfile.ZipFile(source) as archive:
+        programs = ["rivet-server", "rivet-cli"]
+        if "rivet/src/bin/native.rs" in archive.namelist():
+            programs.append("rivet-native")
         if measurements:
             check(Path(measurements).name == measurements and measurements.endswith(".json"), "expected the measurement report filename")
             report = json.loads(archive.read("rivet/tests/results/" + measurements))
@@ -217,16 +260,24 @@ def verify(directory, podman, compiler, measurements=None):
     with zipfile.ZipFile(directory/(prefix+"-windows-x64.zip")) as archive:
         check(required <= set(archive.namelist()), "missing Windows runtime assets")
         check(archive.read("SOURCE-REVISION").decode().strip()==revision,"Windows revision mismatch")
-        windows = {name:archive.read(name) for name in ("rivet-server.exe","rivet-cli.exe")}
+        windows = {name + ".exe":archive.read(name + ".exe") for name in programs}
         windows_sdk = {name:archive.read(name) for name in (*c_files, "lib/rivet_c.lib")}
+        if "rivet-native" in programs:
+            check_binary_checksums(archive.read("BINARY-SHA256SUMS"),
+                                   windows | {"lib/rivet_c.lib": windows_sdk["lib/rivet_c.lib"]})
     with tarfile.open(directory/(prefix+"-linux-amd64.tar.gz")) as archive:
         check(required <= set(archive.getnames()), "missing Linux runtime assets")
         if performance_files:
             for script in ("tools/pgo/build.sh", "tools/pgo/rustc.sh"):
                 check(archive.getmember(script).mode & 0o111, f"packaged script is not executable: {script}")
         check(archive.extractfile("SOURCE-REVISION").read().decode().strip()==revision,"Linux revision mismatch")
-        linux = {name:archive.extractfile(name).read() for name in ("rivet-server","rivet-cli")}
+        linux = {name:archive.extractfile(name).read() for name in programs}
+        for name in programs:
+            check(archive.getmember(name).mode == 0o555, f"incorrect Linux executable permissions: {name}")
         linux_sdk = {name:archive.extractfile(name).read() for name in (*c_files, "lib/librivet_c.a")}
+        if "rivet-native" in programs:
+            check_binary_checksums(archive.extractfile("BINARY-SHA256SUMS").read(),
+                                   linux | {"lib/librivet_c.a": linux_sdk["lib/librivet_c.a"]})
     for name, data in c_files.items():
         check(windows_sdk[name] == linux_sdk[name] == data, f"packaged C source mismatch: {name}")
     if measurements:
@@ -253,6 +304,6 @@ if __name__ == "__main__":
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--podman", help="also launch the scratch image using this Podman executable")
     p.add_argument("--cc", help="compile and run the packaged C test using the host x64 MSVC or Linux C compiler")
-    p.add_argument("--measurements", help="compare the six native artifacts with a report in tests/results")
+    p.add_argument("--measurements", help="compare all native artifacts with a report in tests/results")
     args = p.parse_args()
     verify(args.out, args.podman, args.cc, args.measurements)

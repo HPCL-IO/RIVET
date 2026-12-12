@@ -46,6 +46,9 @@ impl Rate {
         }
     }
     pub fn take(&self) -> Result<(), &'static str> {
+        self.take_many(1)
+    }
+    pub(super) fn take_many(&self, count: usize) -> Result<(), &'static str> {
         let mut state = self.state.lock();
         let now = Instant::now();
         let capacity = u128::from(self.per_second) * 1_000_000_000;
@@ -54,7 +57,7 @@ impl Rate {
         state.1 = state.1.saturating_add(fresh).min(capacity);
         state.1 = state
             .1
-            .checked_sub(1_000_000_000)
+            .checked_sub(count as u128 * 1_000_000_000)
             .ok_or("BUSY tenant operations-per-second quota reached")?;
         Ok(())
     }
@@ -209,7 +212,15 @@ impl Router {
         let Some(i) = username(request) else {
             return Ok(self.root.clone());
         };
-        let user = &request.args[i];
+        let (users, pass) = request.args.split_at_mut(i + 1);
+        self.select_user(&mut users[i], &pass[0], addr)
+    }
+    pub(super) fn select_user(
+        &self,
+        user: &mut Bytes,
+        password: &Bytes,
+        addr: std::net::SocketAddr,
+    ) -> Result<Arc<Endpoint>, &'static str> {
         let Some(sep) = user.iter().position(|b| *b == b'/') else {
             return Ok(self.root.clone());
         };
@@ -218,10 +229,10 @@ impl Router {
             .get(&user[..sep])
             .ok_or("WRONGPASS invalid username-password pair or user is disabled")?;
         let local = user.slice(sep + 1..);
-        if !target.acl.credentials(&local, &request.args[i + 1], addr) {
+        if !target.acl.credentials(&local, password, addr) {
             return Err("WRONGPASS invalid username-password pair or user is disabled");
         }
-        request.args[i] = local;
+        *user = local;
         Ok(target.clone())
     }
 }

@@ -178,7 +178,12 @@ impl Local {
             return None;
         }
         let asking = std::mem::take(&mut session.asking);
-        let keys = keys(r);
+        self.check_slots(db, &keys(r), asking)
+    }
+    pub(super) fn accepts_native(&self, db: &Db, keys: &[&Bytes]) -> bool {
+        !self.state.fault.load(Ordering::Acquire) && self.check_slots(db, keys, false).is_none()
+    }
+    fn check_slots(&self, db: &Db, keys: &[&Bytes], asking: bool) -> Option<Reply> {
         let first = keys.first()?;
         let s = slot(first);
         let owner = self.owner(s);

@@ -13,10 +13,15 @@ import tempfile
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
+PROGRAMS = ("rivet-server", "rivet-native", "rivet-cli")
 
 
 def sha(data):
     return hashlib.sha256(data).hexdigest()
+
+
+def binary_checksums(files):
+    return "".join(f"{sha(data)}  {name}\n" for name, data in sorted(files.items())).encode("ascii")
 
 
 def json_bytes(obj):
@@ -59,7 +64,8 @@ def tar(entries):
 
 
 def notices():
-    cargo = ["cargo", "metadata", "--locked", "--format-version", "1", "--features", "server,client,uring,uring-network"]
+    cargo = ["cargo", "metadata", "--locked", "--format-version", "1", "--features",
+             "server,client,native-server,uring,uring-network"]
     packages = json.loads(subprocess.check_output(cargo, cwd=ROOT))["packages"]
     text = []
     for pkg in sorted(packages, key=lambda p: (p["name"], p["version"])):
@@ -96,6 +102,8 @@ def zipped(path, files, executable=()):
 
 def image(path, version, revision, bins, docs):
     layers = {f"usr/bin/{k}": (data, 0o555) for k, data in bins.items()}
+    layers["usr/share/rivet/BINARY-SHA256SUMS"] = (
+        binary_checksums({"usr/bin/" + name: data for name, data in bins.items()}), 0o444)
     for name in ("THIRD-PARTY-NOTICES.txt", "LICENSE", "SOURCE-REVISION"):
         layers["usr/share/rivet/" + name] = (docs[name], 0o444)
     layer = tar(layers)
@@ -226,8 +234,8 @@ def main():
     docs["THIRD-PARTY-NOTICES.txt"] = notices()
     docs["SOURCE-REVISION"] = (revision + "\n").encode()
     sources["SOURCE-REVISION"] = docs["SOURCE-REVISION"]
-    windows = {n + ".exe": (a.windows / (n + ".exe")).read_bytes() for n in ("rivet-server", "rivet-cli")}
-    linux = {n: (a.linux / n).read_bytes() for n in ("rivet-server", "rivet-cli")}
+    windows = {n + ".exe": (a.windows / (n + ".exe")).read_bytes() for n in PROGRAMS}
+    linux = {n: (a.linux / n).read_bytes() for n in PROGRAMS}
     libraries = {"lib/rivet_c.lib": (a.windows / "rivet_c.lib").read_bytes(),
                  "lib/librivet_c.a": (a.linux / "librivet_c.a").read_bytes()}
     for name, data in libraries.items():
@@ -241,10 +249,12 @@ def main():
         stage = Path(temporary)
         zipped(stage / (prefix + "-source.zip"), {"rivet/" + n:b for n,b in sources.items()},
                {"rivet/" + name for name in executable})
-        zipped(stage / (prefix + "-windows-x64.zip"), windows | docs | {"lib/rivet_c.lib": libraries["lib/rivet_c.lib"]},
+        win_sdk = windows | {"lib/rivet_c.lib": libraries["lib/rivet_c.lib"]}
+        zipped(stage / (prefix + "-windows-x64.zip"), docs | win_sdk | {"BINARY-SHA256SUMS": binary_checksums(win_sdk)},
                set(windows) | executable)
-        package_linux(stage, prefix, version, revision, linux, docs | {"lib/librivet_c.a": libraries["lib/librivet_c.a"]},
-                      executable)
+        linux_lib = {"lib/librivet_c.a": libraries["lib/librivet_c.a"]}
+        package_linux(stage, prefix, version, revision, linux,
+                      docs | linux_lib | {"BINARY-SHA256SUMS": binary_checksums(linux | linux_lib)}, executable)
         names = sorted(p.name for p in stage.iterdir())
         sums = prefix + "-SHA256SUMS"
         (stage / sums).write_text("".join(f"{sha((stage / n).read_bytes())}  {n}\n" for n in names), encoding="ascii", newline="\n")

@@ -101,6 +101,20 @@ impl AsyncRead for Stream {
     }
 }
 impl AsyncWrite for Stream {
+    fn is_write_vectored(&self) -> bool {
+        match self {
+            Self::Tcp(s) => s.is_write_vectored(),
+            #[cfg(all(target_os = "linux", feature = "uring-network"))]
+            Self::Ring(s) => s.is_write_vectored(),
+        }
+    }
+    fn poll_write_vectored(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &[io::IoSlice<'_>],
+    ) -> Poll<io::Result<usize>> {
+        poll_stream!(self, poll_write_vectored, cx, buf)
+    }
     fn poll_write(
         self: Pin<&mut Self>,
         cx: &mut Context<'_>,

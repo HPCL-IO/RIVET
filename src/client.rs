@@ -136,6 +136,45 @@ impl NativeClient {
     }
 }
 
+/// Connects a TCP socket configured for server authentication and optional mutual TLS.
+/// The caller chooses the application protocol before writing its first bytes.
+pub fn tls_stream(
+    addr: impl ToSocketAddrs,
+    server_name: &str,
+    ca: &std::path::Path,
+    identity: Option<&crate::tls::Identity>,
+) -> io::Result<rustls::StreamOwned<rustls::ClientConnection, TcpStream>> {
+    use crate::tls::{certificates, private_key, roots};
+    use rustls::{
+        ClientConfig, ClientConnection, StreamOwned, crypto::aws_lc_rs, pki_types::ServerName,
+    };
+    use std::{fs, sync::Arc};
+    use zeroize::Zeroizing;
+
+    let builder = ClientConfig::builder_with_provider(Arc::new(aws_lc_rs::default_provider()))
+        .with_safe_default_protocol_versions()
+        .map_err(io::Error::other)?
+        .with_root_certificates(roots(&fs::read(ca)?)?);
+    let config = if let Some(identity) = identity {
+        let key = Zeroizing::new(fs::read(&identity.private_key)?);
+        builder
+            .with_client_auth_cert(
+                certificates(&fs::read(&identity.certificate)?)?,
+                private_key(&key)?,
+            )
+            .map_err(io::Error::other)?
+    } else {
+        builder.with_no_client_auth()
+    };
+    let name = ServerName::try_from(server_name.to_owned()).map_err(io::Error::other)?;
+    let connection = ClientConnection::new(Arc::new(config), name).map_err(io::Error::other)?;
+    let socket = TcpStream::connect(addr)?;
+    socket.set_nodelay(true)?;
+    socket.set_read_timeout(Some(Duration::from_secs(5)))?;
+    socket.set_write_timeout(Some(Duration::from_secs(5)))?;
+    Ok(StreamOwned::new(connection, socket))
+}
+
 impl NativeClient<rustls::StreamOwned<rustls::ClientConnection, TcpStream>> {
     pub fn connect_tls(
         addr: impl ToSocketAddrs,
@@ -143,35 +182,8 @@ impl NativeClient<rustls::StreamOwned<rustls::ClientConnection, TcpStream>> {
         ca: &std::path::Path,
         identity: Option<&crate::tls::Identity>,
     ) -> io::Result<Self> {
-        use crate::tls::{certificates, private_key, roots};
-        use rustls::{
-            ClientConfig, ClientConnection, StreamOwned, crypto::aws_lc_rs, pki_types::ServerName,
-        };
-        use std::{fs, sync::Arc};
-        use zeroize::Zeroizing;
-
-        let builder = ClientConfig::builder_with_provider(Arc::new(aws_lc_rs::default_provider()))
-            .with_safe_default_protocol_versions()
-            .map_err(io::Error::other)?
-            .with_root_certificates(roots(&fs::read(ca)?)?);
-        let config = if let Some(identity) = identity {
-            let key = Zeroizing::new(fs::read(&identity.private_key)?);
-            builder
-                .with_client_auth_cert(
-                    certificates(&fs::read(&identity.certificate)?)?,
-                    private_key(&key)?,
-                )
-                .map_err(io::Error::other)?
-        } else {
-            builder.with_no_client_auth()
-        };
-        let name = ServerName::try_from(server_name.to_owned()).map_err(io::Error::other)?;
-        let connection = ClientConnection::new(Arc::new(config), name).map_err(io::Error::other)?;
-        let socket = TcpStream::connect(addr)?;
-        socket.set_nodelay(true)?;
-        socket.set_read_timeout(Some(Duration::from_secs(5)))?;
-        socket.set_write_timeout(Some(Duration::from_secs(5)))?;
-        let client = Self::open(StreamOwned::new(connection, socket))?;
+        let socket = tls_stream(addr, server_name, ca, identity)?;
+        let client = Self::open(socket)?;
         client.set_timeout(None)?;
         Ok(client)
     }

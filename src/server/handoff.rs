@@ -12,13 +12,21 @@ pub(super) struct Control {
 pub(super) async fn listeners(
     cfg: &Config,
     _router: &Router,
-) -> io::Result<(Listener, Listener, Control)> {
+) -> io::Result<(Option<Listener>, Listener, Control)> {
     #[cfg(unix)]
     if let Some(fds) = std::env::var_os("RIVET_HANDOFF_FDS") {
-        return unix::open(cfg, _router, &fds).await;
+        if !cfg.resp_enabled {
+            return Err(io::Error::other("listener handoff requires RESP"));
+        }
+        let (redis, native, control) = unix::open(cfg, _router, &fds).await?;
+        return Ok((Some(redis), native, control));
     }
     Ok((
-        Listener::bind(cfg.redis_bind, cfg.uring_network).await?,
+        if cfg.resp_enabled {
+            Some(Listener::bind(cfg.redis_bind, cfg.uring_network).await?)
+        } else {
+            None
+        },
         Listener::bind(cfg.native_bind, cfg.uring_network).await?,
         Control {
             #[cfg(unix)]

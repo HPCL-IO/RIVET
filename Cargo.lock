@@ -1531,14 +1531,14 @@ dependencies = [
 
 [[package]]
 name = "rivet-c"
-version = "0.3.0-rc.5"
+version = "0.4.0-rc.1"
 dependencies = [
  "rivet-kv",
 ]
 
 [[package]]
 name = "rivet-kv"
-version = "0.3.0-rc.5"
+version = "0.4.0-rc.1"
 dependencies = [
  "actix-web",
  "bincode",
@@ -1550,6 +1550,7 @@ dependencies = [
  "imbl",
  "io-uring 0.7.16",
  "itoa",
+ "libc",
  "mlua",
  "num-bigint",
  "parking_lot",
@@ -1563,6 +1564,7 @@ dependencies = [
  "serde_json_path",
  "sha1",
  "smallvec",
+ "subtle",
  "tempfile",
  "tokio",
  "tokio-rustls",

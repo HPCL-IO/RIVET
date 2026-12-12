@@ -369,6 +369,11 @@ impl Admin {
             self.settings.save(path, role)
         }
     }
+    pub(super) fn native_pause(&self, writes: bool) -> Option<(Instant, PauseReceiver)> {
+        let pause = self.pause.as_ref()?;
+        let (until, only_writes) = (*pause.borrow())?;
+        (until > Instant::now() && (writes || !only_writes)).then(|| (until, pause.subscribe()))
+    }
     pub(super) fn paused_count(&self) -> usize {
         self.pause.as_ref().map_or(0, |p| p.receiver_count())
     }

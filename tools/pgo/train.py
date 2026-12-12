@@ -1,4 +1,4 @@
-"""Exercise strings, collections and scripts through three local server protocols."""
+"""Exercise strings, collections, scripts and typed batches through four local protocols."""
 
 import argparse
 import json
@@ -152,6 +152,49 @@ def exercise(protocol, address, batches):
     return counts
 
 
+def typed(address, batches):
+    """Train one atomic write or read per exchange and check all revisions."""
+    revisions = {}
+    counts = Counter()
+    epoch = None
+    with (
+        socket.create_connection(address, timeout=20) as conn,
+        conn.makefile("rb") as reader,
+    ):
+        conn.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        conn.sendall(b"RVT\x02")
+        for batch in range(batches):
+            pair = batch // 2
+            write = batch % 2 == 0
+            depth = (3, 11, 1, 27, 6)[pair % 5]
+            body = bytearray()
+            expected = bytearray()
+            for offset in range(depth):
+                n = (pair * 13 + offset) % 2048
+                key = b"typed:\0" + struct.pack(">H", n)
+                value = struct.pack(">IH", pair, n) * (1, 4, 12, 100, 150)[n % 5]
+                blob = struct.pack(">I", len(value)) + value
+                body += struct.pack(">BBI", 2 if write else 1, 0, len(key)) + key
+                if write:
+                    body += blob
+                    revisions[n] = counts["PUT"] + offset + 1
+                expected += struct.pack(">QB", revisions[n], 2 if write else 1)
+                if not write:
+                    expected += blob
+            counts["PUT" if write else "GET"] += depth
+            conn.sendall(struct.pack(">IQHBBHH", 20 + len(body), batch, 9, 2, 0, 0, depth) + body)
+            size, ident, status, length = struct.unpack(">IQHH", read_exact(reader, 16))
+            if (status or ident != batch or not 1 <= length <= 128
+                    or size != 18 + length + len(expected)):
+                raise RuntimeError("invalid RVT/2 training header")
+            current = read_exact(reader, length)
+            if epoch is None:
+                epoch = current
+            if current != epoch or read_exact(reader, 2 + len(expected)) != struct.pack(">H", depth) + expected:
+                raise RuntimeError("incorrect RVT/2 outcome or revision")
+    return counts
+
+
 def addresses():
     with socket.socket() as redis, socket.socket() as native:
         redis.bind(("127.0.0.1", 0))
@@ -183,7 +226,7 @@ def train(server, raw, batches):
                     if time.monotonic() >= deadline:
                         raise
                     time.sleep(0.1)
-            return {
+            totals = {
                 protocol: exercise(protocol, address, batches)
                 for protocol, address in (
                     ("RESP2", redis),
@@ -191,6 +234,8 @@ def train(server, raw, batches):
                     ("RVT", native),
                 )
             }
+            totals['RVT/2'] = typed(native, batches)
+            return totals
         finally:
             proc.send_signal(signal.SIGTERM)
             try:

@@ -92,7 +92,8 @@ pub(super) fn parse(line: Bytes) -> io::Result<Request> {
 }
 #[cfg(test)]
 mod tests {
-    use super::super::*;
+    use crate::protocol::{Op, request};
+    use bytes::{Bytes, BytesMut};
     #[test]
     fn quoted_inline_command_survives_fragmentation_and_empty_frames() {
         let mut buf = BytesMut::new();

@@ -1,8 +1,9 @@
-use super::{Format, Reply, encode_reply, line};
-use bytes::{BufMut, Bytes};
+use super::super::{chunk_data, elements, pairs};
+use super::{Reply, encode, line, text_line};
+use bytes::Bytes;
 
-pub(super) fn chunks(items: &[Bytes], format: Format, out: &mut Vec<u8>) {
-    if format == Format::Resp3 {
+pub(super) fn chunks<const THREE: bool>(items: &[Bytes], out: &mut Vec<u8>) {
+    if THREE {
         out.extend_from_slice(b"$?\r\n");
         for chunk in items.iter().filter(|v| !v.is_empty()) {
             line(out, b';', chunk.len() as i64);
@@ -10,26 +11,20 @@ pub(super) fn chunks(items: &[Bytes], format: Format, out: &mut Vec<u8>) {
             out.extend_from_slice(b"\r\n");
         }
         out.extend_from_slice(b";0\r\n");
-        return;
-    }
-    let len: usize = items.iter().map(Bytes::len).sum();
-    if format == Format::Native {
-        out.push(4);
-        out.put_u32(len as u32);
     } else {
-        line(out, b'$', len as i64);
-    }
-    for chunk in items {
-        out.extend_from_slice(chunk);
-    }
-    if format == Format::Resp2 {
+        line(
+            out,
+            b'$',
+            items.iter().map(Bytes::len).sum::<usize>() as i64,
+        );
+        chunk_data(items, out);
         out.extend_from_slice(b"\r\n");
     }
 }
 
-pub(super) fn streamed(value: &Reply, format: Format, out: &mut Vec<u8>) {
-    if format != Format::Resp3 {
-        return encode_reply(value, format, out);
+pub(super) fn streamed<const THREE: bool>(value: &Reply, out: &mut Vec<u8>) {
+    if !THREE {
+        return encode::<THREE>(value, out);
     }
     match value {
         Reply::Array(items) | Reply::Set(items) => {
@@ -38,42 +33,31 @@ pub(super) fn streamed(value: &Reply, format: Format, out: &mut Vec<u8>) {
             } else {
                 b"*?\r\n"
             });
-            for item in items {
-                encode_reply(item, format, out);
-            }
+            elements(items, out, encode::<THREE>);
         }
         Reply::Map(items) | Reply::Streams(items) => {
             out.extend_from_slice(b"%?\r\n");
-            for (key, item) in items {
-                encode_reply(key, format, out);
-                encode_reply(item, format, out);
-            }
+            pairs(items, out, b"", encode::<THREE>);
         }
-        _ => return encode_reply(value, format, out),
+        _ => return encode::<THREE>(value, out),
     }
     out.extend_from_slice(b".\r\n");
 }
 
-pub(super) fn blob_error(bytes: &[u8], format: Format, out: &mut Vec<u8>) {
-    if format == Format::Native {
-        return super::native_bytes(out, 2, bytes);
-    }
-    if format == Format::Resp3 {
+pub(super) fn blob_error<const THREE: bool>(bytes: &[u8], out: &mut Vec<u8>) {
+    if THREE {
         line(out, b'!', bytes.len() as i64);
         out.extend_from_slice(bytes);
+        out.extend_from_slice(b"\r\n");
     } else {
-        out.push(b'-');
-        out.extend(
-            bytes
-                .iter()
-                .map(|&b| if matches!(b, b'\r' | b'\n') { b' ' } else { b }),
-        );
+        text_line(out, b'-', bytes);
     }
-    out.extend_from_slice(b"\r\n");
 }
+
 #[cfg(test)]
 mod tests {
-    use super::super::*;
+    use crate::protocol::{Format, Reply, encode};
+    use bytes::Bytes;
 
     fn encoded(reply: &Reply, format: Format) -> Vec<u8> {
         let mut bytes = vec![];

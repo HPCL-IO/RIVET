@@ -20,6 +20,10 @@ pub mod server;
 #[cfg(any(feature = "server", feature = "client"))]
 pub mod tls;
 
+pub mod kernel;
+#[cfg(feature = "rvt2")]
+pub mod rvt2;
+
 pub type Revision = u64;
 
 #[derive(Clone, Debug, Eq, PartialEq)]

@@ -1,4 +1,4 @@
-"""Exercise isolated tenant data, limits and restart across both network protocols."""
+"""Exercise isolated tenant data, limits and restart across RESP and both versions of RVT."""
 import argparse
 import json
 import os
@@ -12,6 +12,7 @@ import redis
 from redis.backoff import NoBackoff
 from redis.retry import Retry
 from verify_network import port, process, wait_for
+from verify_native_topology import Client as Typed, auth, batch, blob as payload, item
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"bindings"/"python"))
 from rivet import Client as Native
 
@@ -66,6 +67,13 @@ def check(server,root):
             with Native.connect(port=np) as native:
                 assert native.call(45,"west/app","west-secret")=="OK"
                 assert native.call(2,"same")==b"west"
+            with Typed(np) as typed:
+                assert typed.request(auth(1, b"east-secret", b"east/app")) == (b"", [])
+                assert typed.request(batch(2, 0, item(1, b"same")))[1][0][2] == b"east"
+                assert typed.request(batch(3, 0, item(2, b"typed", payload(b"private"))))[1][0][1] == 2
+                assert east.get("typed") == b"private"
+                assert primary.get("typed") is None and west.get("typed") is None
+                assert typed.request(auth(4, b"west-secret", b"west/app")) == (b"", (0xffffffff, 10))
             blob=b"x"*150000
             error(lambda:east.set("large",blob),"memory")
             assert east.get("large") is None
@@ -85,6 +93,12 @@ def check(server,root):
         with client(rp,"batch/app","batch-secret") as available:
             time.sleep(1.05)
             error(lambda:available.eval("for i=1,12 do redis.call('PING') end return 1",0),"operations-per-second")
+        with Typed(np) as typed:
+            time.sleep(1.05)
+            assert typed.request(auth(1, b"batch-secret", b"batch/app")) == (b"", [])
+            write = item(2, b"too-many", payload(b"rejected"))
+            assert typed.request(batch(2, 0, *([write] * 5))) == (b"", (0xffffffff, 8))
+            assert typed.request(batch(3, 0, item(1, b"too-many")))[1] == [(0, 0, None)]
         child.kill();child.wait(5)
     with start() as child:
         with redis.Redis(port=rp,username="default",password="primary") as probe:wait_for(probe.ping,[child])
@@ -92,6 +106,7 @@ def check(server,root):
             assert east.get("same")==b"east" and west.get("same")==b"west"
             assert east.fcall("rate",0)==17 and west.strlen("large")==150000 and east.get("large") is None
             assert west.execute_command("FUNCTION","LIST")==[]
+            assert east.get("typed") == b"private" and west.get("typed") is None
             east.flushall();assert west.get("same")==b"west"
     for tenant in ("east","west"):
         assert (root/tenant/"data.rvt").is_file() and (root/tenant/"effects.rvlog").is_file()

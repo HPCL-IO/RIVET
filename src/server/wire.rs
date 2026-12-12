@@ -1,12 +1,13 @@
-use bytes::{Buf, BufMut, Bytes, BytesMut};
+use bytes::{Buf, Bytes, BytesMut};
 use std::io;
 use std::ops::Range;
 
-#[path = "wire/aggregate.rs"]
-mod aggregate;
-#[path = "wire/inline.rs"]
-mod inline;
-pub(super) use inline::split_arguments;
+#[path = "wire/resp.rs"]
+mod resp;
+#[path = "wire/rvt1.rs"]
+mod rvt1;
+#[cfg(feature = "server")]
+pub(super) use resp::split_arguments;
 #[path = "wire/lookup.rs"]
 mod lookup;
 #[cfg(test)]
@@ -484,99 +485,29 @@ fn invalid(reason: &'static str) -> io::Error {
 fn bad() -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, "invalid or oversized request")
 }
-#[inline(always)]
-fn decimal(buf: &[u8], pos: &mut usize, prefix: u8) -> io::Result<Option<usize>> {
-    let Some((&marker, body)) = buf[*pos..].split_first() else {
-        return Ok(None);
-    };
-    if marker != prefix {
-        let got = char::from(marker);
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            format!(
-                "expected '{}', got '{}'",
-                char::from(prefix),
-                got.escape_default()
-            ),
-        ));
-    }
-    if let Some(&[a, b, c, d, e]) = body.first_chunk() {
-        let x = a.wrapping_sub(b'0');
-        let y = b.wrapping_sub(b'0');
-        let z = c.wrapping_sub(b'0');
-        if (x < 10) & (y < 10) & ([c, d] == *b"\r\n") {
-            *pos += 5;
-            return Ok(Some(usize::from(x * 10 + y)));
-        }
-        if (x < 10) & ([b, c] == *b"\r\n") {
-            *pos += 4;
-            return Ok(Some(usize::from(x)));
-        }
-        if (x < 10) & (y < 10) & (z < 10) & ([d, e] == *b"\r\n") {
-            *pos += 6;
-            return Ok(Some(usize::from(x) * 100 + usize::from(y * 10 + z)));
-        }
-    }
-    long_decimal(body, pos).map_err(|_| {
-        invalid(if prefix == b'*' {
-            "invalid multibulk length"
-        } else {
-            "invalid bulk length"
-        })
-    })
-}
 
-#[cold]
-fn long_decimal(body: &[u8], pos: &mut usize) -> io::Result<Option<usize>> {
-    let Some(end) = body.iter().take(13).position(|b| *b == b'\r') else {
-        return if body.len() > 12 {
-            Err(bad())
-        } else {
-            Ok(None)
-        };
-    };
-    let Some(&lf) = body.get(end + 1) else {
-        return Ok(None);
-    };
-    if lf != b'\n' || end == 0 {
-        return Err(bad());
-    }
-    let mut size = 0u64;
-    for &byte in &body[..end] {
-        let digit = byte.wrapping_sub(b'0');
-        if digit > 9 {
-            return Err(bad());
-        }
-        size = size * 10 + u64::from(digit);
-    }
-    *pos += end + 3;
-    Ok(Some(usize::try_from(size).map_err(|_| bad())?))
+trait Arguments {
+    const MIN_FIELD: usize;
+    fn limit(named: bool) -> usize;
+    fn field(buf: &[u8], pos: &mut usize) -> io::Result<Option<Range<usize>>>;
 }
 
 #[inline(always)]
-fn field<const NATIVE: bool>(buf: &[u8], pos: &mut usize) -> io::Result<Option<Range<usize>>> {
-    let n = if NATIVE {
-        let Some(header) = buf[*pos..].first_chunk::<4>() else {
-            return Ok(None);
-        };
-        *pos += 4;
-        u32::from_be_bytes(*header) as usize
-    } else {
-        let Some(n) = decimal(buf, pos, b'$')? else {
-            return Ok(None);
-        };
-        n
-    };
-    let tail = if NATIVE { 0 } else { 2 };
-    if *pos > MAX_FRAME - tail || n > MAX_FRAME - tail - *pos {
+fn payload<const N: usize>(
+    buf: &[u8],
+    pos: &mut usize,
+    len: usize,
+    trailer: &[u8; N],
+) -> io::Result<Option<Range<usize>>> {
+    if *pos > MAX_FRAME - N || len > MAX_FRAME - N - *pos {
         return Err(invalid("invalid bulk length"));
     }
-    let end = *pos + n;
-    let next = end + tail;
+    let end = *pos + len;
+    let next = end + N;
     if buf.len() < next {
         return Ok(None);
     }
-    if !NATIVE && &buf[end..next] != b"\r\n" {
+    if &buf[end..next] != trailer {
         return Err(bad());
     }
     let range = *pos..end;
@@ -630,16 +561,16 @@ fn last_field(mut frame: Bytes, field: Range<usize>) -> Bytes {
 }
 
 #[inline]
-fn string_fields<const NATIVE: bool>(
+fn string_fields<A: Arguments>(
     input: &[u8],
     mut pos: usize,
     set: bool,
 ) -> io::Result<Option<StringFrame>> {
-    let Some(key) = field::<NATIVE>(input, &mut pos)? else {
+    let Some(key) = A::field(input, &mut pos)? else {
         return Ok(None);
     };
     let value = if set {
-        let Some(value) = field::<NATIVE>(input, &mut pos)? else {
+        let Some(value) = A::field(input, &mut pos)? else {
             return Ok(None);
         };
         Some(value)
@@ -656,46 +587,24 @@ fn string_fields<const NATIVE: bool>(
 #[inline]
 pub(crate) fn string_frame(input: &[u8], native: bool) -> io::Result<Option<StringFrame>> {
     if native {
-        return match input.first_chunk::<3>() {
-            Some(&[op, 0, 1]) if op == Op::Get as u8 => string_fields::<true>(input, 3, false),
-            Some(&[op, 0, 2]) if op == Op::Set as u8 => string_fields::<true>(input, 3, true),
-            _ => Ok(None),
-        };
-    }
-    let Some(h) = input.first_chunk::<13>() else {
-        return Ok(None);
-    };
-    let prefix = u64::from_le_bytes(h[..8].try_into().unwrap());
-    let case_bits = u64::from_le_bytes([0, 0, 0, 32, 32, 32, 0, 0]);
-    let command = u64::from_le_bytes(h[5..].try_into().unwrap()) | case_bits;
-    let get = (prefix == u64::from_le_bytes(*b"*2\r\n$3\r\n"))
-        & (command == u64::from_le_bytes(*b"3\r\nget\r\n"));
-    let set = (prefix == u64::from_le_bytes(*b"*3\r\n$3\r\n"))
-        & (command == u64::from_le_bytes(*b"3\r\nset\r\n"));
-    if get | set {
-        string_fields::<false>(input, 13, set)
+        rvt1::string_frame(input)
     } else {
-        Ok(None)
+        resp::string_frame(input)
     }
 }
 
-fn framed<const NATIVE: bool>(
+fn framed<A: Arguments>(
     buf: &mut BytesMut,
     mut pos: usize,
     argc: usize,
     mut op: Op,
     named: bool,
 ) -> io::Result<Option<Request>> {
-    let max_args = if NATIVE {
-        MAX_ARGS + usize::from(named)
-    } else {
-        1 << 20
-    };
-    if argc > max_args || named && argc == 0 {
+    if argc > A::limit(named) || named && argc == 0 {
         return Err(invalid("invalid multibulk length"));
     }
     let command = if named {
-        let Some(range) = field::<NATIVE>(buf, &mut pos)? else {
+        let Some(range) = A::field(buf, &mut pos)? else {
             return Ok(None);
         };
         Some(range)
@@ -703,17 +612,18 @@ fn framed<const NATIVE: bool>(
         None
     };
     let count = argc - usize::from(named);
-    let minimum = if NATIVE { 4 } else { 6 };
-    let capacity = count.saturating_sub(1).min((buf.len() - pos) / minimum);
+    let capacity = count
+        .saturating_sub(1)
+        .min((buf.len() - pos) / A::MIN_FIELD);
     let mut ranges = smallvec::SmallVec::<[(u32, u32); 4]>::with_capacity(capacity);
     for _ in 1..count {
-        let Some(range) = field::<NATIVE>(buf, &mut pos)? else {
+        let Some(range) = A::field(buf, &mut pos)? else {
             return Ok(None);
         };
         ranges.push((range.start as u32, range.end as u32));
     }
     let last = if count > 0 {
-        let Some(range) = field::<NATIVE>(buf, &mut pos)? else {
+        let Some(range) = A::field(buf, &mut pos)? else {
             return Ok(None);
         };
         Some(range)
@@ -751,136 +661,19 @@ pub fn request(buf: &mut BytesMut, native: bool) -> io::Result<Option<Request>> 
 
 pub(crate) fn general_request(buf: &mut BytesMut, native: bool) -> io::Result<Option<Request>> {
     if native {
-        let Some(&[code, high, low]) = buf.first_chunk() else {
-            return Ok(None);
-        };
-        let argc = u16::from_be_bytes([high, low]) as usize;
-        let op = Op::ALL
-            .get(code.wrapping_sub(1) as usize)
-            .copied()
-            .unwrap_or(Op::Unknown);
-        return framed::<true>(buf, 3, argc, op, code == 0);
-    }
-    if let Some(header) = buf.first_chunk::<13>()
-        && matches!(&header[..2], b"*2" | b"*3")
-        && &header[2..8] == b"\r\n$3\r\n"
-        && &header[11..] == b"\r\n"
-    {
-        let op = Op::parse(&header[8..11]);
-        if op != Op::Unknown {
-            let arguments = usize::from(header[1] - b'1');
-            return framed::<false>(buf, header.len(), arguments, op, false);
-        }
-    }
-    loop {
-        match buf.first() {
-            None => return Ok(None),
-            Some(b'*') => {
-                if buf.starts_with(b"*0\r\n") {
-                    buf.advance(4);
-                } else if buf.starts_with(b"*-") {
-                    let Some(end) = buf.iter().take(24).position(|b| *b == b'\n') else {
-                        return if buf.len() < 24 {
-                            Ok(None)
-                        } else {
-                            Err(invalid("invalid multibulk length"))
-                        };
-                    };
-                    if end < 4
-                        || buf[end - 1] != b'\r'
-                        || buf[2] == b'0'
-                        || std::str::from_utf8(&buf[1..end - 1])
-                            .ok()
-                            .is_none_or(|s| s.parse::<i64>().is_err())
-                    {
-                        return Err(invalid("invalid multibulk length"));
-                    }
-                    buf.advance(end + 1);
-                } else {
-                    let mut pos = 0;
-                    let Some(argc) = decimal(buf, &mut pos, b'*')? else {
-                        return Ok(None);
-                    };
-                    return framed::<false>(buf, pos, argc, Op::Unknown, true);
-                }
-            }
-            Some(ch) if ch.is_ascii_whitespace() => {
-                let before = buf.len();
-                inline::skip_empty(buf);
-                if buf.len() == before {
-                    break;
-                }
-            }
-            _ => break,
-        }
-    }
-    let Some(end) = buf
-        .iter()
-        .take(inline::MAX_LINE + 1)
-        .position(|b| *b == b'\n')
-    else {
-        return if buf.len() > inline::MAX_LINE {
-            Err(bad())
-        } else {
-            Ok(None)
-        };
-    };
-    let line = buf.split_to(end + 1).freeze();
-    inline::parse(line).map(Some)
-}
-fn named_request(command: Bytes, args: impl Iterator<Item = Bytes>) -> Request {
-    let op = Op::parse(&command);
-    if op == Op::Unknown && command.contains(&b'.') {
-        Request {
-            op: Op::Rvextension,
-            args: std::iter::once(command).chain(args).collect(),
-        }
+        rvt1::request(buf)
     } else {
-        Request {
-            op,
-            args: args.collect(),
-        }
+        resp::request(buf)
     }
-}
-fn line(out: &mut Vec<u8>, marker: u8, n: i64) {
-    if (0..10).contains(&n) {
-        out.extend_from_slice(&[marker, b'0' + n as u8, b'\r', b'\n']);
-    } else if (10..100).contains(&n) {
-        let n = n as u8;
-        out.extend_from_slice(&[marker, b'0' + n / 10, b'0' + n % 10, b'\r', b'\n']);
-    } else if (100..1000).contains(&n) {
-        let n = n as u16;
-        out.extend_from_slice(&[
-            marker,
-            b'0' + (n / 100) as u8,
-            b'0' + (n / 10 % 10) as u8,
-            b'0' + (n % 10) as u8,
-            b'\r',
-            b'\n',
-        ]);
-    } else {
-        out.push(marker);
-        out.extend_from_slice(itoa::Buffer::new().format(n).as_bytes());
-        out.extend_from_slice(b"\r\n");
-    }
-}
-fn native_bytes(out: &mut Vec<u8>, tag: u8, data: &[u8]) {
-    let [a, b, c, d] = (data.len() as u32).to_be_bytes();
-    out.reserve(5 + data.len());
-    out.extend_from_slice(&[tag, a, b, c, d]);
-    out.extend_from_slice(data);
 }
 
 pub(crate) fn bulk(out: &mut Vec<u8>, format: Format, data: &[u8]) {
-    if format == Format::Native {
-        native_bytes(out, 4, data);
-    } else {
-        out.reserve(data.len() + 15);
-        line(out, b'$', data.len() as i64);
-        out.extend_from_slice(data);
-        out.extend_from_slice(b"\r\n");
+    match format {
+        Format::Native => rvt1::bytes(out, 4, data),
+        Format::Resp2 | Format::Resp3 => resp::bulk(out, data),
     }
 }
+
 fn fits(reply: &Reply, remaining: &mut usize) -> bool {
     let size = match reply {
         Reply::Simple(s) => s.len(),
@@ -942,14 +735,16 @@ pub(crate) fn double_text(value: f64) -> String {
         format!("{mantissa}e{exponent:+}")
     }
 }
+
 #[inline]
 pub(crate) fn ok(format: Format, out: &mut Vec<u8>) {
     out.extend_from_slice(if format == Format::Native {
-        b"\x01\0\0\0\x02OK"
+        rvt1::OK
     } else {
-        b"+OK\r\n"
+        resp::OK
     });
 }
+
 pub fn encode(reply: &Reply, format: Format, out: &mut Vec<u8>) {
     const LIMIT: usize = 64 * 1024 * 1024;
     match reply {
@@ -975,152 +770,34 @@ pub fn encode(reply: &Reply, format: Format, out: &mut Vec<u8>) {
     }
 }
 fn encode_reply(reply: &Reply, format: Format, out: &mut Vec<u8>) {
-    use Reply::*;
-    let native = format == Format::Native;
-    match reply {
-        Attributed(attrs, value) => {
-            if format == Format::Resp3 {
-                line(out, b'|', attrs.len() as i64);
-                for (key, item) in attrs {
-                    encode_reply(key, format, out);
-                    encode_reply(item, format, out);
-                }
-            }
-            encode_reply(value, format, out);
-        }
-        BlobError(b) => aggregate::blob_error(b, format, out),
-        Chunked(chunks) => aggregate::chunks(chunks, format, out),
-        Streamed(value) => aggregate::streamed(value, format, out),
-        Protocol(two, three) => encode_reply(
-            if format == Format::Resp2 { two } else { three },
-            format,
-            out,
-        ),
-        Simple(s) if native => native_bytes(out, 1, s.as_bytes()),
-        Status(s) if native => native_bytes(out, 1, s.as_bytes()),
-        Error(s) if native => native_bytes(out, 2, s.as_bytes()),
-        Int(n) if native => {
-            out.push(3);
-            out.put_i64(*n);
-        }
-        Double(n) => {
-            let number = double_text(*n);
-            if format == Format::Resp3 {
-                out.push(b',');
-                out.extend_from_slice(number.as_bytes());
-                out.extend_from_slice(b"\r\n");
-            } else {
-                encode_reply(&Bulk(number.into()), format, out);
-            }
-        }
-        Scored(items) => {
-            let flat = format == Format::Resp2;
-            if native {
-                out.push(5);
-                out.put_u32(items.len() as u32);
-            } else {
-                line(out, b'*', (items.len() * if flat { 2 } else { 1 }) as i64);
-            }
-            for (member, score) in items {
-                if native {
-                    out.push(5);
-                    out.put_u32(2);
-                } else if !flat {
-                    line(out, b'*', 2);
-                }
-                encode_reply(&Bulk(member.clone()), format, out);
-                encode_reply(&Double(*score), format, out);
-            }
-        }
-        Bulk(b) => bulk(out, format, b),
-        Bool(b) if format == Format::Resp3 => {
-            out.extend_from_slice(if *b { b"#t\r\n" } else { b"#f\r\n" })
-        }
-        Bool(b) => encode_reply(&Int(i64::from(*b)), format, out),
-        BigNumber(value) if format == Format::Resp3 => {
-            out.push(b'(');
-            out.extend_from_slice(value);
-            out.extend_from_slice(b"\r\n");
-        }
-        Verbatim(tag, value) if format == Format::Resp3 => {
-            line(out, b'=', (value.len() + 4) as i64);
-            out.extend_from_slice(tag);
-            out.push(b':');
-            out.extend_from_slice(value);
-            out.extend_from_slice(b"\r\n");
-        }
-        BigNumber(value) | Verbatim(_, value) => encode_reply(&Bulk(value.clone()), format, out),
-        Null | NullArray if native => out.push(0),
-        Simple(s) => {
-            out.push(b'+');
-            out.extend_from_slice(s.as_bytes());
-            out.extend_from_slice(b"\r\n");
-        }
-        Status(s) => {
-            out.push(b'+');
-            out.extend(
-                s.bytes()
-                    .map(|b| if matches!(b, b'\r' | b'\n') { b' ' } else { b }),
-            );
-            out.extend_from_slice(b"\r\n");
-        }
-        Error(s) => {
-            out.push(b'-');
-            out.extend(
-                s.bytes()
-                    .map(|b| if matches!(b, b'\r' | b'\n') { b' ' } else { b }),
-            );
-            out.extend_from_slice(b"\r\n");
-        }
-        Int(n) => line(out, b':', *n),
-        Null | NullArray => out.extend_from_slice(if format == Format::Resp3 {
-            b"_\r\n"
-        } else if matches!(reply, NullArray) {
-            b"*-1\r\n"
-        } else {
-            b"$-1\r\n"
-        }),
-        Map(pairs) | Streams(pairs) => {
-            let nested = format == Format::Resp2 && matches!(reply, Streams(_));
-            if native {
-                out.push(6);
-                out.put_u32(pairs.len() as u32);
-            } else if format == Format::Resp3 {
-                line(out, b'%', pairs.len() as i64);
-            } else {
-                line(out, b'*', (pairs.len() * if nested { 1 } else { 2 }) as i64);
-            }
-            for (k, v) in pairs {
-                if nested {
-                    line(out, b'*', 2);
-                }
-                encode_reply(k, format, out);
-                encode_reply(v, format, out);
-            }
-        }
-        Array(items) | Set(items) | Push(items) => {
-            if native {
-                out.push(match reply {
-                    Set(_) => 7,
-                    Push(_) => 8,
-                    _ => 5,
-                });
-                out.put_u32(items.len() as u32);
-            } else {
-                let marker = if format == Format::Resp3 {
-                    match reply {
-                        Set(_) => b'~',
-                        Push(_) => b'>',
-                        _ => b'*',
-                    }
-                } else {
-                    b'*'
-                };
-                line(out, marker, items.len() as i64);
-            }
-            for item in items {
-                encode_reply(item, format, out);
-            }
-        }
+    match format {
+        Format::Native => rvt1::encode(reply, out),
+        Format::Resp2 => resp::encode::<false>(reply, out),
+        Format::Resp3 => resp::encode::<true>(reply, out),
+    }
+}
+
+fn elements(items: &[Reply], out: &mut Vec<u8>, encode: impl Fn(&Reply, &mut Vec<u8>)) {
+    for item in items {
+        encode(item, out);
+    }
+}
+
+fn pairs(
+    entries: &[(Reply, Reply)],
+    out: &mut Vec<u8>,
+    pair_header: &[u8],
+    encode: impl Fn(&Reply, &mut Vec<u8>),
+) {
+    for (key, value) in entries {
+        out.extend_from_slice(pair_header);
+        encode(key, out);
+        encode(value, out);
+    }
+}
+
+fn chunk_data(items: &[Bytes], out: &mut Vec<u8>) {
+    for chunk in items {
+        out.extend_from_slice(chunk);
     }
 }

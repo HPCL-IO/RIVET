@@ -14,6 +14,7 @@ pub(super) mod field_expiry;
 mod geo;
 mod hll;
 pub(super) mod json;
+mod kernel;
 pub(super) mod lazyfree;
 mod lcs;
 pub(super) mod list;
@@ -210,11 +211,7 @@ pub(super) const SYNTAX: &str = "ERR syntax error";
 const INTEGER: &str = "ERR value is not an integer or out of range";
 type Result<T> = std::result::Result<T, &'static str>;
 pub(super) fn integer(b: &[u8]) -> Result<i64> {
-    let s = std::str::from_utf8(b).map_err(|_| INTEGER)?;
-    if s.starts_with('+') || s.starts_with("-0") || (s.len() > 1 && s.starts_with('0')) {
-        return Err(INTEGER);
-    }
-    s.parse().map_err(|_| INTEGER)
+    crate::kernel::parse_counter(b).map_err(|_| INTEGER)
 }
 pub(super) fn eq(b: &[u8], s: &[u8]) -> bool {
     b.eq_ignore_ascii_case(s)

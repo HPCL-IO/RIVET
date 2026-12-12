@@ -63,7 +63,14 @@ fn config() -> io::Result<Config> {
         .map(|value| value.parse())
         .transpose()
         .map_err(io::Error::other)?;
-    number!("RIVET_REDIS_BIND", c.redis_bind);
+    c.resp_enabled = match env::var("RIVET_RESP").as_deref() {
+        Ok("on") | Err(env::VarError::NotPresent) => true,
+        Ok("off") => false,
+        _ => return Err(io::Error::other("RIVET_RESP expects on or off")),
+    };
+    if c.resp_enabled {
+        number!("RIVET_REDIS_BIND", c.redis_bind);
+    }
     c.tier_directory = env::var_os("RIVET_TIER_DIRECTORY").map(PathBuf::from);
     number!("RIVET_TIER_MIN_BYTES", c.tier_min_bytes);
     number!("RIVET_TIER_HOT_BYTES", c.tier_hot_bytes);
@@ -213,7 +220,7 @@ async fn console() -> io::Result<()> {
                 "rivet-server --import-rdb <source.rdb> <new.rvt>\nrivet-server --export-rdb <source.rvt> <new.rdb>"
             );
             println!(
-                "rivet-server\nRIVET_REDIS_BIND=127.0.0.1:6379\nRIVET_NATIVE_BIND=127.0.0.1:6380\nRIVET_PASSWORD or RIVET_PASSWORD_FILE\nRIVET_ACL_FILE=<user-rules-file> RIVET_AUDIT_LOG=<jsonl-file>\nRIVET_TENANTS_FILE=<tenant-manifest.json>\nRIVET_SNAPSHOT=<file> RIVET_SNAPSHOT_SECONDS=60\nRIVET_JOURNAL=<file> RIVET_FSYNC=always|everysec|no\nRIVET_STORAGE_KEY_FILE=<32-byte-key-file>\nRIVET_RING_CAPACITY=4096 RIVET_MAX_CLIENTS=4096\nrivet-server --recover-journal <journal> <revision> <new-snapshot>\nrivet-server --encrypt-snapshot <snapshot> <new-encrypted-snapshot>\nRIVET_CONFIG=<runtime-settings-file>\nTLS: RIVET_TLS_CERT=<chain.pem> RIVET_TLS_KEY=<key.pem> [RIVET_TLS_CLIENT_CA=<roots.pem>]"
+                "rivet-server\nRIVET_RESP=on|off\nRIVET_REDIS_BIND=127.0.0.1:6379\nRIVET_NATIVE_BIND=127.0.0.1:6380\nRIVET_PASSWORD or RIVET_PASSWORD_FILE\nRIVET_ACL_FILE=<user-rules-file> RIVET_AUDIT_LOG=<jsonl-file>\nRIVET_TENANTS_FILE=<tenant-manifest.json>\nRIVET_SNAPSHOT=<file> RIVET_SNAPSHOT_SECONDS=60\nRIVET_JOURNAL=<file> RIVET_FSYNC=always|everysec|no\nRIVET_STORAGE_KEY_FILE=<32-byte-key-file>\nRIVET_RING_CAPACITY=4096 RIVET_MAX_CLIENTS=4096\nrivet-server --recover-journal <journal> <revision> <new-snapshot>\nrivet-server --encrypt-snapshot <snapshot> <new-encrypted-snapshot>\nRIVET_CONFIG=<runtime-settings-file>\nTLS: RIVET_TLS_CERT=<chain.pem> RIVET_TLS_KEY=<key.pem> [RIVET_TLS_CLIENT_CA=<roots.pem>]"
             );
             return Ok(());
         }

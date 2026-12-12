@@ -223,7 +223,10 @@ pub(in crate::server) fn targets<'a>(
         | Op::Rvbackup
         | Op::Rvrepl
         | Op::Monitor => out.all_read = true,
-        Op::Swapdb => { out.all_read = true; out.all_write = true; }
+        Op::Swapdb => {
+            out.all_read = true;
+            out.all_write = true;
+        }
         Op::Flushdb | Op::Flushall | Op::Replicaof => out.all_write = true,
         Op::Rvcas => {
             let n = args

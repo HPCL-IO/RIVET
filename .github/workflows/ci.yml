@@ -46,6 +46,9 @@ jobs:
         run: |
           cargo build --locked --features server,client --bins
           python3 tests/verify_fragmented.py target/debug/rivet-server
+          cargo build --locked --no-default-features --features native-server --bin rivet-native
+          python3 tests/verify_native_topology.py --server target/debug/rivet-native
+          python3 tests/verify_rvt2_cli.py --server target/debug/rivet-server --cli target/debug/rivet-cli
           python3 tests/verify_tls.py --server target/debug/rivet-server --cli target/debug/rivet-cli
           python3 tests/verify_handoff.py --server target/debug/rivet-server
           python3 tests/verify_tier.py --server target/debug/rivet-server
@@ -60,6 +63,7 @@ jobs:
           "$RUNNER_TEMP/rivet-functions/bin/python" tests/verify_functions.py --server target/debug/rivet-server --disposable-redis-port 16379
           "$RUNNER_TEMP/rivet-functions/bin/python" tests/verify_acl.py --server target/debug/rivet-server --disposable-redis-port 16379
           "$RUNNER_TEMP/rivet-functions/bin/python" tests/verify_resp.py --server target/debug/rivet-server --redis-port 16379
+          "$RUNNER_TEMP/rivet-functions/bin/python" tests/verify_rvt2.py --server target/debug/rivet-server
           "$RUNNER_TEMP/rivet-functions/bin/python" tests/verify_admin.py --server target/debug/rivet-server
           "$RUNNER_TEMP/rivet-functions/bin/python" tests/verify_cluster.py --server target/debug/rivet-server
           for family in data sorted streams field_expiry json series probabilistic vectors search; do

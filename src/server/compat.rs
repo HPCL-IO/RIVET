@@ -1,0 +1,494 @@
+//! Legacy request semantics and the optional policies shared with native
+//! sessions. Typed table execution does not depend on these command shapes.
+use super::*;
+use crate::kernel::{Failure, Fault, Item, Operation};
+
+impl Engine {
+    fn execute_legacy_transaction(
+        &mut self,
+        s: &mut Session,
+        commands: &[Request],
+        now: i64,
+    ) -> Reply {
+        if s.rollback {
+            return self.atomic(s, commands, now);
+        }
+        if self.replication.has_redis_readers() {
+            return self.exec_for_redis(s, commands, now);
+        }
+        // MULTI retains successful effects of commands preceding a runtime error.
+        Reply::Array(commands.iter().map(|r| self.command(s, r, now)).collect())
+    }
+
+    /// Existing ACL files also govern typed requests on shared tables. Resolve
+    /// access before touching keys, including keys inspected only by a guard.
+    pub(super) fn check_native_access(
+        &self,
+        s: &Session,
+        db: usize,
+        items: &[Item],
+    ) -> Result<(), Failure> {
+        if !s.authed {
+            return Err(Failure::global(Fault::Auth));
+        }
+        if self.acl.unrestricted_default(&s.user) {
+            return Ok(());
+        }
+        let allows = |op, args: &[Bytes]| {
+            self.acl
+                .check(&s.user, op, args, "toplevel", s.addr)
+                .is_ok()
+        };
+        if !self.acl.enabled(&s.user)
+            || (s.db != db && !allows(Op::Select, &[db.to_string().into()]))
+        {
+            return Err(Failure::global(Fault::Denied));
+        }
+        for (index, item) in items.iter().enumerate() {
+            let keys = std::slice::from_ref(&item.key);
+            let op = match item.op {
+                Operation::Get | Operation::Dot(_) => Op::Get,
+                Operation::Put(_) => Op::Set,
+                Operation::Delete => Op::Del,
+                Operation::Add(_) => Op::Incrby,
+            };
+            if !allows(op, keys)
+                || (item.expected.is_some() && op != Op::Get && !allows(Op::Get, keys))
+            {
+                return Err(Failure {
+                    index,
+                    fault: Fault::Denied,
+                });
+            }
+        }
+        Ok(())
+    }
+    fn queue_oom(&self, session: &Session) -> bool {
+        let (max, policy) = self.admin.memory_limit();
+        // MULTI ROLLBACK checks the staged database atomically at EXEC.
+        // Earlier commands in the batch may free space for later writes.
+        !session.rollback
+            && max > 0
+            && policy == "noeviction"
+            && self
+                .live_bytes()
+                .saturating_add(session.queued_bytes as u64)
+                > max
+    }
+    fn dispatch(&mut self, s: &mut Session, r: &Request, now: i64) -> Replies {
+        use Op::*;
+        let op = r.op;
+        let a = &r.args;
+        if !s.authed && !matches!(op, Auth | Hello | Quit) {
+            return smallvec::smallvec![Reply::error("NOAUTH Authentication required")];
+        }
+        if op == Unknown || !arity(op, a.len()) {
+            if s.queue.is_some() {
+                s.dirty = true;
+            }
+            return smallvec::smallvec![if op == Unknown {
+                Reply::error("ERR unknown command")
+            } else {
+                arity_reply(op)
+            }];
+        }
+        if let Some(c) = &self.cluster
+            && let Some(reply) = c.redirect(&self.dbs[s.db], s, r)
+        {
+            return smallvec::smallvec![reply];
+        }
+        if s.format == Format::Resp2
+            && s.members.count() > 0
+            && !matches!(
+                op,
+                Ping | Quit
+                    | Subscribe
+                    | Unsubscribe
+                    | Psubscribe
+                    | Punsubscribe
+                    | Ssubscribe
+                    | Sunsubscribe
+            )
+        {
+            return smallvec::smallvec![Reply::error("ERR command not allowed in subscribed mode")];
+        }
+        let now = if self.admin.monitors.is_empty() && self.cluster.is_none() {
+            now
+        } else {
+            self.now()
+        };
+        if self.readonly_replica(op, a) {
+            if s.queue.is_some() {
+                s.dirty = true;
+            }
+            return smallvec::smallvec![Reply::error(
+                "READONLY You can't write against a read only replica.",
+            )];
+        }
+        let reply = match op {
+            Quit => {
+                s.quit = true;
+                Reply::ok()
+            }
+            Watch if s.queue.is_some() => Reply::error("ERR WATCH inside MULTI is not allowed"),
+            Multi if s.queue.is_some() => Reply::error("ERR MULTI calls can not be nested"),
+            Multi => {
+                if !a.is_empty() && !eq(&a[0], b"ROLLBACK") {
+                    return smallvec::smallvec![Reply::error(SYNTAX)];
+                }
+                s.rollback = !a.is_empty();
+                s.queue = Some(Vec::new());
+                s.dirty = false;
+                s.queued_bytes = 0;
+                Reply::ok()
+            }
+            Discard | Exec if s.queue.is_none() => {
+                Reply::error("ERR EXEC or DISCARD without MULTI")
+            }
+            Discard => {
+                s.queue = None;
+                self.unwatch(s);
+                Reply::ok()
+            }
+            Exec => {
+                let commands = s.queue.take().unwrap();
+                for (db, k, _) in &s.watches {
+                    self.dbs[*db].expire_key(k, now);
+                }
+                let invalid = s.watches.iter().any(|(_, _, v)| v.load(Ordering::Relaxed));
+                self.unwatch(s);
+                if s.dirty {
+                    Reply::error("EXECABORT Transaction discarded because of previous errors.")
+                } else if let Some(err) = commands.iter().find_map(|r| {
+                    self.acl
+                        .check(&s.user, r.op, &r.args, "multi", s.addr)
+                        .err()
+                }) {
+                    Reply::Error(format!("EXECABORT {err}"))
+                } else if let Some(err) = commands
+                    .iter()
+                    .find_map(|r| self.acl.audit(s, r.op, &r.args, "requested").err())
+                {
+                    Reply::Error(format!("MISCONF administrator audit log: {err}"))
+                } else if invalid {
+                    Reply::NullArray
+                } else if commands
+                    .iter()
+                    .any(|r| self.readonly_replica(r.op, &r.args))
+                {
+                    Reply::error("READONLY You can't write against a read only replica.")
+                } else if self.queue_oom(s) && commands.iter().any(|cmd| queue_allocates(cmd.op)) {
+                    Reply::error(
+                        "EXECABORT OOM command not allowed when used memory > 'maxmemory'.",
+                    )
+                } else {
+                    self.execute_legacy_transaction(s, &commands, now)
+                }
+            }
+            _ if s.queue.is_some() && queue_allocates(op) && self.queue_oom(s) => {
+                s.dirty = true;
+                Reply::error("OOM command not allowed when used memory > 'maxmemory'.")
+            }
+            _ if s.queue.is_some() => {
+                let q = s.queue.as_mut().unwrap();
+                s.queued_bytes = s
+                    .queued_bytes
+                    .saturating_add(a.iter().map(|v| v.len() + 32).sum::<usize>() + 32);
+                if matches!(
+                    op,
+                    Acl | Hello
+                        | Auth
+                        | Unwatch
+                        | Save
+                        | Bgsave
+                        | Cluster
+                        | Rvcluster
+                        | Asking
+                        | Readonly
+                        | Readwrite
+                        | Rvtrigger
+                        | Sync
+                        | Rvrepl
+                ) || (s.rollback
+                    && matches!(
+                        op,
+                        Subscribe
+                            | Ssubscribe
+                            | Psubscribe
+                            | Unsubscribe
+                            | Sunsubscribe
+                            | Punsubscribe
+                    ))
+                    || (op == Debug && !matches!(a.as_slice(),[cmd,_] if eq(cmd,b"SLEEP")))
+                    || q.len() >= 16384
+                    || s.queued_bytes > wire::MAX_FRAME
+                {
+                    s.dirty = true;
+                    Reply::error("ERR command unavailable in transaction or queue limit reached")
+                } else {
+                    q.push(r.clone());
+                    Reply::Simple("QUEUED")
+                }
+            }
+            Watch => {
+                for k in a {
+                    if !s.watches.iter().any(|(i, key, _)| *i == s.db && key == k) {
+                        let t = self.dbs[s.db].watch(k, now);
+                        s.watches.push((s.db, k.clone(), t));
+                    }
+                }
+                Reply::ok()
+            }
+            Unwatch => {
+                self.unwatch(s);
+                Reply::ok()
+            }
+            Subscribe | Psubscribe | Unsubscribe | Punsubscribe | Ssubscribe | Sunsubscribe => {
+                return self
+                    .hub
+                    .membership(op, a, s.id, &s.peer, &mut s.members)
+                    .into();
+            }
+            _ => self.command(s, r, now),
+        };
+        smallvec::smallvec![reply]
+    }
+    pub(super) fn execute(
+        &mut self,
+        s: &mut Session,
+        r: &mut Request,
+    ) -> (Replies, Option<blocking::Waiting>) {
+        if let Some(reply) = self.execute_simple(s, r.op, &r.args) {
+            return (smallvec::smallvec![reply], None);
+        }
+        self.execute_full(s, r)
+    }
+    pub(super) fn execute_full(
+        &mut self,
+        s: &mut Session,
+        r: &mut Request,
+    ) -> (Replies, Option<blocking::Waiting>) {
+        self.extensions.resolve(r);
+        if let Err(error) = self.journal_ok() {
+            return (
+                smallvec::smallvec![Reply::Error(format!("MISCONF {error}"))],
+                None,
+            );
+        }
+        let initial = s.db;
+        let op = r.op;
+        let waitaof = (op == Op::Waitaof && s.queue.is_none())
+            .then(|| Self::wait_args(&r.args).ok())
+            .flatten();
+        let wait = (matches!(op, Op::Wait | Op::Rvwaitrev) && s.queue.is_none())
+            .then(|| Self::wait_condition(s, op, &r.args).ok())
+            .flatten();
+        let before = self.replication.revision;
+        let can_block = (db::pop::blocking(op) || matches!(op, Op::Xread | Op::Xreadgroup))
+            && s.queue.is_none();
+        if s.authed && !matches!(op, Op::Auth | Op::Hello | Op::Quit) {
+            let context = if s.queue.is_some() {
+                "multi"
+            } else {
+                "toplevel"
+            };
+            if let Err(error) = self.acl.check(&s.user, op, &r.args, context, s.addr) {
+                self.admin.reject(op, &r.args);
+                if s.queue.is_some() {
+                    s.dirty = true;
+                }
+                let _ = self.acl.audit(s, op, &r.args, "denied");
+                return (smallvec::smallvec![Reply::Error(error)], None);
+            }
+            if s.queue.is_none()
+                && let Err(e) = self.acl.audit(s, op, &r.args, "requested")
+            {
+                return (
+                    smallvec::smallvec![Reply::Error(format!(
+                        "MISCONF administrator audit log: {e}"
+                    ))],
+                    None,
+                );
+            }
+        }
+        let now = self.now();
+        let observed = self.admin.begin(s, r, now);
+        let stream_revision = self
+            .replication
+            .has_redis_readers()
+            .then(|| self.dbs[initial].data.revision);
+        self.tracking_writer = Some(s.id);
+        let replies = self.dispatch(s, r, now);
+        let finished = Instant::now();
+        self.admin.observe_client(s, op, finished);
+        if !arity(op, r.args.len()) || !s.authed && !matches!(op, Op::Hello | Op::Auth | Op::Quit) {
+            self.admin.reject(op, &r.args);
+        } else {
+            self.admin.finish(
+                observed,
+                r,
+                finished,
+                replies.iter().any(|reply| reply.error_message().is_some()),
+            );
+        }
+        let now = self.epoch + finished.duration_since(self.started).as_millis() as i64;
+        let mut completed = self.wake_waiters(
+            matches!(
+                op,
+                Op::Exec
+                    | Op::Copy
+                    | Op::Move
+                    | Op::Rvcas
+                    | Op::Swapdb
+                    | Op::Fcall
+                    | Op::FcallRo
+                    | Op::Eval
+                    | Op::EvalRo
+                    | Op::Evalsha
+                    | Op::EvalshaRo
+            ),
+            initial,
+            now,
+        );
+        if stream_revision.is_some() {
+            if !completed.is_empty() {
+                self.replication.discard_redis_batch();
+            } else if matches!(op, Op::Flushall | Op::Flushdb | Op::Swapdb)
+                && matches!(replies.as_slice(), [Reply::Simple("OK")])
+            {
+                let mut args = vec![Bytes::from(op.name().to_ascii_uppercase())];
+                args.extend_from_slice(&r.args);
+                self.replication.stage_redis(initial, vec![args]);
+            }
+        }
+        if let Some(previous) = stream_revision
+            && self.dbs[initial].data.revision == previous.wrapping_add(1)
+            && let [reply] = replies.as_slice()
+            && reply.error_message().is_none()
+        {
+            self.replication
+                .redis_hint(initial, r, reply, self.dbs[initial].lazy_server_del);
+        }
+        let committed = match self.commit_request(op, initial, &mut completed) {
+            Ok(revision) => revision,
+            Err(error) => {
+                self.tracking_writer = None;
+                let error = Reply::Error(format!("MISCONF {error}"));
+                for (tx, _) in completed {
+                    let _ = tx.send((error.clone(), 0));
+                }
+                return (smallvec::smallvec![error], None);
+            }
+        };
+        self.tracking_writer = None;
+        if let Some(revision) = committed {
+            s.last_journal = revision;
+        }
+        if self.replication.revision != before {
+            s.last_replication = self.replication.revision;
+        }
+        if let Some((condition, deadline)) = wait
+            && matches!(replies.as_slice(), [Reply::Int(_)])
+        {
+            return self.replication.wait(condition, deadline);
+        }
+        if matches!(op, Op::Save | Op::Bgsave)
+            && matches!(replies.as_slice(), [Reply::Simple("OK")])
+        {
+            return match self.start_snapshot() {
+                Err(error) => (
+                    smallvec::smallvec![Reply::Error(format!("ERR snapshot: {error}"))],
+                    None,
+                ),
+                Ok(_) if op == Op::Bgsave => (
+                    smallvec::smallvec![Reply::Simple("Background saving started")],
+                    None,
+                ),
+                Ok(response) => (
+                    Replies::new(),
+                    Some(blocking::Waiting {
+                        response: Some(response),
+                        deadline: None,
+                        empty: Reply::Null,
+                    }),
+                ),
+            };
+        }
+        if let Some((local, replicas, deadline)) = waitaof
+            && matches!(replies.as_slice(), [Reply::Array(_)])
+        {
+            if local && let Err(error) = self.sync_journal() {
+                return (
+                    smallvec::smallvec![Reply::Error(format!("MISCONF {error}"))],
+                    None,
+                );
+            }
+            let local = i64::from(self.locally_synced(s.last_journal));
+            return self.replication.wait(
+                replication::Condition::Replicas {
+                    offset: s.last_replication,
+                    count: replicas,
+                    durable: true,
+                    local,
+                },
+                deadline,
+            );
+        }
+        if can_block && matches!(replies.as_slice(), [Reply::Null | Reply::NullArray]) {
+            if matches!(op, Op::Xread | Op::Xreadgroup) {
+                if let Ok(request) = self.dbs[initial].read_request(op, &r.args, now)
+                    && let Some(deadline) = request.block
+                {
+                    return (
+                        Replies::new(),
+                        Some(
+                            self.dbs[initial]
+                                .blocked
+                                .register_stream(s.id, request, deadline),
+                        ),
+                    );
+                }
+            } else if let Ok(request) = db::pop::request(op, &r.args) {
+                return (
+                    Replies::new(),
+                    Some(self.dbs[initial].blocked.register(s.id, request)),
+                );
+            }
+        }
+        (replies, None)
+    }
+    pub(super) fn unwatch(&mut self, s: &mut Session) {
+        for (i, k, token) in s.watches.drain(..) {
+            drop(token);
+            self.dbs[i].release_watch(&k);
+        }
+    }
+}
+
+fn queue_allocates(op: Op) -> bool {
+    use Op::*;
+    matches!(
+        op,
+        Set | Setnx
+            | Setex
+            | Psetex
+            | Mset
+            | Msetnx
+            | Append
+            | Setrange
+            | Setbit
+            | Lpush
+            | Rpush
+            | Lpushx
+            | Rpushx
+            | Linsert
+            | Hset
+            | Hsetnx
+            | Hmset
+            | Sadd
+            | Zadd
+            | Xadd
+            | Restore
+            | Copy
+    )
+}

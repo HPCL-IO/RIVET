@@ -15,9 +15,11 @@ use tokio::{
     task::JoinSet,
     time::{self, timeout},
 };
+mod v2;
 #[derive(Clone)]
 pub struct Config {
     pub enable_debug: bool,
+    pub resp_enabled: bool,
     pub observability: super::Observability,
     pub tier_directory: Option<PathBuf>,
     pub tier_min_bytes: usize,
@@ -45,6 +47,7 @@ impl Default for Config {
     fn default() -> Self {
         Self {
             enable_debug: false,
+            resp_enabled: true,
             tier_directory: None,
             tier_min_bytes: 256 << 10,
             tier_hot_bytes: 16 << 20,
@@ -79,7 +82,8 @@ impl Config {
                 "replication TLS options require RIVET_REPL_TLS_CA",
             ));
         }
-        if (!self.redis_bind.ip().is_loopback() || !self.native_bind.ip().is_loopback())
+        if ((self.resp_enabled && !self.redis_bind.ip().is_loopback())
+            || !self.native_bind.ip().is_loopback())
             && self.acl_file.is_none()
             && self.password.as_ref().is_none_or(Bytes::is_empty)
         {
@@ -152,6 +156,10 @@ pub(super) async fn listen_router(
         None => None,
     };
     let (mut redis, mut native, mut handoff) = super::handoff::listeners(&cfg, &router).await?;
+    let redis_addr = redis
+        .as_ref()
+        .map(|socket| socket.local_addr())
+        .transpose()?;
     let mut replica = cfg.replica.clone();
     if replica.password.is_none() {
         replica.password = cfg.password.clone();
@@ -159,7 +167,7 @@ pub(super) async fn listen_router(
     tasks.spawn(super::replication::supervise(
         router.root.engine.clone(),
         replica,
-        redis.local_addr()?.port(),
+        redis_addr.map_or(0, |addr| addr.port()),
         stop.subscribe(),
     ));
     let clients = Arc::new(Semaphore::new(cfg.max_clients));
@@ -204,7 +212,7 @@ pub(super) async fn listen_router(
     eprintln!(
         "RIVET {} ready. Redis {}. Native {}.",
         env!("CARGO_PKG_VERSION"),
-        redis.local_addr()?,
+        redis_addr.map_or_else(|| "off".into(), |addr| addr.to_string()),
         native.local_addr()?
     );
     let mut expire = time::interval(Duration::from_millis(100));
@@ -264,7 +272,7 @@ pub(super) async fn listen_router(
                 }
                 continue;
             }
-            result = redis.accept(), if !draining => (result?, false),
+            result = async { redis.as_mut().unwrap().accept().await }, if !draining && redis.is_some() => (result?, false),
             result = native.accept(), if !draining => (result?, true),
             _ = tasks.join_next(), if !tasks.is_empty() => continue,
         };
@@ -650,19 +658,43 @@ async fn connection(
     mut stop: watch::Receiver<bool>,
 ) -> io::Result<()> {
     let (native, id, addr) = (client.native, client.id, client.addr);
+    let mut typed = false;
     if native && client.fresh() {
         let mut magic = [0; 4];
         timeout(Duration::from_secs(5), stream.read_exact(&mut magic))
             .await
             .map_err(io::Error::other)??;
-        if magic != wire::MAGIC {
+        typed = &magic == crate::rvt2::MAGIC;
+        if !typed && magic != wire::MAGIC {
             return Err(io::Error::other("invalid native protocol version"));
         }
     }
     let mut input = BytesMut::with_capacity(8192);
     let mut previous_read = 0;
     let mut first = None;
-    let endpoint = if router.shared() && client.fresh() {
+    let mut typed_first = None;
+    let endpoint = if typed && router.shared() {
+        let Some(mut request) =
+            timeout(Duration::from_secs(5), v2::receive(&mut stream, &mut input))
+                .await
+                .map_err(io::Error::other)??
+        else {
+            return Ok(());
+        };
+        let target = match &mut request.command {
+            crate::rvt2::Command::Auth { user, password } => match router
+                .select_user(user, password, addr)
+            {
+                Ok(target) => target,
+                Err(_) => {
+                    return v2::reject(&mut stream, request.id, crate::kernel::Fault::Auth).await;
+                }
+            },
+            _ => router.root.clone(),
+        };
+        typed_first = Some(request);
+        target
+    } else if router.shared() && client.fresh() {
         let read = async {
             loop {
                 if let Some(request) = wire::request(&mut input, native)? {
@@ -707,6 +739,9 @@ async fn connection(
         Some(slots) => match slots.clone().try_acquire_owned() {
             Ok(permit) => Some(permit),
             Err(_) => {
+                if let Some(first) = typed_first {
+                    return v2::reject(&mut stream, first.id, crate::kernel::Fault::Capacity).await;
+                }
                 reject(&mut stream, native, "ERR tenant connection quota reached").await?;
                 return Ok(());
             }
@@ -773,6 +808,14 @@ async fn connection(
             dirty: false,
         },
     };
+    if typed {
+        return tokio::select! {
+            biased;
+            _=stop.changed()=>Ok(()),
+            _=slow.changed()=>Ok(()),
+            r=v2::run(&mut stream,&endpoint,&mut s,input,typed_first,client.activity.as_deref())=>r,
+        };
+    }
     #[cfg(unix)]
     let links = client.links;
     #[cfg(unix)]

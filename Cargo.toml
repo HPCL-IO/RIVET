@@ -1,6 +1,6 @@
 [package]
 name = "rivet-kv"
-version = "0.3.0-rc.5"
+version = "0.4.0-rc.1"
 edition = "2024"
 authors = ["RIVET team"]
 publish = false
@@ -18,13 +18,17 @@ resolver = "3"
 
 [features]
 default = []
-client = ["dep:smallvec", "dep:rustls", "dep:zeroize"]
-server = ["dep:hashbrown", "dep:rust-stemmers", "dep:reqwest", "dep:windows-service", "dep:wasmi", "dep:wasmparser", "dep:ring", "dep:ciborium", "dep:serde_json", "dep:serde_json_path", "dep:chacha20poly1305", "dep:rustls", "dep:tokio-rustls", "dep:zeroize", "dep:smallvec", "dep:getrandom", "dep:tokio", "dep:mlua", "dep:sha1", "dep:imbl", "dep:tempfile", "dep:bincode", "dep:serde", "bytes/serde", "imbl/serde", "dep:rustc_apfloat", "dep:num-bigint"]
+client = ["rvt2", "dep:smallvec", "dep:rustls", "dep:zeroize"]
+rvt2 = ["dep:tokio", "dep:smallvec"]
+native-server = ["rvt2", "dep:getrandom", "dep:libc", "dep:zeroize", "dep:subtle"]
+server = ["rvt2", "dep:hashbrown", "dep:rust-stemmers", "dep:reqwest", "dep:windows-service", "dep:wasmi", "dep:wasmparser", "dep:ring", "dep:ciborium", "dep:serde_json", "dep:serde_json_path", "dep:chacha20poly1305", "dep:rustls", "dep:tokio-rustls", "dep:zeroize", "dep:smallvec", "dep:getrandom", "dep:tokio", "dep:mlua", "dep:sha1", "dep:imbl", "dep:tempfile", "dep:bincode", "dep:serde", "bytes/serde", "imbl/serde", "dep:rustc_apfloat", "dep:num-bigint"]
 http = ["dep:actix-web", "dep:serde", "dep:serde_json", "dep:utoipa", "dep:utoipa-actix-web"]
 uring = ["dep:io-uring"]
 uring-network = ["server", "dep:tokio-uring"]
 
 [dependencies]
+libc = { version = "0.2", optional = true }
+subtle = { version = "2.6", optional = true }
 hashbrown = { version = "0.17", default-features = false, optional = true }
 rust-stemmers = { version = "1.2", optional = true }
 reqwest = { version = "0.12", optional = true, default-features = false, features = ["rustls-tls"] }
@@ -67,6 +71,16 @@ tokio-uring = { version = "0.5", optional = true }
 name = "rivet-http"
 path = "src/bin/http.rs"
 required-features = ["http"]
+
+[[bin]]
+name = "rivet-native"
+path = "src/bin/native.rs"
+required-features = ["native-server"]
+
+[[example]]
+name = "protocol_compare"
+path = "examples/protocol_compare.rs"
+required-features = ["rvt2"]
 
 [[bench]]
 name = "local"
