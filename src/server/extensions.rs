@@ -307,7 +307,7 @@ impl Engine {
         };
         let result = catch_unwind(AssertUnwindSafe(|| (c.handler)(&mut context, args)))
             .map_err(|_| "ERR extension handler panicked")??;
-        if let Reply::Error(_) = &result {
+        if result.error_message().is_some() {
             return Ok(result);
         }
         for (key, value) in context.effects {

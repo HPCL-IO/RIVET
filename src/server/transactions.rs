@@ -88,6 +88,7 @@ pub(super) fn data_command(op: Op) -> bool {
                 | Hincrby
                 | Hincrbyfloat
                 | Sadd
+                | Spop
                 | Srem
                 | Sunionstore
                 | Sinterstore
@@ -220,13 +221,12 @@ impl Engine {
         let mut replies = Vec::with_capacity(commands.len());
         let mut error = None;
         for (i, r) in commands.iter().enumerate() {
-            match self.command(s, r, now) {
-                Reply::Error(e) => {
-                    error = Some(format!("EXECABORT command {}: {e}", i + 1));
-                    break;
-                }
-                reply => replies.push(reply),
+            let reply = self.command(s, r, now);
+            if let Some(message) = reply.error_message() {
+                error = Some(format!("EXECABORT command {}: {message}", i + 1));
+                break;
             }
+            replies.push(reply);
         }
         if let Some(before) = before
             && error.is_none()

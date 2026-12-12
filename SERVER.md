@@ -226,6 +226,10 @@ SAVE, BGSAVE and periodic saves capture shared roots for the key and deadline in
 
 Pub/Sub follows Redis delivery semantics. Every subscriber has a bounded delivery queue, so publishers stay fast: a subscriber that cannot keep up is disconnected instead of slowing everyone else, and can reconnect.
 
+## RESP wire format
+
+RESP commands use binary-safe arrays of bulk strings or Redis inline quoting. Inline arguments support empty quoted strings and double-quoted byte escapes. Native Rust extensions may return RESP3 attributes, binary errors, chunked strings and streamed aggregates with `Reply::Attributed`, `BlobError`, `Chunked` and `Streamed`. RESP2 and RVT/1 receive their corresponding fixed-length values. The frame size limit also applies to streamed replies.
+
 ## RVT/1 and Rust
 
 Enable the lightweight `client` feature for the Rust TCP client. Writes sent through a Redis client are visible here and vice versa.

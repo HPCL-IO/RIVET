@@ -308,14 +308,14 @@ impl Local {
         let mut replies = Vec::new();
         for cmd in &commands {
             let reply = home.command_inner(s, cmd, now);
-            let failed = matches!(reply, Reply::Error(_));
+            let failed = reply.error_message().is_some();
             replies.push(reply);
             if failed && rollback {
                 break;
             }
         }
         let mut scratch = std::mem::replace(&mut home.dbs[0], original);
-        if rollback && let Some(Reply::Error(err)) = replies.last() {
+        if rollback && let Some(err) = replies.last().and_then(Reply::error_message) {
             return Err(format!("EXECABORT command {}: {err}", replies.len()));
         }
         let mut effects = Vec::new();

@@ -250,7 +250,7 @@ impl Engine {
         let allowed = options.next.take().unwrap_or(!options.optin);
         if options.broadcast
             || !allowed
-            || matches!(reply, Reply::Error(_))
+            || reply.error_message().is_some()
             || script.is_none() && !super::read_only(r.op)
         {
             return;

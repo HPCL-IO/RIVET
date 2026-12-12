@@ -14,6 +14,7 @@ mod lcs;
 pub(super) mod list;
 pub(super) mod pop;
 pub(super) mod rdb;
+mod sample;
 pub(super) mod series;
 mod sketch;
 mod sort;
@@ -487,6 +488,7 @@ impl Db {
             }
         }
         match op {
+            Spop | Srandmember | Hrandfield | Randomkey => self.sample(op, a, now),
             Sort | SortRo => self.sort(op, a, now),
             Tscreate | Tsalter | Tsadd | Tsmadd | Tsincrby | Tsdecrby | Tsdel | Tsget | Tsrange
             | Tsrevrange | Tsinfo | Tscreaterule | Tsdeleterule | Tsqueryindex | Tsmget
@@ -827,9 +829,18 @@ impl Db {
             }
             Scan if !a.is_empty() => {
                 self.expire_due(now, usize::MAX);
-                let pat = scan_options(a)?;
+                let (pat, kind) = scan_filter(a, true)?;
                 Ok(scan_result(
-                    self.data.entries.keys().filter(|k| glob(pat, k)).cloned(),
+                    self.data
+                        .entries
+                        .iter()
+                        .filter(|(k, e)| {
+                            glob(pat, k)
+                                && kind.is_none_or(|t| {
+                                    e.value.name().as_bytes().eq_ignore_ascii_case(t)
+                                })
+                        })
+                        .map(|(k, _)| k.clone()),
                 ))
             }
             _ => Err(ARITY),
@@ -1024,18 +1035,24 @@ fn named_deadline(w: &Bytes, n: &Bytes, now: i64) -> Result<i64> {
     )
 }
 fn scan_options(a: &[Bytes]) -> Result<&[u8]> {
+    Ok(scan_filter(a, false)?.0)
+}
+fn scan_filter(a: &[Bytes], typed: bool) -> Result<(&[u8], Option<&[u8]>)> {
     if integer(&a[0])? < 0 || a.len() % 2 != 1 {
         return Err(SYNTAX);
     }
     let mut pat = b"*".as_slice();
+    let mut kind = None;
     for pair in a[1..].chunks_exact(2) {
         if eq(&pair[0], b"MATCH") {
             pat = &pair[1];
+        } else if typed && eq(&pair[0], b"TYPE") {
+            kind = Some(pair[1].as_ref());
         } else if !eq(&pair[0], b"COUNT") || integer(&pair[1])? <= 0 {
             return Err(SYNTAX);
         }
     }
-    Ok(pat)
+    Ok((pat, kind))
 }
 fn scan_result(vals: impl IntoIterator<Item = Bytes>) -> Reply {
     Reply::Array(vec![Reply::text("0"), collection(vals)])

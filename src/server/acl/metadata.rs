@@ -137,7 +137,10 @@ pub(super) fn categories(name: &str) -> &'static [&'static str] {
         "rvcrdtread" | "rvcrdtpage" => &["keyspace", "slow", "read"],
         "rvcas" => &["slow", "transaction", "write"],
         "rvchanges" | "rvsnapshot" | "scan" => &["keyspace", "read", "slow"],
-        "sadd" | "smove" | "srem" => &["fast", "set", "write"],
+        "sadd" | "smove" | "srem" | "spop" => &["fast", "set", "write"],
+        "hrandfield" => &["hash", "read", "slow"],
+        "randomkey" => &["keyspace", "read", "slow"],
+        "srandmember" => &["set", "read", "slow"],
         "scard" | "sismember" | "smismember" => &["fast", "read", "set"],
         "sdiff" | "sinter" | "sintercard" | "smembers" | "sscan" | "sunion" => {
             &["read", "set", "slow"]
@@ -262,10 +265,9 @@ pub(super) fn specs(name: &str) -> &'static [(Begin, Find, Access)] {
         | "hmset" | "hpersist" | "hpexpire" | "hpexpireat" | "hset" | "hsetex" | "hsetnx"
         | "linsert" | "lpush" | "lpushx" | "lrem" | "lset" | "ltrim" | "persist" | "pexpire"
         | "pexpireat" | "pfadd" | "psetex" | "rpush" | "rpushx" | "sadd" | "setex" | "setnx"
-        | "setrange" | "srem" | "xack" | "xadd" | "xautoclaim" | "xclaim" | "xdel" | "xsetid"
-        | "xtrim" | "zadd" | "zrem" | "zremrangebylex" | "zremrangebyrank" | "zremrangebyscore" => {
-            &[(Index(1), Range(0, 1, 0), Write)]
-        }
+        | "setrange" | "spop" | "srem" | "xack" | "xadd" | "xautoclaim" | "xclaim" | "xdel"
+        | "xsetid" | "xtrim" | "zadd" | "zrem" | "zremrangebylex" | "zremrangebyrank"
+        | "zremrangebyscore" => &[(Index(1), Range(0, 1, 0), Write)],
         "bitcount"
         | "bitfield_ro"
         | "bitpos"
@@ -300,6 +302,8 @@ pub(super) fn specs(name: &str) -> &'static [(Begin, Find, Access)] {
         | "pttl"
         | "rvcrdtread"
         | "rvget"
+        | "hrandfield"
+        | "srandmember"
         | "scard"
         | "sismember"
         | "smembers"
@@ -583,6 +587,7 @@ pub(super) const NAMES: &[&str] = &[
     "hpexpireat",
     "hpexpiretime",
     "hpttl",
+    "hrandfield",
     "hscan",
     "hset",
     "hsetex",
@@ -682,6 +687,7 @@ pub(super) const NAMES: &[&str] = &[
     "pubsub|shardnumsub",
     "punsubscribe",
     "quit",
+    "randomkey",
     "readonly",
     "readwrite",
     "rename",
@@ -764,7 +770,9 @@ pub(super) const NAMES: &[&str] = &[
     "smove",
     "sort",
     "sort_ro",
+    "spop",
     "spublish",
+    "srandmember",
     "srem",
     "sscan",
     "ssubscribe",

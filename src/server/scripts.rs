@@ -452,6 +452,19 @@ pub(super) fn run(mut call: Call<'_>, source: &[u8]) -> mlua::Result<Reply> {
 }
 fn to_lua(lua: &Lua, r: Reply, resp3: bool) -> mlua::Result<Value> {
     Ok(match r {
+        Reply::Attributed(_, value) | Reply::Streamed(value) => return to_lua(lua, *value, resp3),
+        Reply::BlobError(bytes) => {
+            let t = lua.create_table()?;
+            t.set("err", lua.create_string(bytes)?)?;
+            Value::Table(t)
+        }
+        Reply::Chunked(chunks) => {
+            let mut bytes = Vec::new();
+            for chunk in chunks {
+                bytes.extend_from_slice(&chunk);
+            }
+            Value::String(lua.create_string(bytes)?)
+        }
         Reply::Protocol(two, three) => {
             return to_lua(lua, if resp3 { *three } else { *two }, resp3);
         }

@@ -127,7 +127,7 @@ impl Engine {
         let result = (|| {
             for cmd in commands {
                 let reply = db.run(cmd.op, &cmd.args, now).unwrap_or_else(Reply::error);
-                if rollback && matches!(&reply, Reply::Error(_)) {
+                if rollback && reply.error_message().is_some() {
                     return Ok((reply, vec![]));
                 }
                 replies.push(reply);

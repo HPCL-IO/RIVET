@@ -124,6 +124,7 @@ pub(in crate::server) fn targets<'a>(
         }
         Op::Keys
         | Op::Scan
+        | Op::Randomkey
         | Op::Dbsize
         | Op::Rvchanges
         | Op::Rvcrdtpage

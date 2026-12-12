@@ -948,6 +948,9 @@ fn bounds(op: Op) -> (usize, usize) {
         Cluster | Rvcluster => (1, any),
         Asking | Readonly | Readwrite => (0, 0),
         Ping => (0, 1),
+        Spop | Srandmember => (1, 2),
+        Hrandfield => (1, 3),
+        Randomkey => (0, 0),
         Multi => (0, 1),
         Rvget => (1, 1),
         Rvlease => (2, 2),
@@ -1104,7 +1107,7 @@ fn bounds(op: Op) -> (usize, usize) {
         Bitcount => (1, any),
         Pfadd | Pfcount | Pfmerge => (1, any),
         Geoadd | Georadiusbymember | GeoradiusbymemberRo => (4, any),
-        Geopos | Geohash => (2, any),
+        Geopos | Geohash => (1, any),
         Geodist => (3, 4),
         Geosearch => (6, any),
         Geosearchstore => (7, any),
@@ -1155,6 +1158,9 @@ fn read_only(op: Op) -> bool {
             | Hkeys
             | Hvals
             | Hmget
+            | Randomkey
+            | Srandmember
+            | Hrandfield
             | Hexists
             | Hlen
             | Hscan

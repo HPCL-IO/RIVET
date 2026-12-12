@@ -229,7 +229,8 @@ impl Drop for Telemetry {
 
 pub(super) fn failed(reply: &Reply) -> bool {
     match reply {
-        Reply::Error(_) => true,
+        Reply::Attributed(_, v) | Reply::Streamed(v) => failed(v),
+        Reply::BlobError(_) | Reply::Error(_) => true,
         Reply::Array(items) => items.iter().any(failed),
         _ => false,
     }

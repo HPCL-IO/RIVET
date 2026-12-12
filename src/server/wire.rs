@@ -2,6 +2,11 @@ use bytes::{BufMut, Bytes, BytesMut};
 use std::io;
 use std::ops::Range;
 
+#[path = "wire/aggregate.rs"]
+mod aggregate;
+#[path = "wire/inline.rs"]
+mod inline;
+
 pub const MAX_FRAME: usize = 16 * 1024 * 1024;
 pub const MAX_ARGS: usize = 4096;
 pub const MAGIC: &[u8] = b"RVT\x01";
@@ -377,7 +382,11 @@ commands!(
     Tdigesttrimmedmean = "TDIGEST.TRIMMED_MEAN",
     Rvcrdt,
     Rvcrdtread,
-    Rvcrdtpage
+    Rvcrdtpage,
+    Spop,
+    Srandmember,
+    Hrandfield,
+    Randomkey
 );
 #[derive(Clone, Debug)]
 pub struct Request {
@@ -387,6 +396,10 @@ pub struct Request {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Reply {
     Protocol(Box<Reply>, Box<Reply>),
+    Attributed(Vec<(Reply, Reply)>, Box<Reply>),
+    BlobError(Bytes),
+    Chunked(Vec<Bytes>),
+    Streamed(Box<Reply>),
     Simple(&'static str),
     Status(String),
     Error(String),
@@ -406,6 +419,14 @@ pub enum Reply {
     Push(Vec<Reply>),
 }
 impl Reply {
+    pub fn error_message(&self) -> Option<std::borrow::Cow<'_, str>> {
+        match self {
+            Self::Error(s) => Some(s.as_str().into()),
+            Self::BlobError(b) => Some(String::from_utf8_lossy(b)),
+            Self::Attributed(_, inner) | Self::Streamed(inner) => inner.error_message(),
+            _ => None,
+        }
+    }
     pub fn error(s: &str) -> Self {
         Self::Error(s.to_owned())
     }
@@ -456,6 +477,19 @@ fn decimal(buf: &[u8], pos: &mut usize, prefix: u8) -> io::Result<Option<usize>>
     ))
 }
 pub fn request(buf: &mut BytesMut, native: bool) -> io::Result<Option<Request>> {
+    if !native {
+        loop {
+            inline::skip_empty(buf);
+            let skip = [b"*0\r\n".as_slice(), b"*-1\r\n"]
+                .into_iter()
+                .find(|prefix| buf.starts_with(prefix));
+            if let Some(prefix) = skip {
+                let _ = buf.split_to(prefix.len());
+            } else {
+                break;
+            }
+        }
+    }
     if buf.is_empty() {
         return Ok(None);
     }
@@ -482,22 +516,19 @@ pub fn request(buf: &mut BytesMut, native: bool) -> io::Result<Option<Request>> 
         }
         (p, count, Op::Unknown)
     } else {
-        let Some(e) = buf.iter().take(4096).position(|b| *b == b'\n') else {
-            return if buf.len() >= 4096 {
+        let Some(end) = buf
+            .iter()
+            .take(inline::MAX_LINE + 1)
+            .position(|b| *b == b'\n')
+        else {
+            return if buf.len() > inline::MAX_LINE {
                 Err(bad())
             } else {
                 Ok(None)
             };
         };
-        let line = buf.split_to(e + 1).freeze();
-        let mut words = line
-            .split(u8::is_ascii_whitespace)
-            .filter(|s| !s.is_empty());
-        let command = line.slice_ref(words.next().ok_or_else(bad)?);
-        return Ok(Some(named_request(
-            command,
-            words.map(|w| line.slice_ref(w)),
-        )));
+        let line = buf.split_to(end + 1).freeze();
+        return inline::parse(line).map(Some);
     };
     if argc > MAX_ARGS + usize::from(native && named) || named && argc == 0 {
         return Err(bad());
@@ -571,7 +602,13 @@ fn fits(reply: &Reply, remaining: &mut usize) -> bool {
     let size = match reply {
         Reply::Simple(s) => s.len(),
         Reply::Error(s) | Reply::Status(s) => s.len(),
-        Reply::Bulk(value) | Reply::BigNumber(value) | Reply::Verbatim(_, value) => value.len(),
+        Reply::Chunked(chunks) => chunks
+            .iter()
+            .fold(0usize, |n, v| n.saturating_add(v.len()).saturating_add(24)),
+        Reply::BlobError(value)
+        | Reply::Bulk(value)
+        | Reply::BigNumber(value)
+        | Reply::Verbatim(_, value) => value.len(),
         Reply::Scored(items) => items.iter().fold(0usize, |n, (m, _)| {
             n.saturating_add(m.len()).saturating_add(80)
         }),
@@ -582,6 +619,13 @@ fn fits(reply: &Reply, remaining: &mut usize) -> bool {
     };
     *remaining = left;
     match reply {
+        Reply::Attributed(attrs, v) => {
+            attrs
+                .iter()
+                .all(|(k, item)| fits(k, remaining) && fits(item, remaining))
+                && fits(v, remaining)
+        }
+        Reply::Streamed(v) => fits(v, remaining),
         Reply::Protocol(two, three) => {
             let mut other = *remaining;
             let ok = fits(two, remaining) && fits(three, &mut other);
@@ -630,6 +674,19 @@ fn encode_reply(reply: &Reply, format: Format, out: &mut Vec<u8>) {
     use Reply::*;
     let native = format == Format::Native;
     match reply {
+        Attributed(attrs, value) => {
+            if format == Format::Resp3 {
+                line(out, b'|', attrs.len() as i64);
+                for (key, item) in attrs {
+                    encode_reply(key, format, out);
+                    encode_reply(item, format, out);
+                }
+            }
+            encode_reply(value, format, out);
+        }
+        BlobError(b) => aggregate::blob_error(b, format, out),
+        Chunked(chunks) => aggregate::chunks(chunks, format, out),
+        Streamed(value) => aggregate::streamed(value, format, out),
         Protocol(two, three) => encode_reply(
             if format == Format::Resp2 { two } else { three },
             format,
