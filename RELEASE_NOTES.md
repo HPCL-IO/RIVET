@@ -40,4 +40,4 @@ In the primary Linux workload, RC2 processed 2.32× as many SET and 2.78× as ma
 
 ## External verification and publication
 
-Installing, starting and stopping a real Windows service through the Service Control Manager requires an elevated Windows session. The repository includes the [privileged lifecycle check](tests/verify_windows_service.ps1) and a Windows CI step. The local candidate and its verification report can be distributed independently of the previously published v0.2.0 release.
+The Windows RC2 executable passed an elevated SCM lifecycle test on a second physical host. It served RESP and RVT/1 as LocalService, recovered the acknowledged value after Restart-Service, reached Stopped and was removed from SCM. [Lifecycle check](tests/verify_windows_service.ps1) and [observed result](tests/results/windows-service-rc2.json). The local candidate and its verification report can be distributed independently of the previously published v0.2.0 release.
