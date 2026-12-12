@@ -1,0 +1,1418 @@
+{
+  "architecture": "x86_64",
+  "cpu": "AMD RYZEN AI MAX+ 395 w/ Radeon 8060S",
+  "cpu_index": 4,
+  "cpu_topology": {
+    "physical_package_id": "0",
+    "core_id": "2",
+    "thread_siblings_list": "4-5"
+  },
+  "kernel": "6.18.33.2-microsoft-standard-WSL2",
+  "rustc": "rustc 1.96.1 (31fca3adb 2026-06-26)\nbinary: rustc\ncommit-hash: 31fca3adb283cc9dfd56b49cdee9a96eb9c96ffd\ncommit-date: 2026-06-26\nhost: x86_64-unknown-linux-gnu\nrelease: 1.96.1\nLLVM version: 22.1.2",
+  "cargo": "cargo 1.96.1 (356927216 2026-06-26)",
+  "objdump": "GNU objdump (GNU Binutils for Debian) 2.44",
+  "cpu_has_avx2": true,
+  "target_cpu": "default x86-64",
+  "rustflags": "",
+  "source_sha256": "1fdbce84d0511e016a9b825b1ae5aa3f717973b3aa54b52f97f91d686a001c79",
+  "test_elf_sha256": "ec3be525dfd4b0d960cca44af7cfc2be581ae455ca27671f8851a8f96b5e3672",
+  "utc": "2026-12-12T14:36:12.964027+00:00",
+  "command": "taskset -c 4 cargo test --locked --release --no-default-features --lib kernel::vector::tests::paired_dot_measurement -- --exact --ignored --nocapture --test-threads=1",
+  "objdump_command": "objdump -d -C --no-show-raw-insn <release-test-ELF>",
+  "unit": "nanoseconds per full vector",
+  "method": "8 alternating pairs per dimension, same unaligned inputs kept hot, 2^24 scalar products per timed arm (rounded down to complete vectors), 1/16 warmup, all output bits validated on every call",
+  "selected": "production dot with runtime feature selection; AVX2 is used at eight elements or larger",
+  "portable": "same input validation, then production portable reduction from offset zero",
+  "verified_calls": 112659344,
+  "summary": [
+    {
+      "dimensions": 4,
+      "selected_ns_per_call": 7.908256530761719,
+      "portable_ns_per_call": 7.908374786376953,
+      "median_paired_speedup": 1.0000149679650678,
+      "paired_range": [
+        0.8809053527044401,
+        1.006350445595211
+      ]
+    },
+    {
+      "dimensions": 8,
+      "selected_ns_per_call": 3.024954080581665,
+      "portable_ns_per_call": 9.526674509048462,
+      "median_paired_speedup": 3.1635116245872252,
+      "paired_range": [
+        3.0507279521875637,
+        3.3790450578865663
+      ]
+    },
+    {
+      "dimensions": 31,
+      "selected_ns_per_call": 9.917235772357724,
+      "portable_ns_per_call": 16.650556171470804,
+      "median_paired_speedup": 1.6809244746595855,
+      "paired_range": [
+        1.6530749167283256,
+        1.7038321610386904
+      ]
+    },
+    {
+      "dimensions": 128,
+      "selected_ns_per_call": 11.600635528564453,
+      "portable_ns_per_call": 69.94121170043945,
+      "median_paired_speedup": 6.024654569970869,
+      "paired_range": [
+        5.930462821885489,
+        6.112467213990821
+      ]
+    },
+    {
+      "dimensions": 384,
+      "selected_ns_per_call": 35.80637445639734,
+      "portable_ns_per_call": 226.28229571984434,
+      "median_paired_speedup": 6.319014841568892,
+      "paired_range": [
+        6.2068445675239445,
+        6.422598163463535
+      ]
+    },
+    {
+      "dimensions": 768,
+      "selected_ns_per_call": 76.16179903868161,
+      "portable_ns_per_call": 461.52327763790345,
+      "median_paired_speedup": 6.073735801496385,
+      "paired_range": [
+        6.0023859157585,
+        6.1222233069699215
+      ]
+    },
+    {
+      "dimensions": 1536,
+      "selected_ns_per_call": 173.0540194103644,
+      "portable_ns_per_call": 936.645852407984,
+      "median_paired_speedup": 5.417590208950829,
+      "paired_range": [
+        5.3257434528037395,
+        5.468403647470176
+      ]
+    },
+    {
+      "dimensions": 16384,
+      "selected_ns_per_call": 2030.18212890625,
+      "portable_ns_per_call": 10106.22998046875,
+      "median_paired_speedup": 4.9720952897982515,
+      "paired_range": [
+        4.841963554944241,
+        5.013169298897893
+      ]
+    }
+  ],
+  "disassembly": {
+    "kernel::vector::tests::portable": {
+      "symbol": "rivet_kv::kernel::vector::tests::portable",
+      "mnemonic_count": {
+        "add": 1,
+        "addpd": 3,
+        "addsd": 4,
+        "and": 4,
+        "cmp": 7,
+        "cvtps2pd": 4,
+        "cvtss2sd": 6,
+        "data16": 1,
+        "int3": 3,
+        "je": 5,
+        "jl": 1,
+        "jmp": 2,
+        "jne": 3,
+        "lea": 3,
+        "mov": 8,
+        "movabs": 2,
+        "movapd": 8,
+        "movb": 1,
+        "movhpd": 1,
+        "movq": 1,
+        "movsd": 3,
+        "movss": 6,
+        "movupd": 1,
+        "movw": 1,
+        "mulpd": 2,
+        "mulsd": 3,
+        "or": 2,
+        "ret": 3,
+        "setb": 2,
+        "shl": 1,
+        "shr": 1,
+        "test": 3,
+        "unpckhpd": 1,
+        "xor": 3,
+        "xorpd": 1,
+        "xorps": 1
+      },
+      "selected_lines": [
+        "33b75:\tjmp    33be4 <rivet_kv::kernel::vector::tests::portable+0xb4>",
+        "33ba0:\tcvtps2pd (%rsi,%r9,4),%xmm2",
+        "33ba5:\tcvtps2pd 0x8(%rsi,%r9,4),%xmm3",
+        "33bab:\tcvtps2pd (%rcx,%r9,4),%xmm4",
+        "33bb0:\tmulpd  %xmm2,%xmm4",
+        "33bb4:\taddpd  %xmm4,%xmm1",
+        "33bb8:\tcvtps2pd 0x8(%rcx,%r9,4),%xmm2",
+        "33bbe:\tmulpd  %xmm3,%xmm2",
+        "33bc2:\taddpd  %xmm2,%xmm0",
+        "33bfa:\tcvtss2sd %xmm0,%xmm0"
+      ],
+      "body_sha256": "a37dccb67a119d48182b9be2993d05a4f393f50d31e06f642ee7ca5ed8bf866a"
+    },
+    "kernel::vector::dot": {
+      "symbol": "rivet_kv::kernel::vector::dot",
+      "mnemonic_count": {
+        "add": 2,
+        "addpd": 4,
+        "addsd": 8,
+        "and": 7,
+        "call": 2,
+        "cmp": 11,
+        "cvtps2pd": 4,
+        "cvtss2sd": 12,
+        "jb": 1,
+        "je": 9,
+        "jl": 2,
+        "jmp": 5,
+        "jne": 3,
+        "jns": 1,
+        "js": 1,
+        "lea": 3,
+        "mov": 28,
+        "movabs": 5,
+        "movapd": 10,
+        "movb": 2,
+        "movhpd": 2,
+        "movq": 2,
+        "movsd": 7,
+        "movss": 12,
+        "movupd": 2,
+        "movw": 1,
+        "mulpd": 2,
+        "mulsd": 6,
+        "or": 2,
+        "pop": 4,
+        "push": 4,
+        "ret": 2,
+        "setb": 2,
+        "shl": 1,
+        "shr": 2,
+        "sub": 1,
+        "test": 6,
+        "unpckhpd": 2,
+        "xchg": 1,
+        "xor": 3,
+        "xorpd": 1,
+        "xorps": 1
+      },
+      "selected_lines": [
+        "347c1:\tjmp    34823 <rivet_kv::kernel::vector::dot+0xd3>",
+        "347e0:\tcvtps2pd (%rsi,%r9,4),%xmm2",
+        "347e5:\tcvtps2pd 0x8(%rsi,%r9,4),%xmm3",
+        "347eb:\tcvtps2pd (%rcx,%r9,4),%xmm4",
+        "347f0:\tmulpd  %xmm2,%xmm4",
+        "347f4:\taddpd  %xmm4,%xmm1",
+        "347f8:\tcvtps2pd 0x8(%rcx,%r9,4),%xmm2",
+        "347fe:\tmulpd  %xmm3,%xmm2",
+        "34802:\taddpd  %xmm2,%xmm0",
+        "3483d:\tcvtss2sd %xmm0,%xmm0"
+      ],
+      "body_sha256": "69a344f7e011f39797c07ba9e308a95f26648e806ede67b10719c4061dbb6f4b"
+    },
+    "kernel::vector::avx2": {
+      "symbol": "rivet_kv::kernel::vector::avx2",
+      "mnemonic_count": {
+        "add": 2,
+        "and": 1,
+        "cmovae": 1,
+        "cmp": 3,
+        "cs": 1,
+        "int3": 3,
+        "je": 1,
+        "jmp": 1,
+        "jne": 2,
+        "mov": 1,
+        "movabs": 1,
+        "shl": 1,
+        "shr": 2,
+        "test": 1,
+        "vaddpd": 3,
+        "vcvtps2pd": 6,
+        "vmovupd": 1,
+        "vmulpd": 3,
+        "vxorpd": 2,
+        "vzeroupper": 1,
+        "xor": 2
+      },
+      "selected_lines": [
+        "34a6b:\tjmp    34acd <rivet_kv::kernel::vector::avx2+0x7d>",
+        "34a90:\tvcvtps2pd -0x10(%rsi,%r9,1),%ymm1",
+        "34a97:\tvcvtps2pd -0x10(%rcx,%r9,1),%ymm2",
+        "34a9e:\tvmulpd %ymm2,%ymm1,%ymm1",
+        "34aa2:\tvaddpd %ymm1,%ymm0,%ymm0",
+        "34aa6:\tvcvtps2pd (%rsi,%r9,1),%ymm1",
+        "34ab0:\tvcvtps2pd (%rcx,%r9,1),%ymm2",
+        "34ab6:\tvmulpd %ymm2,%ymm1,%ymm1",
+        "34aba:\tvaddpd %ymm1,%ymm0,%ymm0",
+        "34ad1:\tvcvtps2pd (%rsi,%rax,1),%ymm1"
+      ],
+      "body_sha256": "db8acf68fc05632b1d524f9992fa1f957fa81b53538d0980173f8108edbee5a0"
+    }
+  },
+  "samples": [
+    {
+      "dimensions": 4,
+      "round": 1,
+      "position": 1,
+      "method": "selected",
+      "calls": 4194304,
+      "elapsed_ns": 37642523,
+      "expected_bits": "c034ce4fd9dea900"
+    },
+    {
+      "dimensions": 4,
+      "round": 1,
+      "position": 2,
+      "method": "portable",
+      "calls": 4194304,
+      "elapsed_ns": 33159500,
+      "expected_bits": "c034ce4fd9dea900"
+    },
+    {
+      "dimensions": 8,
+      "round": 1,
+      "position": 1,
+      "method": "portable",
+      "calls": 2097152,
+      "elapsed_ns": 19985271,
+      "expected_bits": "40268233701130f8"
+    },
+    {
+      "dimensions": 8,
+      "round": 1,
+      "position": 2,
+      "method": "selected",
+      "calls": 2097152,
+      "elapsed_ns": 6252824,
+      "expected_bits": "40268233701130f8"
+    },
+    {
+      "dimensions": 31,
+      "round": 1,
+      "position": 1,
+      "method": "selected",
+      "calls": 541200,
+      "elapsed_ns": 5435822,
+      "expected_bits": "c0beb6adf0cb25a6"
+    },
+    {
+      "dimensions": 31,
+      "round": 1,
+      "position": 2,
+      "method": "portable",
+      "calls": 541200,
+      "elapsed_ns": 8985821,
+      "expected_bits": "c0beb6adf0cb25a6"
+    },
+    {
+      "dimensions": 128,
+      "round": 1,
+      "position": 1,
+      "method": "portable",
+      "calls": 131072,
+      "elapsed_ns": 9103077,
+      "expected_bits": "c1342b05ff48af0a"
+    },
+    {
+      "dimensions": 128,
+      "round": 1,
+      "position": 2,
+      "method": "selected",
+      "calls": 131072,
+      "elapsed_ns": 1531172,
+      "expected_bits": "c1342b05ff48af0a"
+    },
+    {
+      "dimensions": 384,
+      "round": 1,
+      "position": 1,
+      "method": "selected",
+      "calls": 43690,
+      "elapsed_ns": 1552109,
+      "expected_bits": "4146139163ccbfbf"
+    },
+    {
+      "dimensions": 384,
+      "round": 1,
+      "position": 2,
+      "method": "portable",
+      "calls": 43690,
+      "elapsed_ns": 9822227,
+      "expected_bits": "4146139163ccbfbf"
+    },
+    {
+      "dimensions": 768,
+      "round": 1,
+      "position": 1,
+      "method": "portable",
+      "calls": 21845,
+      "elapsed_ns": 9976287,
+      "expected_bits": "4153973c3c09aecc"
+    },
+    {
+      "dimensions": 768,
+      "round": 1,
+      "position": 2,
+      "method": "selected",
+      "calls": 21845,
+      "elapsed_ns": 1647366,
+      "expected_bits": "4153973c3c09aecc"
+    },
+    {
+      "dimensions": 1536,
+      "round": 1,
+      "position": 1,
+      "method": "selected",
+      "calls": 10922,
+      "elapsed_ns": 1884070,
+      "expected_bits": "41406edb8c4f8f6d"
+    },
+    {
+      "dimensions": 1536,
+      "round": 1,
+      "position": 2,
+      "method": "portable",
+      "calls": 10922,
+      "elapsed_ns": 10281061,
+      "expected_bits": "41406edb8c4f8f6d"
+    },
+    {
+      "dimensions": 16384,
+      "round": 1,
+      "position": 1,
+      "method": "portable",
+      "calls": 1024,
+      "elapsed_ns": 10518517,
+      "expected_bits": "c17af5f128a926d0"
+    },
+    {
+      "dimensions": 16384,
+      "round": 1,
+      "position": 2,
+      "method": "selected",
+      "calls": 1024,
+      "elapsed_ns": 2172366,
+      "expected_bits": "c17af5f128a926d0"
+    },
+    {
+      "dimensions": 8,
+      "round": 2,
+      "position": 1,
+      "method": "selected",
+      "calls": 2097152,
+      "elapsed_ns": 6309964,
+      "expected_bits": "40268233701130f8"
+    },
+    {
+      "dimensions": 8,
+      "round": 2,
+      "position": 2,
+      "method": "portable",
+      "calls": 2097152,
+      "elapsed_ns": 20238945,
+      "expected_bits": "40268233701130f8"
+    },
+    {
+      "dimensions": 31,
+      "round": 2,
+      "position": 1,
+      "method": "portable",
+      "calls": 541200,
+      "elapsed_ns": 9092088,
+      "expected_bits": "c0beb6adf0cb25a6"
+    },
+    {
+      "dimensions": 31,
+      "round": 2,
+      "position": 2,
+      "method": "selected",
+      "calls": 541200,
+      "elapsed_ns": 5336258,
+      "expected_bits": "c0beb6adf0cb25a6"
+    },
+    {
+      "dimensions": 128,
+      "round": 2,
+      "position": 1,
+      "method": "selected",
+      "calls": 131072,
+      "elapsed_ns": 1506359,
+      "expected_bits": "c1342b05ff48af0a"
+    },
+    {
+      "dimensions": 128,
+      "round": 2,
+      "position": 2,
+      "method": "portable",
+      "calls": 131072,
+      "elapsed_ns": 9207570,
+      "expected_bits": "c1342b05ff48af0a"
+    },
+    {
+      "dimensions": 384,
+      "round": 2,
+      "position": 1,
+      "method": "portable",
+      "calls": 43690,
+      "elapsed_ns": 9924215,
+      "expected_bits": "4146139163ccbfbf"
+    },
+    {
+      "dimensions": 384,
+      "round": 2,
+      "position": 2,
+      "method": "selected",
+      "calls": 43690,
+      "elapsed_ns": 1565903,
+      "expected_bits": "4146139163ccbfbf"
+    },
+    {
+      "dimensions": 768,
+      "round": 2,
+      "position": 1,
+      "method": "selected",
+      "calls": 21845,
+      "elapsed_ns": 1675025,
+      "expected_bits": "4153973c3c09aecc"
+    },
+    {
+      "dimensions": 768,
+      "round": 2,
+      "position": 2,
+      "method": "portable",
+      "calls": 21845,
+      "elapsed_ns": 10197023,
+      "expected_bits": "4153973c3c09aecc"
+    },
+    {
+      "dimensions": 1536,
+      "round": 2,
+      "position": 1,
+      "method": "portable",
+      "calls": 10922,
+      "elapsed_ns": 10126900,
+      "expected_bits": "41406edb8c4f8f6d"
+    },
+    {
+      "dimensions": 1536,
+      "round": 2,
+      "position": 2,
+      "method": "selected",
+      "calls": 10922,
+      "elapsed_ns": 1868744,
+      "expected_bits": "41406edb8c4f8f6d"
+    },
+    {
+      "dimensions": 16384,
+      "round": 2,
+      "position": 1,
+      "method": "selected",
+      "calls": 1024,
+      "elapsed_ns": 2070157,
+      "expected_bits": "c17af5f128a926d0"
+    },
+    {
+      "dimensions": 16384,
+      "round": 2,
+      "position": 2,
+      "method": "portable",
+      "calls": 1024,
+      "elapsed_ns": 10363996,
+      "expected_bits": "c17af5f128a926d0"
+    },
+    {
+      "dimensions": 4,
+      "round": 2,
+      "position": 1,
+      "method": "portable",
+      "calls": 4194304,
+      "elapsed_ns": 32841442,
+      "expected_bits": "c034ce4fd9dea900"
+    },
+    {
+      "dimensions": 4,
+      "round": 2,
+      "position": 2,
+      "method": "selected",
+      "calls": 4194304,
+      "elapsed_ns": 33473570,
+      "expected_bits": "c034ce4fd9dea900"
+    },
+    {
+      "dimensions": 31,
+      "round": 3,
+      "position": 1,
+      "method": "selected",
+      "calls": 541200,
+      "elapsed_ns": 5366482,
+      "expected_bits": "c0beb6adf0cb25a6"
+    },
+    {
+      "dimensions": 31,
+      "round": 3,
+      "position": 2,
+      "method": "portable",
+      "calls": 541200,
+      "elapsed_ns": 9033866,
+      "expected_bits": "c0beb6adf0cb25a6"
+    },
+    {
+      "dimensions": 128,
+      "round": 3,
+      "position": 1,
+      "method": "portable",
+      "calls": 131072,
+      "elapsed_ns": 9210294,
+      "expected_bits": "c1342b05ff48af0a"
+    },
+    {
+      "dimensions": 128,
+      "round": 3,
+      "position": 2,
+      "method": "selected",
+      "calls": 131072,
+      "elapsed_ns": 1542161,
+      "expected_bits": "c1342b05ff48af0a"
+    },
+    {
+      "dimensions": 384,
+      "round": 3,
+      "position": 1,
+      "method": "selected",
+      "calls": 43690,
+      "elapsed_ns": 1585006,
+      "expected_bits": "4146139163ccbfbf"
+    },
+    {
+      "dimensions": 384,
+      "round": 3,
+      "position": 2,
+      "method": "portable",
+      "calls": 43690,
+      "elapsed_ns": 9937448,
+      "expected_bits": "4146139163ccbfbf"
+    },
+    {
+      "dimensions": 768,
+      "round": 3,
+      "position": 1,
+      "method": "portable",
+      "calls": 21845,
+      "elapsed_ns": 10169806,
+      "expected_bits": "4153973c3c09aecc"
+    },
+    {
+      "dimensions": 768,
+      "round": 3,
+      "position": 2,
+      "method": "selected",
+      "calls": 21845,
+      "elapsed_ns": 1687386,
+      "expected_bits": "4153973c3c09aecc"
+    },
+    {
+      "dimensions": 1536,
+      "round": 3,
+      "position": 1,
+      "method": "selected",
+      "calls": 10922,
+      "elapsed_ns": 1896122,
+      "expected_bits": "41406edb8c4f8f6d"
+    },
+    {
+      "dimensions": 1536,
+      "round": 3,
+      "position": 2,
+      "method": "portable",
+      "calls": 10922,
+      "elapsed_ns": 10269560,
+      "expected_bits": "41406edb8c4f8f6d"
+    },
+    {
+      "dimensions": 16384,
+      "round": 3,
+      "position": 1,
+      "method": "portable",
+      "calls": 1024,
+      "elapsed_ns": 10436874,
+      "expected_bits": "c17af5f128a926d0"
+    },
+    {
+      "dimensions": 16384,
+      "round": 3,
+      "position": 2,
+      "method": "selected",
+      "calls": 1024,
+      "elapsed_ns": 2106460,
+      "expected_bits": "c17af5f128a926d0"
+    },
+    {
+      "dimensions": 4,
+      "round": 3,
+      "position": 1,
+      "method": "selected",
+      "calls": 4194304,
+      "elapsed_ns": 33163236,
+      "expected_bits": "c034ce4fd9dea900"
+    },
+    {
+      "dimensions": 4,
+      "round": 3,
+      "position": 2,
+      "method": "portable",
+      "calls": 4194304,
+      "elapsed_ns": 33166231,
+      "expected_bits": "c034ce4fd9dea900"
+    },
+    {
+      "dimensions": 8,
+      "round": 3,
+      "position": 1,
+      "method": "portable",
+      "calls": 2097152,
+      "elapsed_ns": 20121499,
+      "expected_bits": "40268233701130f8"
+    },
+    {
+      "dimensions": 8,
+      "round": 3,
+      "position": 2,
+      "method": "selected",
+      "calls": 2097152,
+      "elapsed_ns": 6428872,
+      "expected_bits": "40268233701130f8"
+    },
+    {
+      "dimensions": 128,
+      "round": 4,
+      "position": 1,
+      "method": "selected",
+      "calls": 131072,
+      "elapsed_ns": 1515945,
+      "expected_bits": "c1342b05ff48af0a"
+    },
+    {
+      "dimensions": 128,
+      "round": 4,
+      "position": 2,
+      "method": "portable",
+      "calls": 131072,
+      "elapsed_ns": 9226393,
+      "expected_bits": "c1342b05ff48af0a"
+    },
+    {
+      "dimensions": 384,
+      "round": 4,
+      "position": 1,
+      "method": "portable",
+      "calls": 43690,
+      "elapsed_ns": 9785222,
+      "expected_bits": "4146139163ccbfbf"
+    },
+    {
+      "dimensions": 384,
+      "round": 4,
+      "position": 2,
+      "method": "selected",
+      "calls": 43690,
+      "elapsed_ns": 1562858,
+      "expected_bits": "4146139163ccbfbf"
+    },
+    {
+      "dimensions": 768,
+      "round": 4,
+      "position": 1,
+      "method": "selected",
+      "calls": 21845,
+      "elapsed_ns": 1649129,
+      "expected_bits": "4153973c3c09aecc"
+    },
+    {
+      "dimensions": 768,
+      "round": 4,
+      "position": 2,
+      "method": "portable",
+      "calls": 21845,
+      "elapsed_ns": 10096336,
+      "expected_bits": "4153973c3c09aecc"
+    },
+    {
+      "dimensions": 1536,
+      "round": 4,
+      "position": 1,
+      "method": "portable",
+      "calls": 10922,
+      "elapsed_ns": 10156082,
+      "expected_bits": "41406edb8c4f8f6d"
+    },
+    {
+      "dimensions": 1536,
+      "round": 4,
+      "position": 2,
+      "method": "selected",
+      "calls": 10922,
+      "elapsed_ns": 1867672,
+      "expected_bits": "41406edb8c4f8f6d"
+    },
+    {
+      "dimensions": 16384,
+      "round": 4,
+      "position": 1,
+      "method": "selected",
+      "calls": 1024,
+      "elapsed_ns": 2084681,
+      "expected_bits": "c17af5f128a926d0"
+    },
+    {
+      "dimensions": 16384,
+      "round": 4,
+      "position": 2,
+      "method": "portable",
+      "calls": 1024,
+      "elapsed_ns": 10333563,
+      "expected_bits": "c17af5f128a926d0"
+    },
+    {
+      "dimensions": 4,
+      "round": 4,
+      "position": 1,
+      "method": "portable",
+      "calls": 4194304,
+      "elapsed_ns": 33364349,
+      "expected_bits": "c034ce4fd9dea900"
+    },
+    {
+      "dimensions": 4,
+      "round": 4,
+      "position": 2,
+      "method": "selected",
+      "calls": 4194304,
+      "elapsed_ns": 33506867,
+      "expected_bits": "c034ce4fd9dea900"
+    },
+    {
+      "dimensions": 8,
+      "round": 4,
+      "position": 1,
+      "method": "selected",
+      "calls": 2097152,
+      "elapsed_ns": 6377613,
+      "expected_bits": "40268233701130f8"
+    },
+    {
+      "dimensions": 8,
+      "round": 4,
+      "position": 2,
+      "method": "portable",
+      "calls": 2097152,
+      "elapsed_ns": 19935474,
+      "expected_bits": "40268233701130f8"
+    },
+    {
+      "dimensions": 31,
+      "round": 4,
+      "position": 1,
+      "method": "portable",
+      "calls": 541200,
+      "elapsed_ns": 8972027,
+      "expected_bits": "c0beb6adf0cb25a6"
+    },
+    {
+      "dimensions": 31,
+      "round": 4,
+      "position": 2,
+      "method": "selected",
+      "calls": 541200,
+      "elapsed_ns": 5271515,
+      "expected_bits": "c0beb6adf0cb25a6"
+    },
+    {
+      "dimensions": 384,
+      "round": 5,
+      "position": 1,
+      "method": "selected",
+      "calls": 43690,
+      "elapsed_ns": 1586689,
+      "expected_bits": "4146139163ccbfbf"
+    },
+    {
+      "dimensions": 384,
+      "round": 5,
+      "position": 2,
+      "method": "portable",
+      "calls": 43690,
+      "elapsed_ns": 9848332,
+      "expected_bits": "4146139163ccbfbf"
+    },
+    {
+      "dimensions": 768,
+      "round": 5,
+      "position": 1,
+      "method": "portable",
+      "calls": 21845,
+      "elapsed_ns": 10177459,
+      "expected_bits": "4153973c3c09aecc"
+    },
+    {
+      "dimensions": 768,
+      "round": 5,
+      "position": 2,
+      "method": "selected",
+      "calls": 21845,
+      "elapsed_ns": 1671679,
+      "expected_bits": "4153973c3c09aecc"
+    },
+    {
+      "dimensions": 1536,
+      "round": 5,
+      "position": 1,
+      "method": "selected",
+      "calls": 10922,
+      "elapsed_ns": 1920364,
+      "expected_bits": "41406edb8c4f8f6d"
+    },
+    {
+      "dimensions": 1536,
+      "round": 5,
+      "position": 2,
+      "method": "portable",
+      "calls": 10922,
+      "elapsed_ns": 10227366,
+      "expected_bits": "41406edb8c4f8f6d"
+    },
+    {
+      "dimensions": 16384,
+      "round": 5,
+      "position": 1,
+      "method": "portable",
+      "calls": 1024,
+      "elapsed_ns": 10300064,
+      "expected_bits": "c17af5f128a926d0"
+    },
+    {
+      "dimensions": 16384,
+      "round": 5,
+      "position": 2,
+      "method": "selected",
+      "calls": 1024,
+      "elapsed_ns": 2059799,
+      "expected_bits": "c17af5f128a926d0"
+    },
+    {
+      "dimensions": 4,
+      "round": 5,
+      "position": 1,
+      "method": "selected",
+      "calls": 4194304,
+      "elapsed_ns": 33025714,
+      "expected_bits": "c034ce4fd9dea900"
+    },
+    {
+      "dimensions": 4,
+      "round": 5,
+      "position": 2,
+      "method": "portable",
+      "calls": 4194304,
+      "elapsed_ns": 33235442,
+      "expected_bits": "c034ce4fd9dea900"
+    },
+    {
+      "dimensions": 8,
+      "round": 5,
+      "position": 1,
+      "method": "portable",
+      "calls": 2097152,
+      "elapsed_ns": 19972498,
+      "expected_bits": "40268233701130f8"
+    },
+    {
+      "dimensions": 8,
+      "round": 5,
+      "position": 2,
+      "method": "selected",
+      "calls": 2097152,
+      "elapsed_ns": 5930479,
+      "expected_bits": "40268233701130f8"
+    },
+    {
+      "dimensions": 31,
+      "round": 5,
+      "position": 1,
+      "method": "selected",
+      "calls": 541200,
+      "elapsed_ns": 5441332,
+      "expected_bits": "c0beb6adf0cb25a6"
+    },
+    {
+      "dimensions": 31,
+      "round": 5,
+      "position": 2,
+      "method": "portable",
+      "calls": 541200,
+      "elapsed_ns": 9012689,
+      "expected_bits": "c0beb6adf0cb25a6"
+    },
+    {
+      "dimensions": 128,
+      "round": 5,
+      "position": 1,
+      "method": "portable",
+      "calls": 131072,
+      "elapsed_ns": 9076611,
+      "expected_bits": "c1342b05ff48af0a"
+    },
+    {
+      "dimensions": 128,
+      "round": 5,
+      "position": 2,
+      "method": "selected",
+      "calls": 131072,
+      "elapsed_ns": 1498315,
+      "expected_bits": "c1342b05ff48af0a"
+    },
+    {
+      "dimensions": 768,
+      "round": 6,
+      "position": 1,
+      "method": "selected",
+      "calls": 21845,
+      "elapsed_ns": 1651253,
+      "expected_bits": "4153973c3c09aecc"
+    },
+    {
+      "dimensions": 768,
+      "round": 6,
+      "position": 2,
+      "method": "portable",
+      "calls": 21845,
+      "elapsed_ns": 10067616,
+      "expected_bits": "4153973c3c09aecc"
+    },
+    {
+      "dimensions": 1536,
+      "round": 6,
+      "position": 1,
+      "method": "portable",
+      "calls": 10922,
+      "elapsed_ns": 10387878,
+      "expected_bits": "41406edb8c4f8f6d"
+    },
+    {
+      "dimensions": 1536,
+      "round": 6,
+      "position": 2,
+      "method": "selected",
+      "calls": 10922,
+      "elapsed_ns": 1899618,
+      "expected_bits": "41406edb8c4f8f6d"
+    },
+    {
+      "dimensions": 16384,
+      "round": 6,
+      "position": 1,
+      "method": "selected",
+      "calls": 1024,
+      "elapsed_ns": 2085854,
+      "expected_bits": "c17af5f128a926d0"
+    },
+    {
+      "dimensions": 16384,
+      "round": 6,
+      "position": 2,
+      "method": "portable",
+      "calls": 1024,
+      "elapsed_ns": 10400790,
+      "expected_bits": "c17af5f128a926d0"
+    },
+    {
+      "dimensions": 4,
+      "round": 6,
+      "position": 1,
+      "method": "portable",
+      "calls": 4194304,
+      "elapsed_ns": 33174025,
+      "expected_bits": "c034ce4fd9dea900"
+    },
+    {
+      "dimensions": 4,
+      "round": 6,
+      "position": 2,
+      "method": "selected",
+      "calls": 4194304,
+      "elapsed_ns": 33176028,
+      "expected_bits": "c034ce4fd9dea900"
+    },
+    {
+      "dimensions": 8,
+      "round": 6,
+      "position": 1,
+      "method": "selected",
+      "calls": 2097152,
+      "elapsed_ns": 6528176,
+      "expected_bits": "40268233701130f8"
+    },
+    {
+      "dimensions": 8,
+      "round": 6,
+      "position": 2,
+      "method": "portable",
+      "calls": 2097152,
+      "elapsed_ns": 19915689,
+      "expected_bits": "40268233701130f8"
+    },
+    {
+      "dimensions": 31,
+      "round": 6,
+      "position": 1,
+      "method": "portable",
+      "calls": 541200,
+      "elapsed_ns": 9009873,
+      "expected_bits": "c0beb6adf0cb25a6"
+    },
+    {
+      "dimensions": 31,
+      "round": 6,
+      "position": 2,
+      "method": "selected",
+      "calls": 541200,
+      "elapsed_ns": 5367934,
+      "expected_bits": "c0beb6adf0cb25a6"
+    },
+    {
+      "dimensions": 128,
+      "round": 6,
+      "position": 1,
+      "method": "selected",
+      "calls": 131072,
+      "elapsed_ns": 1523359,
+      "expected_bits": "c1342b05ff48af0a"
+    },
+    {
+      "dimensions": 128,
+      "round": 6,
+      "position": 2,
+      "method": "portable",
+      "calls": 131072,
+      "elapsed_ns": 9127099,
+      "expected_bits": "c1342b05ff48af0a"
+    },
+    {
+      "dimensions": 384,
+      "round": 6,
+      "position": 1,
+      "method": "portable",
+      "calls": 43690,
+      "elapsed_ns": 9978390,
+      "expected_bits": "4146139163ccbfbf"
+    },
+    {
+      "dimensions": 384,
+      "round": 6,
+      "position": 2,
+      "method": "selected",
+      "calls": 43690,
+      "elapsed_ns": 1572454,
+      "expected_bits": "4146139163ccbfbf"
+    },
+    {
+      "dimensions": 1536,
+      "round": 7,
+      "position": 1,
+      "method": "selected",
+      "calls": 10922,
+      "elapsed_ns": 1912690,
+      "expected_bits": "41406edb8c4f8f6d"
+    },
+    {
+      "dimensions": 1536,
+      "round": 7,
+      "position": 2,
+      "method": "portable",
+      "calls": 10922,
+      "elapsed_ns": 10232726,
+      "expected_bits": "41406edb8c4f8f6d"
+    },
+    {
+      "dimensions": 16384,
+      "round": 7,
+      "position": 1,
+      "method": "portable",
+      "calls": 1024,
+      "elapsed_ns": 10278266,
+      "expected_bits": "c17af5f128a926d0"
+    },
+    {
+      "dimensions": 16384,
+      "round": 7,
+      "position": 2,
+      "method": "selected",
+      "calls": 1024,
+      "elapsed_ns": 2073132,
+      "expected_bits": "c17af5f128a926d0"
+    },
+    {
+      "dimensions": 4,
+      "round": 7,
+      "position": 1,
+      "method": "selected",
+      "calls": 4194304,
+      "elapsed_ns": 32963365,
+      "expected_bits": "c034ce4fd9dea900"
+    },
+    {
+      "dimensions": 4,
+      "round": 7,
+      "position": 2,
+      "method": "portable",
+      "calls": 4194304,
+      "elapsed_ns": 33114030,
+      "expected_bits": "c034ce4fd9dea900"
+    },
+    {
+      "dimensions": 8,
+      "round": 7,
+      "position": 1,
+      "method": "portable",
+      "calls": 2097152,
+      "elapsed_ns": 19822786,
+      "expected_bits": "40268233701130f8"
+    },
+    {
+      "dimensions": 8,
+      "round": 7,
+      "position": 2,
+      "method": "selected",
+      "calls": 2097152,
+      "elapsed_ns": 5866387,
+      "expected_bits": "40268233701130f8"
+    },
+    {
+      "dimensions": 31,
+      "round": 7,
+      "position": 1,
+      "method": "selected",
+      "calls": 541200,
+      "elapsed_ns": 5380877,
+      "expected_bits": "c0beb6adf0cb25a6"
+    },
+    {
+      "dimensions": 31,
+      "round": 7,
+      "position": 2,
+      "method": "portable",
+      "calls": 541200,
+      "elapsed_ns": 8972678,
+      "expected_bits": "c0beb6adf0cb25a6"
+    },
+    {
+      "dimensions": 128,
+      "round": 7,
+      "position": 1,
+      "method": "portable",
+      "calls": 131072,
+      "elapsed_ns": 9034046,
+      "expected_bits": "c1342b05ff48af0a"
+    },
+    {
+      "dimensions": 128,
+      "round": 7,
+      "position": 2,
+      "method": "selected",
+      "calls": 131072,
+      "elapsed_ns": 1523329,
+      "expected_bits": "c1342b05ff48af0a"
+    },
+    {
+      "dimensions": 384,
+      "round": 7,
+      "position": 1,
+      "method": "selected",
+      "calls": 43690,
+      "elapsed_ns": 1554083,
+      "expected_bits": "4146139163ccbfbf"
+    },
+    {
+      "dimensions": 384,
+      "round": 7,
+      "position": 2,
+      "method": "portable",
+      "calls": 43690,
+      "elapsed_ns": 9805828,
+      "expected_bits": "4146139163ccbfbf"
+    },
+    {
+      "dimensions": 768,
+      "round": 7,
+      "position": 1,
+      "method": "portable",
+      "calls": 21845,
+      "elapsed_ns": 10033978,
+      "expected_bits": "4153973c3c09aecc"
+    },
+    {
+      "dimensions": 768,
+      "round": 7,
+      "position": 2,
+      "method": "selected",
+      "calls": 21845,
+      "elapsed_ns": 1655830,
+      "expected_bits": "4153973c3c09aecc"
+    },
+    {
+      "dimensions": 16384,
+      "round": 8,
+      "position": 1,
+      "method": "selected",
+      "calls": 1024,
+      "elapsed_ns": 2046806,
+      "expected_bits": "c17af5f128a926d0"
+    },
+    {
+      "dimensions": 16384,
+      "round": 8,
+      "position": 2,
+      "method": "portable",
+      "calls": 1024,
+      "elapsed_ns": 10260985,
+      "expected_bits": "c17af5f128a926d0"
+    },
+    {
+      "dimensions": 4,
+      "round": 8,
+      "position": 1,
+      "method": "portable",
+      "calls": 4194304,
+      "elapsed_ns": 33184484,
+      "expected_bits": "c034ce4fd9dea900"
+    },
+    {
+      "dimensions": 4,
+      "round": 8,
+      "position": 2,
+      "method": "selected",
+      "calls": 4194304,
+      "elapsed_ns": 33143211,
+      "expected_bits": "c034ce4fd9dea900"
+    },
+    {
+      "dimensions": 8,
+      "round": 8,
+      "position": 1,
+      "method": "selected",
+      "calls": 2097152,
+      "elapsed_ns": 6425286,
+      "expected_bits": "40268233701130f8"
+    },
+    {
+      "dimensions": 8,
+      "round": 8,
+      "position": 2,
+      "method": "portable",
+      "calls": 2097152,
+      "elapsed_ns": 20116440,
+      "expected_bits": "40268233701130f8"
+    },
+    {
+      "dimensions": 31,
+      "round": 8,
+      "position": 1,
+      "method": "portable",
+      "calls": 541200,
+      "elapsed_ns": 9098499,
+      "expected_bits": "c0beb6adf0cb25a6"
+    },
+    {
+      "dimensions": 31,
+      "round": 8,
+      "position": 2,
+      "method": "selected",
+      "calls": 541200,
+      "elapsed_ns": 5362604,
+      "expected_bits": "c0beb6adf0cb25a6"
+    },
+    {
+      "dimensions": 128,
+      "round": 8,
+      "position": 1,
+      "method": "selected",
+      "calls": 131072,
+      "elapsed_ns": 1517708,
+      "expected_bits": "c1342b05ff48af0a"
+    },
+    {
+      "dimensions": 128,
+      "round": 8,
+      "position": 2,
+      "method": "portable",
+      "calls": 131072,
+      "elapsed_ns": 9220303,
+      "expected_bits": "c1342b05ff48af0a"
+    },
+    {
+      "dimensions": 384,
+      "round": 8,
+      "position": 1,
+      "method": "portable",
+      "calls": 43690,
+      "elapsed_ns": 10024160,
+      "expected_bits": "4146139163ccbfbf"
+    },
+    {
+      "dimensions": 384,
+      "round": 8,
+      "position": 2,
+      "method": "selected",
+      "calls": 43690,
+      "elapsed_ns": 1560764,
+      "expected_bits": "4146139163ccbfbf"
+    },
+    {
+      "dimensions": 768,
+      "round": 8,
+      "position": 1,
+      "method": "selected",
+      "calls": 21845,
+      "elapsed_ns": 1676086,
+      "expected_bits": "4153973c3c09aecc"
+    },
+    {
+      "dimensions": 768,
+      "round": 8,
+      "position": 2,
+      "method": "portable",
+      "calls": 21845,
+      "elapsed_ns": 10060515,
+      "expected_bits": "4153973c3c09aecc"
+    },
+    {
+      "dimensions": 1536,
+      "round": 8,
+      "position": 1,
+      "method": "portable",
+      "calls": 10922,
+      "elapsed_ns": 10147556,
+      "expected_bits": "41406edb8c4f8f6d"
+    },
+    {
+      "dimensions": 1536,
+      "round": 8,
+      "position": 2,
+      "method": "selected",
+      "calls": 10922,
+      "elapsed_ns": 1882718,
+      "expected_bits": "41406edb8c4f8f6d"
+    }
+  ]
+}

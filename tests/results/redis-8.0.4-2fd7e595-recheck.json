@@ -1,0 +1,143 @@
+{
+  "mode": "Same three units repeated side by side in isolated containers with the original binaries. Each hash covers the sorted matching test names including duplicates, with one UTF-8 name and LF per line.",
+  "runs": {
+    "8ebdd540": {
+      "upstream": "0ebb3381cd146c45f4ea14d5999d257a1649221d",
+      "rivet_revision": "8ebdd540",
+      "units": {
+        "unit/type/string": {
+          "redis": {
+            "exit": 0,
+            "ok": 82,
+            "err": 0,
+            "skip": 0,
+            "ignore": 0,
+            "exception": null
+          },
+          "rivet": {
+            "exit": 0,
+            "ok": 81,
+            "err": 0,
+            "skip": 0,
+            "ignore": 0,
+            "exception": null
+          },
+          "matching_passes": 81,
+          "matched_test_names_sha256": "5edde4087e56c1a1d8941db3f23398d4db7009adc0d2f408c2d2962e0a87d61a"
+        },
+        "integration/redis-cli": {
+          "redis": {
+            "exit": 0,
+            "ok": 51,
+            "err": 0,
+            "skip": 0,
+            "ignore": 1,
+            "exception": null
+          },
+          "rivet": {
+            "exit": 1,
+            "ok": 41,
+            "err": 1,
+            "skip": 0,
+            "ignore": 0,
+            "exception": "Executing test client: ERR value is not an integer or out of range."
+          },
+          "matching_passes": 41,
+          "matched_test_names_sha256": "271faca999f55451aa7efafb2d23546a2b4e7e4f972b358e0ba8d4dca48c4b50"
+        },
+        "unit/type/stream-cgroups": {
+          "redis": {
+            "exit": 0,
+            "ok": 62,
+            "err": 0,
+            "skip": 0,
+            "ignore": 4,
+            "exception": null
+          },
+          "rivet": {
+            "exit": 1,
+            "ok": 43,
+            "err": 18,
+            "skip": 0,
+            "ignore": 4,
+            "exception": "Executing test client: ERR unknown command."
+          },
+          "matching_passes": 43,
+          "matched_test_names_sha256": "a8597a0c7fefb0b6a49ba4d63823adf557200bc5e747db8e3891d8383a79116b"
+        }
+      },
+      "baseline_passes": 195,
+      "matching_passes": 165,
+      "rivet_server_sha256": "53fa1a5e017cfc1f28f354fbf2a093705c1ad217a7759c3e873f1a0d23369b5c"
+    },
+    "2fd7e595": {
+      "upstream": "0ebb3381cd146c45f4ea14d5999d257a1649221d",
+      "rivet_revision": "2fd7e595",
+      "units": {
+        "unit/type/string": {
+          "redis": {
+            "exit": 0,
+            "ok": 82,
+            "err": 0,
+            "skip": 0,
+            "ignore": 0,
+            "exception": null
+          },
+          "rivet": {
+            "exit": 0,
+            "ok": 81,
+            "err": 0,
+            "skip": 0,
+            "ignore": 0,
+            "exception": null
+          },
+          "matching_passes": 81,
+          "matched_test_names_sha256": "5edde4087e56c1a1d8941db3f23398d4db7009adc0d2f408c2d2962e0a87d61a"
+        },
+        "integration/redis-cli": {
+          "redis": {
+            "exit": 0,
+            "ok": 51,
+            "err": 0,
+            "skip": 0,
+            "ignore": 1,
+            "exception": null
+          },
+          "rivet": {
+            "exit": 1,
+            "ok": 41,
+            "err": 1,
+            "skip": 0,
+            "ignore": 0,
+            "exception": "Executing test client: ERR value is not an integer or out of range."
+          },
+          "matching_passes": 41,
+          "matched_test_names_sha256": "271faca999f55451aa7efafb2d23546a2b4e7e4f972b358e0ba8d4dca48c4b50"
+        },
+        "unit/type/stream-cgroups": {
+          "redis": {
+            "exit": 0,
+            "ok": 62,
+            "err": 0,
+            "skip": 0,
+            "ignore": 4,
+            "exception": null
+          },
+          "rivet": {
+            "exit": 1,
+            "ok": 43,
+            "err": 18,
+            "skip": 0,
+            "ignore": 4,
+            "exception": "Executing test client: ERR unknown command."
+          },
+          "matching_passes": 43,
+          "matched_test_names_sha256": "a8597a0c7fefb0b6a49ba4d63823adf557200bc5e747db8e3891d8383a79116b"
+        }
+      },
+      "baseline_passes": 195,
+      "matching_passes": 165,
+      "rivet_server_sha256": "f29c9f6f2a05347364d1a7d94d17177558115c5df578c09dd3e3ebc13028c3d4"
+    }
+  }
+}

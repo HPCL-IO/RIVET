@@ -8,7 +8,7 @@
 ### Ring-backed In-memory Versioned Event Table
 
 **A key-value and event store in Rust.**<br>
-Embed it in your process, or run it as a server that speaks Redis and its own binary protocol.
+Embed a table, serve Redis clients and native workers together, or deploy a dedicated RVT/2 server.
 
 [![CI](https://img.shields.io/github/actions/workflow/status/HPCL-IO/RIVET/ci.yml?branch=main&style=flat-square&logo=github&label=CI)](https://github.com/HPCL-IO/RIVET/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/HPCL-IO/RIVET?style=flat-square&color=E8590C&label=release)](https://github.com/HPCL-IO/RIVET/releases/latest)
@@ -26,7 +26,7 @@ Embed it in your process, or run it as a server that speaks Redis and its own bi
 
 ---
 
-Every RIVET table keeps its keys together with an ordered ring of recent changes. Any number of subscribers follow every mutation with their own cursor, while Redis clients and native workers read and write the same data through either protocol.
+Every RIVET table keeps its keys together with an ordered ring of recent changes. Subscribers follow mutations with independent cursors. In the full server, Redis clients and native workers read and write the same databases.
 
 ## Highlights
 
@@ -40,8 +40,8 @@ RESP2 and RESP3 on port 6379 serve strings, lists, sets, hashes with field TTLs,
 </td>
 <td width="50%" valign="top">
 
-**⚡ Fast native protocol**<br>
-RVT/1 on port 6380 with pipelining and a lightweight Rust client: **1.4 M GET/s** and **1.0 M SET/s** on a single connection.
+**⚡ Native transactions**<br>
+RVT/2 on port 6380 provides atomic binary batches, revision guards, counters and vector dot products. Existing RVT/1 clients keep their command set.
 
 </td>
 </tr>
@@ -107,29 +107,38 @@ An optional server gateway provides OpenAPI, WebSocket changes, gRPC and a web c
 
 ```mermaid
 flowchart LR
-    redis["Redis clients<br/>redis-cli · redis-py · LiveKit"]
-    native["Native workers<br/>Rust client · rivet-cli"]
-    subgraph server["rivet-server"]
-        direction TB
-        resp["RESP2 / RESP3 · port 6379"]
-        rvt["RVT/1 · port 6380"]
-        engine["Engine<br/>keyspace · TTLs · transactions · Lua"]
-        ring["Revision ring<br/>ordered change feed"]
-        pubsub["Pub/Sub"]
-        resp --> engine
-        rvt --> engine
-        engine --> ring
-        engine --> pubsub
+    subgraph full["rivet-server"]
+        redis["RESP2 / RESP3 · optional 6379"] --> commands["Command dispatcher<br/>MULTI · WATCH · scripting"]
+        v1["RVT/1 · 6380"] --> commands
+        v2["RVT/2 · 6380"] --> typed["Typed batch planner"]
+        commands --> db[("Shared tables<br/>TTLs · revisions")]
+        typed --> db
+        db --> effects["Journal · replicas · invalidations"]
     end
-    snap[("Snapshot file<br/>synced, atomic")]
-    redis --> resp
-    native --> rvt
-    engine --> snap
+    subgraph standalone["rivet-native"]
+        direct["RVT/2 · 6380"] --> owners["Per-database owners<br/>Typed batch planner"]
+        owners --> ram[("In-memory tables")]
+    end
 ```
 
-The same table is available in-process through the [embedded library](LIBRARY.md), with no network hop at all.
+The full server selects the native protocol by a four-byte preface. RVT/2 reaches the typed planner without creating a command name, a Redis argument list or a MULTI queue. The full server enforces its access rules and publishes a committed change to all readers. Setting `RIVET_RESP=off` closes the RESP listener at startup while preserving RVT/1, RVT/2 and the shared storage services.
+
+The dedicated executable builds with only the `native-server` feature. Each database belongs to one owner. On Linux the scheduler distributes owners across available NUMA nodes. The [embedded API](LIBRARY.md#typed-binary-tables) and both RVT/2 servers use the same batch planner. Each process owns its own data.
+
+| Deployment | Choose it for | State |
+|---|---|---|
+| `rivet-server` | Mixed clients, transactions, replication, TLS or recovery | Shared databases 0–15 with optional snapshot and journal |
+| `RIVET_RESP=off rivet-server` | The same services with a native-only listener | The same full databases and durability settings |
+| [`rivet-native`](NATIVE.md) | Dedicated, partitioned RVT/2 workloads | Independent volatile databases, no persistence |
+| `kernel::Store` | In-process batches with binary keys | Caller-owned memory and synchronization |
 
 ## Performance
+
+On the full 0.4 server, switching off an idle RESP listener changed RVT/2 throughput by **−0.21% to +0.37%** across four loopback workloads. RVT/2 batches carry an atomic commit and per-item revisions. A single GET and a batch of 64 GETs showed different relative results. [Ten paired rounds on five configurations](benches/RVT2.md)
+
+For 768-element vectors, runtime-selected AVX2 accelerated the dot product by **6.07× on Linux** and **4.19× on Windows** relative to the portable implementation on each test machine. These figures measure computation on warm data. [Vector measurements](benches/RVT2.md#vector-computation)
+
+### Earlier comparisons with other servers
 
 The same RC4 Linux executable led all 12 combinations of host, command and pipeline depth in two six-round comparisons. The tests used eight RESP connections, one CPU for the server and a separate CPU for a single stock Redis Benchmark process. Each lead compares the median with the fastest measured Redis 8.10.5, Valkey 9.0.1 or Dragonfly 1.34.1 configuration in that cell.
 
@@ -152,6 +161,8 @@ At 128 connections and depth 64, RC3 reached **2,985,292 SET/s and 3,460,802 GET
 
 ## Redis compatibility
 
+The first 0.4.0-rc.1 run matched **1,791 of 2,288 passing Redis 8.0.4 assertions (78.28%)**. The 13 dedicated comparison suites passed on each of Redis 8.0.4 and 8.10.5. The [verification report](VERIFICATION.md) separates the initial run, rechecks and known gaps.
+
 RC5 matched **1,794 of 2,288 passing Redis 8.0.4 assertions (78.41%)** in the 93-unit external run, up from 582 on RC4. The runner counted matching test names within each unit. Only 39 units produced reference passes. This measures the selected tests and does not establish full drop-in compatibility. All 13 separate comparison suites passed against both Redis 8.0.4 and 8.10.5. [Results and limitations](VERIFICATION.md#official-redis-functional-tests) · [Command guide](SERVER.md#redis-compatibility)
 
 ## Server capabilities in this checkout
@@ -167,7 +178,7 @@ RC5 matched **1,794 of 2,288 passing Redis 8.0.4 assertions (78.41%)** in the 93
 | Kubernetes reconciliation, Windows service lifecycle and Unix upgrades | [Kubernetes](SERVER.md#kubernetes-operator) · [Operation and upgrades](SERVER.md#unix-process-upgrades) |
 | Compatibility results, workload comparisons and reproduction | [Verification](VERIFICATION.md) |
 
-The source tree and local 0.3.0-rc.5 packages include these features. The downloadable v0.2.0 release predates them. See the [local release guide](RELEASING.md) to build, package and verify this version.
+The source tree and local 0.4.0-rc.1 packages include these features. The downloadable v0.2.0 release predates them. See the [local release guide](RELEASING.md) to build, package and verify this version.
 
 ## Quick start
 
@@ -209,6 +220,21 @@ cargo build --locked --release --features server,client --bins
 ```
 
 ## Usage
+
+### Atomic native operations
+
+Start `rivet-server` and use another shell for the client. The default CLI protocol remains RVT/1. The following commands use a new key in database zero.
+
+```sh
+./rivet-cli --rvt2 PUT visits 41
+./rivet-cli --rvt2 ADD visits 1
+redis-cli GET visits
+epoch=$(./rivet-cli --rvt2 EPOCH)
+rev=$(./rivet-cli --rvt2 REV visits)
+./rivet-cli --rvt2 --epoch "$epoch" --if-rev "$rev" ADD visits 1
+```
+
+The Redis read returns `42`. The final write succeeds only if the epoch and revision still match. For multiple operations in one commit, see the [RVT/2 Rust client](RVT2.md). To deploy only the typed kernel, build `cargo build --locked --release --no-default-features --features native-server --bin rivet-native` and run that binary on its own address.
 
 ### Any Redis client
 
@@ -265,7 +291,8 @@ The [library guide](LIBRARY.md) covers concurrency, retention, `io_uring` wakeup
 | Variable | Default | Meaning |
 |---|---|---|
 | `RIVET_REDIS_BIND` | `127.0.0.1:6379` | RESP2/3 socket address |
-| `RIVET_NATIVE_BIND` | `127.0.0.1:6380` | RVT/1 socket address |
+| `RIVET_NATIVE_BIND` | `127.0.0.1:6380` | RVT/1 and RVT/2 socket address |
+| `RIVET_RESP` | `on` | Set to `off` to omit the Redis listener in the full server |
 | `RIVET_PASSWORD_FILE` | unset | Shared password file, preferred over `RIVET_PASSWORD` |
 | `RIVET_PASSWORD` | unset | Shared default-user password |
 | `RIVET_RING_CAPACITY` | `4096` | Retained mutations per logical database |
@@ -277,7 +304,7 @@ The [library guide](LIBRARY.md) covers concurrency, retention, `io_uring` wakeup
 
 | Guide | Contents |
 |---|---|
-| [Server guide](SERVER.md) | Configuration, Redis command coverage, RVT/1 wire format, Rust client, Podman, migration from Redis, benchmarks |
+| [Server guide](SERVER.md) | Configuration, Redis command coverage, RVT/1 and RVT/2, Rust client, Podman, migration from Redis, benchmarks |
 | [Library guide](LIBRARY.md) | Embedded table, cargo features, concurrency and retention, `io_uring` wakeups, HTTP adapter |
 | [Network gateways](gateway/README.md) | HTTP/OpenAPI, WebSocket, gRPC, memcached TCP, web console and telemetry |
 | [Verification results](VERIFICATION.md) | Upstream Redis functional tests, reference versions and benchmark conditions |

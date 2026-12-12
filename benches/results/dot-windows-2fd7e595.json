@@ -1,0 +1,1422 @@
+{
+  "cpu": "AMD Ryzen 9 7945HX with Radeon Graphics",
+  "kernel": "10.0.26300.0",
+  "architecture": "AMD64",
+  "cpu_index": 4,
+  "process_affinity_verified": 16,
+  "rustc": "rustc 1.97.1 (8bab26f4f 2026-07-14)\r\nbinary: rustc\r\ncommit-hash: 8bab26f4f68e0e26f0bb7960be334d5b520ea452\r\ncommit-date: 2026-07-14\r\nhost: x86_64-pc-windows-msvc\r\nrelease: 1.97.1\r\nLLVM version: 22.1.6",
+  "cargo": "cargo 1.97.1 (c980f4866 2026-06-30)",
+  "rustflags": "-Clink-arg=/MAP:dot-run.map",
+  "cpu_has_avx2": true,
+  "target_cpu": "default x86-64",
+  "test_pe_sha256": "c1d062f0a4ecf0b882f7dcc1e1268a1a4bed20c30d97219f9c58994d072126cf",
+  "source_sha256": "1fdbce84d0511e016a9b825b1ae5aa3f717973b3aa54b52f97f91d686a001c79",
+  "source_archive_sha256": "37e400d3b7502a46631bbce19a1aa7ecbd07055cb227e3cf52e700fda2fbbbba",
+  "utc": "2026-12-12T14:38:37.2550347Z",
+  "command": "Set the PowerShell process ProcessorAffinity to 16, then cargo test --locked --release --no-default-features --lib kernel::vector::tests::paired_dot_measurement -- --exact --ignored --nocapture --test-threads=1",
+  "disassembly": {
+    "dot": {
+      "address": "0x140001230",
+      "symbol": "_RNvNtNtCshSJh6sb90DA_8rivet_kv6kernel6vector3dot",
+      "mnemonic_count": {
+        "push": 4,
+        "sub": 1,
+        "mov": 36,
+        "test": 6,
+        "jne": 3,
+        "je": 9,
+        "cmp": 11,
+        "jb": 1,
+        "js": 1,
+        "xorpd": 1,
+        "movapd": 10,
+        "shr": 2,
+        "setb": 2,
+        "lea": 4,
+        "or": 2,
+        "xor": 3,
+        "jmp": 6,
+        "and": 7,
+        "nop": 1,
+        "cvtps2pd": 4,
+        "mulpd": 2,
+        "addpd": 4,
+        "add": 2,
+        "shl": 1,
+        "movss": 12,
+        "cvtss2sd": 12,
+        "mulsd": 6,
+        "addsd": 8,
+        "movsd": 7,
+        "call": 2,
+        "jns": 1,
+        "movupd": 2,
+        "movhpd": 2,
+        "unpckhpd": 2,
+        "movq": 2,
+        "jl": 2,
+        "xorps": 1,
+        "pop": 4,
+        "ret": 1,
+        "cc": 1
+      },
+      "selected_lines": [
+        "cvtps2pd xmm2,mmword ptr [rdx+r11*4]",
+        "cvtps2pd xmm3,mmword ptr [rdx+r11*4+8]",
+        "cvtps2pd xmm4,mmword ptr [r9+r11*4]",
+        "mulpd xmm4,xmm2",
+        "addpd xmm1,xmm4",
+        "cvtps2pd xmm2,mmword ptr [r9+r11*4+8]",
+        "mulpd xmm2,xmm3",
+        "addpd xmm0,xmm2",
+        "cvtss2sd xmm0,xmm0",
+        "cvtss2sd xmm1,xmm1",
+        "mulsd xmm1,xmm0",
+        "addsd xmm1,mmword ptr [rsp+30h]",
+        "cvtss2sd xmm0,xmm0",
+        "cvtss2sd xmm1,xmm1"
+      ]
+    },
+    "avx2": {
+      "address": "0x140001550",
+      "symbol": "_RNvNtNtCshSJh6sb90DA_8rivet_kv6kernel6vector4avx2",
+      "mnemonic_count": {
+        "mov": 3,
+        "shr": 2,
+        "cmp": 3,
+        "cmovae": 1,
+        "jne": 2,
+        "vxorpd": 2,
+        "xor": 2,
+        "jmp": 1,
+        "and": 1,
+        "nop": 1,
+        "vcvtps2pd": 6,
+        "vmulpd": 3,
+        "vaddpd": 3,
+        "add": 2,
+        "test": 1,
+        "je": 1,
+        "shl": 1,
+        "vmovupd": 1,
+        "vzeroupper": 1,
+        "ret": 1,
+        "cc": 1
+      },
+      "selected_lines": [
+        "vcvtps2pd ymm1,xmmword ptr [rdx+r11-10h]",
+        "vcvtps2pd ymm2,xmmword ptr [r9+r11-10h]",
+        "vmulpd ymm1,ymm1,ymm2",
+        "vaddpd ymm0,ymm0,ymm1",
+        "vcvtps2pd ymm1,xmmword ptr [rdx+r11]",
+        "vcvtps2pd ymm2,xmmword ptr [r9+r11]",
+        "vmulpd ymm1,ymm1,ymm2",
+        "vaddpd ymm0,ymm0,ymm1",
+        "vcvtps2pd ymm1,xmmword ptr [rdx+rax]",
+        "vcvtps2pd ymm2,xmmword ptr [r9+rax]",
+        "vmulpd ymm1,ymm1,ymm2",
+        "vaddpd ymm0,ymm0,ymm1"
+      ]
+    },
+    "portable": {
+      "address": "0x140001750",
+      "symbol": "_RNvNtNtNtCshSJh6sb90DA_8rivet_kv6kernel6vector5tests8portable",
+      "mnemonic_count": {
+        "sub": 1,
+        "mov": 13,
+        "test": 3,
+        "jne": 3,
+        "je": 5,
+        "cmp": 7,
+        "xorpd": 1,
+        "movapd": 8,
+        "shr": 1,
+        "setb": 2,
+        "lea": 3,
+        "or": 2,
+        "xor": 3,
+        "jmp": 2,
+        "add": 4,
+        "ret": 3,
+        "and": 4,
+        "nop": 1,
+        "cvtps2pd": 4,
+        "mulpd": 2,
+        "addpd": 3,
+        "shl": 1,
+        "movss": 6,
+        "cvtss2sd": 6,
+        "mulsd": 3,
+        "addsd": 4,
+        "movsd": 4,
+        "xorps": 1,
+        "movupd": 1,
+        "movhpd": 1,
+        "unpckhpd": 1,
+        "movq": 1,
+        "jl": 1,
+        "cc": 1
+      },
+      "selected_lines": [
+        "cvtps2pd xmm2,mmword ptr [rdx+r11*4]",
+        "cvtps2pd xmm3,mmword ptr [rdx+r11*4+8]",
+        "cvtps2pd xmm4,mmword ptr [r9+r11*4]",
+        "mulpd xmm4,xmm2",
+        "addpd xmm1,xmm4",
+        "cvtps2pd xmm2,mmword ptr [r9+r11*4+8]",
+        "mulpd xmm2,xmm3",
+        "addpd xmm0,xmm2",
+        "cvtss2sd xmm0,xmm0",
+        "cvtss2sd xmm1,xmm1",
+        "mulsd xmm1,xmm0",
+        "addsd xmm1,mmword ptr [rsp]",
+        "cvtss2sd xmm1,xmm1",
+        "cvtss2sd xmm0,xmm0"
+      ]
+    }
+  },
+  "unit": "ns per complete hot vector",
+  "verified_calls": 112659344,
+  "method": "8 cyclic size rotations, alternating implementation order by size and round; one input pair per dimension held hot, offsets 1 and 3 bytes, 2^24 element products per timed arm rounded down to whole vectors and 1/16 warmup, exact result bits checked on every call",
+  "scope": "Same-host Windows comparison. The Windows MSVC build uses rustc 1.97.1; the separate Linux GNU measurement used rustc 1.96.1. OS, toolchain and processor differ.",
+  "disassembly_tool": "Microsoft (R) COFF/PE Dumper Version 14.35.32217.1",
+  "disassembly_command": "dumpbin /disasm:nobytes <measured PE>; function boundaries from /MAP at link",
+  "selected": "production dot with runtime AVX2 dispatch from eight f32 values",
+  "portable": "same shape validation and normal portable reduction compiled with default target CPU",
+  "summary": [
+    {
+      "dimensions": 4,
+      "selected_ns_per_call": 8.459186553955078,
+      "portable_ns_per_call": 8.078277111053467,
+      "median_paired_speedup": 0.9552420294441675,
+      "paired_range": [
+        0.9435497200036977,
+        0.9589674441958934
+      ]
+    },
+    {
+      "dimensions": 8,
+      "selected_ns_per_call": 4.475808143615723,
+      "portable_ns_per_call": 9.865307807922363,
+      "median_paired_speedup": 2.193302444744281,
+      "paired_range": [
+        2.002562239849211,
+        2.6603549691858164
+      ]
+    },
+    {
+      "dimensions": 31,
+      "selected_ns_per_call": 10.192257945306725,
+      "portable_ns_per_call": 18.59469696969697,
+      "median_paired_speedup": 1.8230798978390383,
+      "paired_range": [
+        1.7786364202916616,
+        1.8503207018578591
+      ]
+    },
+    {
+      "dimensions": 128,
+      "selected_ns_per_call": 16.696929931640625,
+      "portable_ns_per_call": 73.3673095703125,
+      "median_paired_speedup": 4.420092638450526,
+      "paired_range": [
+        4.353972652523509,
+        4.470723145331149
+      ]
+    },
+    {
+      "dimensions": 384,
+      "selected_ns_per_call": 52.3861295490959,
+      "portable_ns_per_call": 225.39139391165025,
+      "median_paired_speedup": 4.289045004267601,
+      "paired_range": [
+        4.211609205235692,
+        4.338678414096917
+      ]
+    },
+    {
+      "dimensions": 768,
+      "selected_ns_per_call": 108.37949187457085,
+      "portable_ns_per_call": 453.330281528954,
+      "median_paired_speedup": 4.187677719922807,
+      "paired_range": [
+        4.149486049926579,
+        4.222562923214514
+      ]
+    },
+    {
+      "dimensions": 1536,
+      "selected_ns_per_call": 220.24812305438564,
+      "portable_ns_per_call": 910.4376487822743,
+      "median_paired_speedup": 4.137307744085232,
+      "paired_range": [
+        4.1030581800099455,
+        4.163309080203558
+      ]
+    },
+    {
+      "dimensions": 16384,
+      "selected_ns_per_call": 2398.095703125,
+      "portable_ns_per_call": 9755.029296875,
+      "median_paired_speedup": 4.069431357066533,
+      "paired_range": [
+        4.059648124822234,
+        4.08418116179849
+      ]
+    }
+  ],
+  "samples": [
+    {
+      "dimensions": 4,
+      "round": 1,
+      "position": 1,
+      "method": "selected",
+      "calls": 4194304,
+      "elapsed_ns": 35282400,
+      "expected_bits": "c034ce4fd9dea900"
+    },
+    {
+      "dimensions": 4,
+      "round": 1,
+      "position": 2,
+      "method": "portable",
+      "calls": 4194304,
+      "elapsed_ns": 33662400,
+      "expected_bits": "c034ce4fd9dea900"
+    },
+    {
+      "dimensions": 8,
+      "round": 1,
+      "position": 1,
+      "method": "portable",
+      "calls": 2097152,
+      "elapsed_ns": 20482800,
+      "expected_bits": "40268233701130f8"
+    },
+    {
+      "dimensions": 8,
+      "round": 1,
+      "position": 2,
+      "method": "selected",
+      "calls": 2097152,
+      "elapsed_ns": 9984200,
+      "expected_bits": "40268233701130f8"
+    },
+    {
+      "dimensions": 31,
+      "round": 1,
+      "position": 1,
+      "method": "selected",
+      "calls": 541200,
+      "elapsed_ns": 5575600,
+      "expected_bits": "c0beb6adf0cb25a6"
+    },
+    {
+      "dimensions": 31,
+      "round": 1,
+      "position": 2,
+      "method": "portable",
+      "calls": 541200,
+      "elapsed_ns": 10115700,
+      "expected_bits": "c0beb6adf0cb25a6"
+    },
+    {
+      "dimensions": 128,
+      "round": 1,
+      "position": 1,
+      "method": "portable",
+      "calls": 131072,
+      "elapsed_ns": 9628300,
+      "expected_bits": "c1342b05ff48af0a"
+    },
+    {
+      "dimensions": 128,
+      "round": 1,
+      "position": 2,
+      "method": "selected",
+      "calls": 131072,
+      "elapsed_ns": 2196100,
+      "expected_bits": "c1342b05ff48af0a"
+    },
+    {
+      "dimensions": 384,
+      "round": 1,
+      "position": 1,
+      "method": "selected",
+      "calls": 43690,
+      "elapsed_ns": 2316800,
+      "expected_bits": "4146139163ccbfbf"
+    },
+    {
+      "dimensions": 384,
+      "round": 1,
+      "position": 2,
+      "method": "portable",
+      "calls": 43690,
+      "elapsed_ns": 9824100,
+      "expected_bits": "4146139163ccbfbf"
+    },
+    {
+      "dimensions": 768,
+      "round": 1,
+      "position": 1,
+      "method": "portable",
+      "calls": 21845,
+      "elapsed_ns": 9901700,
+      "expected_bits": "4153973c3c09aecc"
+    },
+    {
+      "dimensions": 768,
+      "round": 1,
+      "position": 2,
+      "method": "selected",
+      "calls": 21845,
+      "elapsed_ns": 2379300,
+      "expected_bits": "4153973c3c09aecc"
+    },
+    {
+      "dimensions": 1536,
+      "round": 1,
+      "position": 1,
+      "method": "selected",
+      "calls": 10922,
+      "elapsed_ns": 2382400,
+      "expected_bits": "41406edb8c4f8f6d"
+    },
+    {
+      "dimensions": 1536,
+      "round": 1,
+      "position": 2,
+      "method": "portable",
+      "calls": 10922,
+      "elapsed_ns": 9876100,
+      "expected_bits": "41406edb8c4f8f6d"
+    },
+    {
+      "dimensions": 16384,
+      "round": 1,
+      "position": 1,
+      "method": "portable",
+      "calls": 1024,
+      "elapsed_ns": 9997300,
+      "expected_bits": "c17af5f128a926d0"
+    },
+    {
+      "dimensions": 16384,
+      "round": 1,
+      "position": 2,
+      "method": "selected",
+      "calls": 1024,
+      "elapsed_ns": 2460600,
+      "expected_bits": "c17af5f128a926d0"
+    },
+    {
+      "dimensions": 8,
+      "round": 2,
+      "position": 1,
+      "method": "selected",
+      "calls": 2097152,
+      "elapsed_ns": 9716400,
+      "expected_bits": "40268233701130f8"
+    },
+    {
+      "dimensions": 8,
+      "round": 2,
+      "position": 2,
+      "method": "portable",
+      "calls": 2097152,
+      "elapsed_ns": 20958200,
+      "expected_bits": "40268233701130f8"
+    },
+    {
+      "dimensions": 31,
+      "round": 2,
+      "position": 1,
+      "method": "portable",
+      "calls": 541200,
+      "elapsed_ns": 9985300,
+      "expected_bits": "c0beb6adf0cb25a6"
+    },
+    {
+      "dimensions": 31,
+      "round": 2,
+      "position": 2,
+      "method": "selected",
+      "calls": 541200,
+      "elapsed_ns": 5503900,
+      "expected_bits": "c0beb6adf0cb25a6"
+    },
+    {
+      "dimensions": 128,
+      "round": 2,
+      "position": 1,
+      "method": "selected",
+      "calls": 131072,
+      "elapsed_ns": 2136500,
+      "expected_bits": "c1342b05ff48af0a"
+    },
+    {
+      "dimensions": 128,
+      "round": 2,
+      "position": 2,
+      "method": "portable",
+      "calls": 131072,
+      "elapsed_ns": 9551700,
+      "expected_bits": "c1342b05ff48af0a"
+    },
+    {
+      "dimensions": 384,
+      "round": 2,
+      "position": 1,
+      "method": "portable",
+      "calls": 43690,
+      "elapsed_ns": 9845900,
+      "expected_bits": "4146139163ccbfbf"
+    },
+    {
+      "dimensions": 384,
+      "round": 2,
+      "position": 2,
+      "method": "selected",
+      "calls": 43690,
+      "elapsed_ns": 2337800,
+      "expected_bits": "4146139163ccbfbf"
+    },
+    {
+      "dimensions": 768,
+      "round": 2,
+      "position": 1,
+      "method": "selected",
+      "calls": 21845,
+      "elapsed_ns": 2348100,
+      "expected_bits": "4153973c3c09aecc"
+    },
+    {
+      "dimensions": 768,
+      "round": 2,
+      "position": 2,
+      "method": "portable",
+      "calls": 21845,
+      "elapsed_ns": 9915000,
+      "expected_bits": "4153973c3c09aecc"
+    },
+    {
+      "dimensions": 1536,
+      "round": 2,
+      "position": 1,
+      "method": "portable",
+      "calls": 10922,
+      "elapsed_ns": 9993800,
+      "expected_bits": "41406edb8c4f8f6d"
+    },
+    {
+      "dimensions": 1536,
+      "round": 2,
+      "position": 2,
+      "method": "selected",
+      "calls": 10922,
+      "elapsed_ns": 2432600,
+      "expected_bits": "41406edb8c4f8f6d"
+    },
+    {
+      "dimensions": 16384,
+      "round": 2,
+      "position": 1,
+      "method": "selected",
+      "calls": 1024,
+      "elapsed_ns": 2443700,
+      "expected_bits": "c17af5f128a926d0"
+    },
+    {
+      "dimensions": 16384,
+      "round": 2,
+      "position": 2,
+      "method": "portable",
+      "calls": 1024,
+      "elapsed_ns": 9976300,
+      "expected_bits": "c17af5f128a926d0"
+    },
+    {
+      "dimensions": 4,
+      "round": 2,
+      "position": 1,
+      "method": "portable",
+      "calls": 4194304,
+      "elapsed_ns": 33995300,
+      "expected_bits": "c034ce4fd9dea900"
+    },
+    {
+      "dimensions": 4,
+      "round": 2,
+      "position": 2,
+      "method": "selected",
+      "calls": 4194304,
+      "elapsed_ns": 35449900,
+      "expected_bits": "c034ce4fd9dea900"
+    },
+    {
+      "dimensions": 31,
+      "round": 3,
+      "position": 1,
+      "method": "selected",
+      "calls": 541200,
+      "elapsed_ns": 5425600,
+      "expected_bits": "c0beb6adf0cb25a6"
+    },
+    {
+      "dimensions": 31,
+      "round": 3,
+      "position": 2,
+      "method": "portable",
+      "calls": 541200,
+      "elapsed_ns": 10039100,
+      "expected_bits": "c0beb6adf0cb25a6"
+    },
+    {
+      "dimensions": 128,
+      "round": 3,
+      "position": 1,
+      "method": "portable",
+      "calls": 131072,
+      "elapsed_ns": 9646900,
+      "expected_bits": "c1342b05ff48af0a"
+    },
+    {
+      "dimensions": 128,
+      "round": 3,
+      "position": 2,
+      "method": "selected",
+      "calls": 131072,
+      "elapsed_ns": 2160100,
+      "expected_bits": "c1342b05ff48af0a"
+    },
+    {
+      "dimensions": 384,
+      "round": 3,
+      "position": 1,
+      "method": "selected",
+      "calls": 43690,
+      "elapsed_ns": 2279400,
+      "expected_bits": "4146139163ccbfbf"
+    },
+    {
+      "dimensions": 384,
+      "round": 3,
+      "position": 2,
+      "method": "portable",
+      "calls": 43690,
+      "elapsed_ns": 9874400,
+      "expected_bits": "4146139163ccbfbf"
+    },
+    {
+      "dimensions": 768,
+      "round": 3,
+      "position": 1,
+      "method": "portable",
+      "calls": 21845,
+      "elapsed_ns": 9923900,
+      "expected_bits": "4153973c3c09aecc"
+    },
+    {
+      "dimensions": 768,
+      "round": 3,
+      "position": 2,
+      "method": "selected",
+      "calls": 21845,
+      "elapsed_ns": 2364000,
+      "expected_bits": "4153973c3c09aecc"
+    },
+    {
+      "dimensions": 1536,
+      "round": 3,
+      "position": 1,
+      "method": "selected",
+      "calls": 10922,
+      "elapsed_ns": 2413200,
+      "expected_bits": "41406edb8c4f8f6d"
+    },
+    {
+      "dimensions": 1536,
+      "round": 3,
+      "position": 2,
+      "method": "portable",
+      "calls": 10922,
+      "elapsed_ns": 9901500,
+      "expected_bits": "41406edb8c4f8f6d"
+    },
+    {
+      "dimensions": 16384,
+      "round": 3,
+      "position": 1,
+      "method": "portable",
+      "calls": 1024,
+      "elapsed_ns": 9991200,
+      "expected_bits": "c17af5f128a926d0"
+    },
+    {
+      "dimensions": 16384,
+      "round": 3,
+      "position": 2,
+      "method": "selected",
+      "calls": 1024,
+      "elapsed_ns": 2461100,
+      "expected_bits": "c17af5f128a926d0"
+    },
+    {
+      "dimensions": 4,
+      "round": 3,
+      "position": 1,
+      "method": "selected",
+      "calls": 4194304,
+      "elapsed_ns": 35691900,
+      "expected_bits": "c034ce4fd9dea900"
+    },
+    {
+      "dimensions": 4,
+      "round": 3,
+      "position": 2,
+      "method": "portable",
+      "calls": 4194304,
+      "elapsed_ns": 33827200,
+      "expected_bits": "c034ce4fd9dea900"
+    },
+    {
+      "dimensions": 8,
+      "round": 3,
+      "position": 1,
+      "method": "portable",
+      "calls": 2097152,
+      "elapsed_ns": 20705600,
+      "expected_bits": "40268233701130f8"
+    },
+    {
+      "dimensions": 8,
+      "round": 3,
+      "position": 2,
+      "method": "selected",
+      "calls": 2097152,
+      "elapsed_ns": 9545200,
+      "expected_bits": "40268233701130f8"
+    },
+    {
+      "dimensions": 128,
+      "round": 4,
+      "position": 1,
+      "method": "selected",
+      "calls": 131072,
+      "elapsed_ns": 2193200,
+      "expected_bits": "c1342b05ff48af0a"
+    },
+    {
+      "dimensions": 128,
+      "round": 4,
+      "position": 2,
+      "method": "portable",
+      "calls": 131072,
+      "elapsed_ns": 9730200,
+      "expected_bits": "c1342b05ff48af0a"
+    },
+    {
+      "dimensions": 384,
+      "round": 4,
+      "position": 1,
+      "method": "portable",
+      "calls": 43690,
+      "elapsed_ns": 9913100,
+      "expected_bits": "4146139163ccbfbf"
+    },
+    {
+      "dimensions": 384,
+      "round": 4,
+      "position": 2,
+      "method": "selected",
+      "calls": 43690,
+      "elapsed_ns": 2330600,
+      "expected_bits": "4146139163ccbfbf"
+    },
+    {
+      "dimensions": 768,
+      "round": 4,
+      "position": 1,
+      "method": "selected",
+      "calls": 21845,
+      "elapsed_ns": 2373200,
+      "expected_bits": "4153973c3c09aecc"
+    },
+    {
+      "dimensions": 768,
+      "round": 4,
+      "position": 2,
+      "method": "portable",
+      "calls": 21845,
+      "elapsed_ns": 9888400,
+      "expected_bits": "4153973c3c09aecc"
+    },
+    {
+      "dimensions": 1536,
+      "round": 4,
+      "position": 1,
+      "method": "portable",
+      "calls": 10922,
+      "elapsed_ns": 9977700,
+      "expected_bits": "41406edb8c4f8f6d"
+    },
+    {
+      "dimensions": 1536,
+      "round": 4,
+      "position": 2,
+      "method": "selected",
+      "calls": 10922,
+      "elapsed_ns": 2400900,
+      "expected_bits": "41406edb8c4f8f6d"
+    },
+    {
+      "dimensions": 16384,
+      "round": 4,
+      "position": 1,
+      "method": "selected",
+      "calls": 1024,
+      "elapsed_ns": 2441900,
+      "expected_bits": "c17af5f128a926d0"
+    },
+    {
+      "dimensions": 16384,
+      "round": 4,
+      "position": 2,
+      "method": "portable",
+      "calls": 1024,
+      "elapsed_ns": 9955600,
+      "expected_bits": "c17af5f128a926d0"
+    },
+    {
+      "dimensions": 4,
+      "round": 4,
+      "position": 1,
+      "method": "portable",
+      "calls": 4194304,
+      "elapsed_ns": 33972000,
+      "expected_bits": "c034ce4fd9dea900"
+    },
+    {
+      "dimensions": 4,
+      "round": 4,
+      "position": 2,
+      "method": "selected",
+      "calls": 4194304,
+      "elapsed_ns": 35431500,
+      "expected_bits": "c034ce4fd9dea900"
+    },
+    {
+      "dimensions": 8,
+      "round": 4,
+      "position": 1,
+      "method": "selected",
+      "calls": 2097152,
+      "elapsed_ns": 8106300,
+      "expected_bits": "40268233701130f8"
+    },
+    {
+      "dimensions": 8,
+      "round": 4,
+      "position": 2,
+      "method": "portable",
+      "calls": 2097152,
+      "elapsed_ns": 21183200,
+      "expected_bits": "40268233701130f8"
+    },
+    {
+      "dimensions": 31,
+      "round": 4,
+      "position": 1,
+      "method": "portable",
+      "calls": 541200,
+      "elapsed_ns": 9975100,
+      "expected_bits": "c0beb6adf0cb25a6"
+    },
+    {
+      "dimensions": 31,
+      "round": 4,
+      "position": 2,
+      "method": "selected",
+      "calls": 541200,
+      "elapsed_ns": 5476700,
+      "expected_bits": "c0beb6adf0cb25a6"
+    },
+    {
+      "dimensions": 384,
+      "round": 5,
+      "position": 1,
+      "method": "selected",
+      "calls": 43690,
+      "elapsed_ns": 2289700,
+      "expected_bits": "4146139163ccbfbf"
+    },
+    {
+      "dimensions": 384,
+      "round": 5,
+      "position": 2,
+      "method": "portable",
+      "calls": 43690,
+      "elapsed_ns": 9816400,
+      "expected_bits": "4146139163ccbfbf"
+    },
+    {
+      "dimensions": 768,
+      "round": 5,
+      "position": 1,
+      "method": "portable",
+      "calls": 21845,
+      "elapsed_ns": 9905100,
+      "expected_bits": "4153973c3c09aecc"
+    },
+    {
+      "dimensions": 768,
+      "round": 5,
+      "position": 2,
+      "method": "selected",
+      "calls": 21845,
+      "elapsed_ns": 2371100,
+      "expected_bits": "4153973c3c09aecc"
+    },
+    {
+      "dimensions": 1536,
+      "round": 5,
+      "position": 1,
+      "method": "selected",
+      "calls": 10922,
+      "elapsed_ns": 2377700,
+      "expected_bits": "41406edb8c4f8f6d"
+    },
+    {
+      "dimensions": 1536,
+      "round": 5,
+      "position": 2,
+      "method": "portable",
+      "calls": 10922,
+      "elapsed_ns": 9899100,
+      "expected_bits": "41406edb8c4f8f6d"
+    },
+    {
+      "dimensions": 16384,
+      "round": 5,
+      "position": 1,
+      "method": "portable",
+      "calls": 1024,
+      "elapsed_ns": 9987100,
+      "expected_bits": "c17af5f128a926d0"
+    },
+    {
+      "dimensions": 16384,
+      "round": 5,
+      "position": 2,
+      "method": "selected",
+      "calls": 1024,
+      "elapsed_ns": 2455000,
+      "expected_bits": "c17af5f128a926d0"
+    },
+    {
+      "dimensions": 4,
+      "round": 5,
+      "position": 1,
+      "method": "selected",
+      "calls": 4194304,
+      "elapsed_ns": 35692500,
+      "expected_bits": "c034ce4fd9dea900"
+    },
+    {
+      "dimensions": 4,
+      "round": 5,
+      "position": 2,
+      "method": "portable",
+      "calls": 4194304,
+      "elapsed_ns": 33825700,
+      "expected_bits": "c034ce4fd9dea900"
+    },
+    {
+      "dimensions": 8,
+      "round": 5,
+      "position": 1,
+      "method": "portable",
+      "calls": 2097152,
+      "elapsed_ns": 20398900,
+      "expected_bits": "40268233701130f8"
+    },
+    {
+      "dimensions": 8,
+      "round": 5,
+      "position": 2,
+      "method": "selected",
+      "calls": 2097152,
+      "elapsed_ns": 10186400,
+      "expected_bits": "40268233701130f8"
+    },
+    {
+      "dimensions": 31,
+      "round": 5,
+      "position": 1,
+      "method": "selected",
+      "calls": 541200,
+      "elapsed_ns": 5528200,
+      "expected_bits": "c0beb6adf0cb25a6"
+    },
+    {
+      "dimensions": 31,
+      "round": 5,
+      "position": 2,
+      "method": "portable",
+      "calls": 541200,
+      "elapsed_ns": 10087800,
+      "expected_bits": "c0beb6adf0cb25a6"
+    },
+    {
+      "dimensions": 128,
+      "round": 5,
+      "position": 1,
+      "method": "portable",
+      "calls": 131072,
+      "elapsed_ns": 9584400,
+      "expected_bits": "c1342b05ff48af0a"
+    },
+    {
+      "dimensions": 128,
+      "round": 5,
+      "position": 2,
+      "method": "selected",
+      "calls": 131072,
+      "elapsed_ns": 2201300,
+      "expected_bits": "c1342b05ff48af0a"
+    },
+    {
+      "dimensions": 768,
+      "round": 6,
+      "position": 1,
+      "method": "selected",
+      "calls": 21845,
+      "elapsed_ns": 2347000,
+      "expected_bits": "4153973c3c09aecc"
+    },
+    {
+      "dimensions": 768,
+      "round": 6,
+      "position": 2,
+      "method": "portable",
+      "calls": 21845,
+      "elapsed_ns": 9876700,
+      "expected_bits": "4153973c3c09aecc"
+    },
+    {
+      "dimensions": 1536,
+      "round": 6,
+      "position": 1,
+      "method": "portable",
+      "calls": 10922,
+      "elapsed_ns": 9993900,
+      "expected_bits": "41406edb8c4f8f6d"
+    },
+    {
+      "dimensions": 1536,
+      "round": 6,
+      "position": 2,
+      "method": "selected",
+      "calls": 10922,
+      "elapsed_ns": 2404900,
+      "expected_bits": "41406edb8c4f8f6d"
+    },
+    {
+      "dimensions": 16384,
+      "round": 6,
+      "position": 1,
+      "method": "selected",
+      "calls": 1024,
+      "elapsed_ns": 2437600,
+      "expected_bits": "c17af5f128a926d0"
+    },
+    {
+      "dimensions": 16384,
+      "round": 6,
+      "position": 2,
+      "method": "portable",
+      "calls": 1024,
+      "elapsed_ns": 9955600,
+      "expected_bits": "c17af5f128a926d0"
+    },
+    {
+      "dimensions": 4,
+      "round": 6,
+      "position": 1,
+      "method": "portable",
+      "calls": 4194304,
+      "elapsed_ns": 33938300,
+      "expected_bits": "c034ce4fd9dea900"
+    },
+    {
+      "dimensions": 4,
+      "round": 6,
+      "position": 2,
+      "method": "selected",
+      "calls": 4194304,
+      "elapsed_ns": 35429800,
+      "expected_bits": "c034ce4fd9dea900"
+    },
+    {
+      "dimensions": 8,
+      "round": 6,
+      "position": 1,
+      "method": "selected",
+      "calls": 2097152,
+      "elapsed_ns": 8072800,
+      "expected_bits": "40268233701130f8"
+    },
+    {
+      "dimensions": 8,
+      "round": 6,
+      "position": 2,
+      "method": "portable",
+      "calls": 2097152,
+      "elapsed_ns": 20672500,
+      "expected_bits": "40268233701130f8"
+    },
+    {
+      "dimensions": 31,
+      "round": 6,
+      "position": 1,
+      "method": "portable",
+      "calls": 541200,
+      "elapsed_ns": 9989000,
+      "expected_bits": "c0beb6adf0cb25a6"
+    },
+    {
+      "dimensions": 31,
+      "round": 6,
+      "position": 2,
+      "method": "selected",
+      "calls": 541200,
+      "elapsed_ns": 5616100,
+      "expected_bits": "c0beb6adf0cb25a6"
+    },
+    {
+      "dimensions": 128,
+      "round": 6,
+      "position": 1,
+      "method": "selected",
+      "calls": 131072,
+      "elapsed_ns": 2183800,
+      "expected_bits": "c1342b05ff48af0a"
+    },
+    {
+      "dimensions": 128,
+      "round": 6,
+      "position": 2,
+      "method": "portable",
+      "calls": 131072,
+      "elapsed_ns": 9616700,
+      "expected_bits": "c1342b05ff48af0a"
+    },
+    {
+      "dimensions": 384,
+      "round": 6,
+      "position": 1,
+      "method": "portable",
+      "calls": 43690,
+      "elapsed_ns": 9848800,
+      "expected_bits": "4146139163ccbfbf"
+    },
+    {
+      "dimensions": 384,
+      "round": 6,
+      "position": 2,
+      "method": "selected",
+      "calls": 43690,
+      "elapsed_ns": 2270000,
+      "expected_bits": "4146139163ccbfbf"
+    },
+    {
+      "dimensions": 1536,
+      "round": 7,
+      "position": 1,
+      "method": "selected",
+      "calls": 10922,
+      "elapsed_ns": 2406200,
+      "expected_bits": "41406edb8c4f8f6d"
+    },
+    {
+      "dimensions": 1536,
+      "round": 7,
+      "position": 2,
+      "method": "portable",
+      "calls": 10922,
+      "elapsed_ns": 9920600,
+      "expected_bits": "41406edb8c4f8f6d"
+    },
+    {
+      "dimensions": 16384,
+      "round": 7,
+      "position": 1,
+      "method": "portable",
+      "calls": 1024,
+      "elapsed_ns": 9991400,
+      "expected_bits": "c17af5f128a926d0"
+    },
+    {
+      "dimensions": 16384,
+      "round": 7,
+      "position": 2,
+      "method": "selected",
+      "calls": 1024,
+      "elapsed_ns": 2459900,
+      "expected_bits": "c17af5f128a926d0"
+    },
+    {
+      "dimensions": 4,
+      "round": 7,
+      "position": 1,
+      "method": "selected",
+      "calls": 4194304,
+      "elapsed_ns": 35696900,
+      "expected_bits": "c034ce4fd9dea900"
+    },
+    {
+      "dimensions": 4,
+      "round": 7,
+      "position": 2,
+      "method": "portable",
+      "calls": 4194304,
+      "elapsed_ns": 33681800,
+      "expected_bits": "c034ce4fd9dea900"
+    },
+    {
+      "dimensions": 8,
+      "round": 7,
+      "position": 1,
+      "method": "portable",
+      "calls": 2097152,
+      "elapsed_ns": 20461400,
+      "expected_bits": "40268233701130f8"
+    },
+    {
+      "dimensions": 8,
+      "round": 7,
+      "position": 2,
+      "method": "selected",
+      "calls": 2097152,
+      "elapsed_ns": 9227700,
+      "expected_bits": "40268233701130f8"
+    },
+    {
+      "dimensions": 31,
+      "round": 7,
+      "position": 1,
+      "method": "selected",
+      "calls": 541200,
+      "elapsed_ns": 5609500,
+      "expected_bits": "c0beb6adf0cb25a6"
+    },
+    {
+      "dimensions": 31,
+      "round": 7,
+      "position": 2,
+      "method": "portable",
+      "calls": 541200,
+      "elapsed_ns": 10240400,
+      "expected_bits": "c0beb6adf0cb25a6"
+    },
+    {
+      "dimensions": 128,
+      "round": 7,
+      "position": 1,
+      "method": "portable",
+      "calls": 131072,
+      "elapsed_ns": 9595700,
+      "expected_bits": "c1342b05ff48af0a"
+    },
+    {
+      "dimensions": 128,
+      "round": 7,
+      "position": 2,
+      "method": "selected",
+      "calls": 131072,
+      "elapsed_ns": 2194500,
+      "expected_bits": "c1342b05ff48af0a"
+    },
+    {
+      "dimensions": 384,
+      "round": 7,
+      "position": 1,
+      "method": "selected",
+      "calls": 43690,
+      "elapsed_ns": 2287800,
+      "expected_bits": "4146139163ccbfbf"
+    },
+    {
+      "dimensions": 384,
+      "round": 7,
+      "position": 2,
+      "method": "portable",
+      "calls": 43690,
+      "elapsed_ns": 9816700,
+      "expected_bits": "4146139163ccbfbf"
+    },
+    {
+      "dimensions": 768,
+      "round": 7,
+      "position": 1,
+      "method": "portable",
+      "calls": 21845,
+      "elapsed_ns": 9904300,
+      "expected_bits": "4153973c3c09aecc"
+    },
+    {
+      "dimensions": 768,
+      "round": 7,
+      "position": 2,
+      "method": "selected",
+      "calls": 21845,
+      "elapsed_ns": 2348300,
+      "expected_bits": "4153973c3c09aecc"
+    },
+    {
+      "dimensions": 16384,
+      "round": 8,
+      "position": 1,
+      "method": "selected",
+      "calls": 1024,
+      "elapsed_ns": 2456300,
+      "expected_bits": "c17af5f128a926d0"
+    },
+    {
+      "dimensions": 16384,
+      "round": 8,
+      "position": 2,
+      "method": "portable",
+      "calls": 1024,
+      "elapsed_ns": 9999100,
+      "expected_bits": "c17af5f128a926d0"
+    },
+    {
+      "dimensions": 4,
+      "round": 8,
+      "position": 1,
+      "method": "portable",
+      "calls": 4194304,
+      "elapsed_ns": 33962600,
+      "expected_bits": "c034ce4fd9dea900"
+    },
+    {
+      "dimensions": 4,
+      "round": 8,
+      "position": 2,
+      "method": "selected",
+      "calls": 4194304,
+      "elapsed_ns": 35510900,
+      "expected_bits": "c034ce4fd9dea900"
+    },
+    {
+      "dimensions": 8,
+      "round": 8,
+      "position": 1,
+      "method": "selected",
+      "calls": 2097152,
+      "elapsed_ns": 7837300,
+      "expected_bits": "40268233701130f8"
+    },
+    {
+      "dimensions": 8,
+      "round": 8,
+      "position": 2,
+      "method": "portable",
+      "calls": 2097152,
+      "elapsed_ns": 20850000,
+      "expected_bits": "40268233701130f8"
+    },
+    {
+      "dimensions": 31,
+      "round": 8,
+      "position": 1,
+      "method": "portable",
+      "calls": 541200,
+      "elapsed_ns": 10110900,
+      "expected_bits": "c0beb6adf0cb25a6"
+    },
+    {
+      "dimensions": 31,
+      "round": 8,
+      "position": 2,
+      "method": "selected",
+      "calls": 541200,
+      "elapsed_ns": 5465100,
+      "expected_bits": "c0beb6adf0cb25a6"
+    },
+    {
+      "dimensions": 128,
+      "round": 8,
+      "position": 1,
+      "method": "selected",
+      "calls": 131072,
+      "elapsed_ns": 2156600,
+      "expected_bits": "c1342b05ff48af0a"
+    },
+    {
+      "dimensions": 128,
+      "round": 8,
+      "position": 2,
+      "method": "portable",
+      "calls": 131072,
+      "elapsed_ns": 9616100,
+      "expected_bits": "c1342b05ff48af0a"
+    },
+    {
+      "dimensions": 384,
+      "round": 8,
+      "position": 1,
+      "method": "portable",
+      "calls": 43690,
+      "elapsed_ns": 9890800,
+      "expected_bits": "4146139163ccbfbf"
+    },
+    {
+      "dimensions": 384,
+      "round": 8,
+      "position": 2,
+      "method": "selected",
+      "calls": 43690,
+      "elapsed_ns": 2284500,
+      "expected_bits": "4146139163ccbfbf"
+    },
+    {
+      "dimensions": 768,
+      "round": 8,
+      "position": 1,
+      "method": "selected",
+      "calls": 21845,
+      "elapsed_ns": 2383500,
+      "expected_bits": "4153973c3c09aecc"
+    },
+    {
+      "dimensions": 768,
+      "round": 8,
+      "position": 2,
+      "method": "portable",
+      "calls": 21845,
+      "elapsed_ns": 9890300,
+      "expected_bits": "4153973c3c09aecc"
+    },
+    {
+      "dimensions": 1536,
+      "round": 8,
+      "position": 1,
+      "method": "portable",
+      "calls": 10922,
+      "elapsed_ns": 9967000,
+      "expected_bits": "41406edb8c4f8f6d"
+    },
+    {
+      "dimensions": 1536,
+      "round": 8,
+      "position": 2,
+      "method": "selected",
+      "calls": 10922,
+      "elapsed_ns": 2413800,
+      "expected_bits": "41406edb8c4f8f6d"
+    }
+  ]
+}

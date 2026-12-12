@@ -1,6 +1,6 @@
 # Local release packaging
 
-Build Windows and Linux from the same committed revision. Use the Rust version in the CI workflow, Python 3.12 or later and the native C and CMake toolchain required by the server dependencies. On Linux, install the static C and C++ runtime archives for the target. A Debian Rust build image includes these archives.
+Build Windows and Linux from the same committed revision. For 0.4.0-rc.1 the binary revision is `2fd7e595` and the measurement file is `release-2fd7e595.json`. Package from the subsequent distribution commit containing the reports. Use the Rust version in the CI workflow, Python 3.12 or later and the native C and CMake toolchain required by the server dependencies. On Linux, install the static C and C++ runtime archives for the target. A Debian Rust build image includes these archives.
 
 ## Windows x64
 

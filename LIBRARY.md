@@ -33,6 +33,33 @@ A device connection index can keep the revision returned by `put` and use `remov
 | `http` | The `rivet-http` REST adapter |
 | `uring` | Linux `io_uring` worker wakeups |
 
+## Typed binary tables
+
+The 0.4 source tree exports `rivet_kv::kernel` with default features disabled. Use this API for binary keys and batches. The original cloneable `Rivet` API above accepts string keys. Each instance has its own entries and history.
+
+```rust
+use rivet_kv::{Bytes, kernel::{Item, Operation, Store, Value}};
+use std::num::NonZeroUsize;
+
+fn update(epoch: Bytes) -> Result<(), Box<dyn std::error::Error>> {
+    let mut table = Store::new(NonZeroUsize::new(128).unwrap(), epoch.clone());
+    let key = Bytes::from_static(b"user\0visits");
+    let changes = [
+        Item::new(key.clone(), Operation::Add(2)).at(0),
+        Item::new(key.clone(), Operation::Get),
+    ];
+    let replies = table.execute(&epoch, &changes)?;
+    assert_eq!(replies[1].value, Value::Bytes("2".into()));
+    assert_eq!(table.get(&key).unwrap().revision, 1);
+    assert_eq!(table.changes_since(0).unwrap().count(), 1);
+    Ok(())
+}
+```
+
+Supply a fresh, nonempty epoch of at most 128 bytes for every new history. The capacity limits the change ring. The live keyspace grows independently. `Store::get` borrows an entry, and typed GET outcomes share the value buffer. Use one owner per store or synchronize access externally. An empty request epoch skips the history check for unguarded items. Revision zero means the key must be absent. An item observes all preceding staged mutations. A conflict or arithmetic failure rejects the whole batch. A lagged cursor needs a fresh snapshot of the application data.
+
+The [RVT/2 format](RVT2.md) specifies limits, operation results and errors. The optional `rvt2` feature adds the network codec and synchronous client. The `native-server` feature adds the standalone executable. Neither feature enables the command dispatcher.
+
 ## Concurrency and retention
 
 Readers share a read lock. Writers take one write lock for the map update, the next revision and the ring slot, so each successful mutation produces exactly one ordered change. `create` returns the existing entry on conflict. `take` atomically removes and returns a value. A removal event carries `None`.

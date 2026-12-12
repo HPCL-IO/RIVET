@@ -1,4 +1,12 @@
-# RIVET 0.3.0-rc.5
+# RIVET 0.4.0-rc.1
+
+The native listener now accepts RVT/2 alongside RVT/1. The new protocol carries ordered, atomic batches for one database, with an optional epoch and a revision guard per item. GET, PUT, DELETE, ADD and DOT use a common [typed execution kernel](LIBRARY.md#typed-binary-tables). The wire codec can borrow large response payloads during scatter/gather writes. Dense binary32 dot products select an AVX2 path on compatible x86-64 systems and keep the portable reduction order.
+
+Use the full server for persistence, replication, tenant policies, TLS or shared access from Redis clients. Its defaults remain RESP on 6379 and RVT on 6380. Set `RIVET_RESP=off` to omit the RESP socket. Existing RVT/1 commands and client defaults stay available. The [standalone executable](NATIVE.md) runs a separate in-memory keyspace. It assigns each database to an owner and uses CPU affinity and first-touch placement on Linux. Changing executables requires a data migration if existing state must be retained.
+
+The release includes both executables and `rivet-cli` on Linux and Windows. The CLI selects RVT/2 explicitly with `--rvt2`. On the full server it supports TLS and client certificates. Read the [wire specification](RVT2.md), [measurements](benches/RVT2.md) and [verification report](VERIFICATION.md) before deploying. This candidate is packaged locally. It does not change the public release.
+
+## RIVET 0.3.0-rc.5
 
 This candidate expands Redis client compatibility, compact collection storage and stream processing. A stock Redis replica can request a bounded full snapshot with legacy SYNC and consume subsequent changes on a dedicated connection. Native replication remains the path for partial resynchronization and durability acknowledgements.
 

@@ -1,5 +1,34 @@
 # Compatibility and verification
 
+## RIVET 0.4.0-rc.1
+
+The measured production revision is `2fd7e595`. A subsequent test-only move in `e3d35627` put topology tests below the platform declarations to satisfy Windows Clippy. The distribution carries the reports and an additional cluster check. [Binary hashes, commands and test summaries](tests/results/release-2fd7e595.json)
+
+| Platform | Rust tests passed | Opt-in measurements skipped | Integration suites passed | Clippy with warnings denied |
+|---|---:|---:|---:|---|
+| Linux x86-64 | 81 | 2 | 18 | Pass |
+| Windows x64 | 80 | 2 | 14 | Pass |
+
+The Linux-only CPU-list parser test accounts for the different Rust totals. The all-feature workspace and the dedicated kernel, codec, native server, client and server feature builds were checked separately on Linux. The standalone dependency graph contains no Lua, Wasm, Rustls or HTTP implementation. The dedicated build excludes the command dispatcher and both legacy codecs through Cargo features.
+
+[Shared database tests](tests/verify_rvt2.py) checked binary interoperation among RESP2, RESP3, RVT/1 and RVT/2, guarded mutations, expiry, memory rollback, WATCH, tracking, ACL reload, client pause, forced termination, journal replay and startup without a RESP listener. [Replication](tests/verify_rvt2_replication.py) checked a live RIVET follower and stock Redis 8.0.4 follower together. [Cluster checks](tests/verify_cluster.py) exercised local and rejected cross-slot batches on three shards. [CLI checks](tests/verify_rvt2_cli.py) covered TLS, mutual TLS, untrusted certificates, invalid server names and prevention of plaintext fallback.
+
+The [standalone test](tests/verify_native_topology.py) exercised 192 concurrent counter updates, guards, ordering, authorization and capacity limits. Linux tested two pinned workers on one real memory node and a one-CPU deployment. A deterministic topology test covers three uneven synthetic nodes. Multi-socket scaling has not been measured. See the [five-configuration protocol study and paired vector timings](benches/RVT2.md).
+
+### Redis compatibility in the 0.4 candidate
+
+The [initial 93-unit external run](tests/results/redis-8.0.4-2fd7e595.json) matched **1,791 of 2,288 reference passes (78.28%)** on Redis 8.0.4. The 93 reference totals were unchanged from RC5. Only 39 units produced reference passes. The count compares passing test names within each unit, including duplicate names. A passing subset can coexist with errors or early termination in the same unit. It is not a percentage of supported Redis commands.
+
+Three units changed by one match each. The initial string failure reported a 10,001 ms remaining lifetime against a 10,000 ms upper bound. The CLI run missed the interactive empty-result assertion. Consumer-group checks include blocked-client timeouts. A separate [paired recheck](tests/results/redis-8.0.4-2fd7e595-recheck.json) ran the original RC5 binary and the new server side by side in isolated containers using the same Redis tests and timeouts. The matching test names were identical for both binaries in each repeated unit.
+
+| Group | Redis passes | Initial RC5 | Initial 0.4 | Repeat RC5 | Repeat 0.4 |
+|---|---:|---:|---:|---:|---:|
+| String | 82 | 81 | 80 | 81 | 81 |
+| Interactive CLI | 51 | 41 | 40 | 41 | 41 |
+| Stream consumer groups | 62 | 44 | 43 | 43 | 43 |
+
+All 13 dedicated comparison suites passed against Redis 8.0.4 and 8.10.5. The nine data suites matched 9,623 and 9,705 replies respectively. Each version also passed 44 sorted-set storage transitions. Separate tracking, functions and RESP suites ran on each version. The dedicated comparisons and the upstream matrix measure different workloads. Known gaps in the external suite remain, including scripting, blocking behavior, stream consumer groups and administrative commands.
+
 ## Official Redis functional tests
 
 RC5 at `8ebdd540` matched **1,794 of 2,288 reference passes (78.41%)** in the same 93 Redis 8.0.4 units as RC4. This adds 1,212 matching assertions. All 93 per-unit reference totals were unchanged and no unit lost matches. [Full results and Linux server SHA-256](tests/results/redis-8.0.4-8ebdd540.json)

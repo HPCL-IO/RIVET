@@ -1,6 +1,6 @@
-# RIVET server 0.3.0-rc.5
+# RIVET server 0.4.0-rc.1
 
-One Rust process serves Redis clients on port 6379 and native RVT/1 clients on port 6380. Both listeners share the same binary keyspace, transactions, TTLs, subscriptions and revision ring, so a value written through one protocol is immediately visible through the other. The embedded Rust API remains available for same-process access and optional Linux ring notifications. The HTTP adapter, `rivet-http`, is a separate executable with its own embedded table.
+The full server accepts RESP2 and RESP3 on port 6379, plus RVT/1 and [RVT/2](RVT2.md) on port 6380. Both ports share the same keys, expirations and revision ring. RVT/1 uses the existing command set. RVT/2 supports atomic, typed batches with a separate protocol and error model. The [standalone server](NATIVE.md), embedded store and HTTP adapter each have their own tables.
 
 ## Start
 
@@ -17,7 +17,8 @@ On PowerShell use `.\rivet-server.exe` and `.\rivet-cli.exe`. Build from source 
 | Setting | Default | Meaning |
 |---|---|---|
 | RIVET_REDIS_BIND | 127.0.0.1:6379 | RESP2/3 socket address |
-| RIVET_NATIVE_BIND | 127.0.0.1:6380 | RVT/1 socket address |
+| RIVET_NATIVE_BIND | 127.0.0.1:6380 | RVT/1 and RVT/2 socket address |
+| RIVET_RESP | on | Set to off to disable the RESP listener. The native listener keeps both versions. |
 | RIVET_PASSWORD_FILE | unset | Path to a shared password file. Trailing line breaks are removed. Takes precedence over RIVET_PASSWORD. |
 | RIVET_PASSWORD | unset | Shared default-user password, also supported by the native CLI |
 | RIVET_ACL_FILE | unset | Existing Redis-style user rules file. It supplies the default and named accounts when configured. |
@@ -97,7 +98,7 @@ Build and verify local binary distributions and the OCI archive with the steps i
 The release includes a Linux amd64 OCI image with the two static executables. For a rootless instance, run from a directory containing the OCI archive and the two files from `deploy/`:
 
 ~~~sh
-podman load -i rivet-0.3.0-rc.5-linux-amd64.oci.tar
+podman load -i rivet-0.4.0-rc.1-linux-amd64.oci.tar
 mkdir -p ~/.config/containers/systemd
 cp rivet.container rivet-data.volume ~/.config/containers/systemd/
 systemctl --user daemon-reload
@@ -246,6 +247,24 @@ Pub/Sub follows Redis delivery semantics. Every subscriber has a bounded deliver
 
 RESP commands use binary-safe arrays of bulk strings or Redis inline quoting. A multibulk request accepts at most 1,048,576 items including the command, within the 16 MiB frame limit. Inline commands accept at most 4,096 arguments. Inline arguments support empty quoted strings and double-quoted byte escapes. Native Rust extensions may return RESP3 attributes, binary errors, chunked strings and streamed aggregates with `Reply::Attributed`, `BlobError`, `Chunked` and `Streamed`. RESP2 and RVT/1 receive their corresponding fixed-length values. The frame size limit also applies to streamed replies.
 
+## RVT/2 on the full server
+
+The native port accepts a versioned preface after the optional TLS handshake. Use `rivet-cli --rvt2` for a single operation. The [wire reference and Rust client](RVT2.md) cover multiple operations per batch, pipelining, failure indexes, epochs and revisions. The same CLI trust and client certificate options work with both native versions.
+
+Each batch selects one database from 0 through 15. A single engine lock covers validation and publication. Operations in the batch see earlier writes. A failed operation cancels the planned writes. The planner checks the entire encoded result size before publication. The server uses database savepoints when eviction must be considered. A journal commit covers the batch. Watchers, invalidations, replication, key notifications and persistence see the resulting changes through the shared store. Readers can observe a committed value through any protocol.
+
+| RVT/2 operation | Required command permission | Behavior |
+|---|---|---|
+| GET | GET | Read binary bytes and revision |
+| DOT | GET | Return the dot product of stored and supplied binary32 vectors |
+| PUT | SET | Replace the key and clear its TTL |
+| ADD | INCRBY | Change an integer and retain the TTL |
+| DELETE | DEL | Remove the key if present |
+
+A revision guard also requires read permission on its key. Switching databases requires SELECT. On a multi-tenant listener, authenticate with `tenant/user` as the first request. Each item consumes one unit of the tenant's operation budget. A connection stays bound to its tenant. Replicas reject writes. In cluster mode use database zero and local keys in one accepted slot. A batch that needs forwarding returns `Unavailable`. The client is responsible for routing.
+
+Set `RIVET_RESP=off` before starting the process to omit port 6379. Legacy RVT/1 commands, including administrative commands, remain available under their usual ACLs. Live socket handoff requires both listeners and does not transfer RVT/2 sessions. Drain RVT/2 connections before attempting a live upgrade. Command counters and MONITOR describe the command dispatcher. Use [protocol measurements](benches/RVT2.md) to measure native batches directly.
+
 ## RVT/1 and Rust
 
 Enable the lightweight `client` feature for the Rust TCP client. Writes sent through a Redis client are visible here and vice versa.
@@ -389,7 +408,7 @@ The functions test replaces all libraries on its disposable reference server. It
 
 ## Linux network backend
 
-On Linux, build with `cargo build --release --features uring-network,client` and set `RIVET_NETWORK_BACKEND=io_uring` to run both TCP listeners on kernel completion rings. Each listener owns an I/O thread. The RESP and RVT/1 session handlers, TLS settings and connection quotas are shared with the default Tokio backend. The OS must permit creation of an io_uring instance.
+On Linux, build with `cargo build --release --features uring-network,client` and set `RIVET_NETWORK_BACKEND=io_uring` to run both TCP listeners on kernel completion rings. Each listener owns an I/O thread. The RESP, RVT/1 and RVT/2 session handlers, TLS settings and connection quotas are shared with the default Tokio backend. The OS must permit creation of an io_uring instance.
 
 When the process is pinned to a single CPU or has `TOKIO_WORKER_THREADS=1`, the standalone binary runs its I/O and connection tasks on the current thread. A dedicated deployment can set `RIVET_NETWORK_POLL_US` from 0 to 1000. Two reads within that interval start a burst. During a burst the single-threaded reactor checks for more work for up to the configured interval after each read. It sleeps between bursts. The default of 0 uses ordinary OS wakeups. Sustained load can consume the entire dedicated CPU with polling enabled. The setting applies to current-thread runtimes. See [measured load and latency](benches/RESP_RYZEN.md).
 

@@ -28,6 +28,10 @@ Set `RIVET_PGO_CACHE` to choose the parent directory for the Cargo targets. The 
 
 For container builds, set `RIVET_PGO_TARGET_MOUNT` to a fixed absolute path on a fresh disposable target volume for each stage. A private copy or overlay of the standard static build cache at that path reuses dependencies. `CARGO_NET_OFFLINE=true` works with a populated registry. `LLVM_PROFDATA` selects a matching merger installed outside rustup. A fixed `RUSTC_WORKSPACE_WRAPPER` path may point to a copy of the supplied `rustc.sh` in an isolated release builder.
 
+## 0.4.0-rc.1 profile
+
+Product `2fd7e595` uses Rust 1.96.1 and four protocols. The trainer validated 172,800 operations including 21,600 PUTs and 21,600 GETs in RVT/2 batches. The compiler reported 19,971 functions and 234,353 counter blocks. To use the measured profile, check out the product revision in a second directory, decompress the [compiler profile](profiles/2fd7e595/training.profdata.xz) into a fresh work directory as `training.profdata` and invoke the `use` stage there with the same build environment. The decompressed SHA-256 is `bd344b6d1bdf4ab89ddf7e88c2c21ec4df7292d80ea3fc869d101eea67f22671`. The matching [command counts](profiles/2fd7e595/training.json) describe training. [Runtime measurements](../../benches/RVT2.md) use a separate client and workload.
+
 ## Frozen RC4 profile
 
 The Linux server at `9f918891` used the same Rust 1.96.1 training workload. The trainer checked 129,600 responses on three protocols. The merged profile contains 18,726 functions and 213,558 counter blocks. [Command counts](profiles/9f918891/training.json) · [Compiler profile](profiles/9f918891/training.profdata.xz)

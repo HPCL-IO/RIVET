@@ -14,6 +14,7 @@ from redis.exceptions import AskError, MovedError
 from redis.cluster import key_slot
 from verify_network import port, wait_for
 from verify_tracking import Wire
+from verify_native_topology import Client as Typed, batch, blob, item
 
 
 def verify(exe):
@@ -79,6 +80,19 @@ def verify(exe):
                     if (k := f"{{s{n}}}:v".encode()) and key_slot(k) * 3 // 16384 == i
                 )
             )
+        for i, k in enumerate(keys):
+            local = k + b":local"
+            remote = keys[(i + 1) % len(keys)] + b":remote"
+            with Typed(ports[i + 3]) as native:
+                put = item(2, local, blob(b"one"))
+                assert native.request(batch(1, 0, put, item(1, local)))[1][1][2] == b"one"
+                assert cluster.get(local) == b"one"
+                assert native.request(batch(2, 0, item(1, remote)))[1] == (0xffffffff, 9)
+                assert native.request(batch(3, 1, put))[1] == (0xffffffff, 1)
+                cross = batch(4, 0, item(3, local), item(2, remote, blob(b"two")))
+                assert native.request(cross)[1] == (0xffffffff, 9)
+                assert cluster.get(local) == b"one" and cluster.get(remote) is None
+                assert native.request(batch(5, 0, item(3, local)))[1][0][1] == 3
         for i, k in enumerate(keys):
             assert cluster.set(k, str(i))
             assert clients[i].execute_command("CLUSTER", "KEYSLOT", k) == key_slot(k)
@@ -282,7 +296,7 @@ def verify(exe):
             b"after restart" in data and b"cdc1." not in data and b"cdc2." not in data
         )
     print(
-        "Three primaries, hash tags, MOVED/ASK, atomic migration, cross-shard rollback, concurrent Lua, batched feed and crash restart passed."
+        "Three primaries, RVT/2 slot checks, hash tags, MOVED/ASK, atomic migration, cross-shard rollback, concurrent Lua, batched feed and crash restart passed."
     )
 
 
