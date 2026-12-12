@@ -32,6 +32,21 @@ def verify(condition, detail):
     if not condition:
         raise ValueError(detail)
 
+
+def exclude_build_paths(binaries, roots):
+    patterns = set()
+    for root in roots:
+        normalized = str(root).replace("\\", "/").rstrip("/")
+        if not normalized or normalized.endswith(":"):
+            continue
+        for prefix in (normalized + "/", normalized.replace("/", "\\") + "\\"):
+            for encoding in ("utf-8", "utf-16-le"):
+                patterns.add(prefix.encode(encoding).lower())
+    for name, data in binaries.items():
+        folded = data.lower()
+        if any(prefix in folded for prefix in patterns):
+            raise ValueError(f"builder path present in release executable: {name}")
+
 def tar(entries):
     buf = io.BytesIO()
     with tarfile.open(fileobj=buf, mode="w") as archive:
@@ -192,6 +207,8 @@ def main():
     p.add_argument("--windows", type=Path, required=True)
     p.add_argument("--linux", type=Path, required=True)
     p.add_argument("--out", type=Path, required=True)
+    p.add_argument("--exclude-build-path", action="append", default=[], metavar="PATH",
+                   help="reject an additional build machine path in any executable (repeatable)")
     a = p.parse_args()
     revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
     sources, executable = source_tree(revision)
@@ -209,6 +226,7 @@ def main():
     sources["SOURCE-REVISION"] = docs["SOURCE-REVISION"]
     windows = {n + ".exe": (a.windows / (n + ".exe")).read_bytes() for n in ("rivet-server", "rivet-cli")}
     linux = {n: (a.linux / n).read_bytes() for n in ("rivet-server", "rivet-cli")}
+    exclude_build_paths(windows | linux, [Path.home(), *a.exclude_build_path])
     for data in windows.values():
         portable_pe(data)
     for data in linux.values():
