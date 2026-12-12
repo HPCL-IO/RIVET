@@ -52,3 +52,15 @@ The following tests start processes on private endpoints. Tests with a reference
 | Deployment | Roll out a primary and two replicas with mutual TLS in Kubernetes and restore persistent data after pod replacement. The Windows service check installs, starts, stops and removes a temporary service and requires an administrator | [Kubernetes](tests/verify_kubernetes.py) · [Windows SCM](tests/verify_windows_service.ps1) · [Package verification](RELEASING.md) |
 
 The [server guide](SERVER.md), [network shard guide](ha/SHARDING.md) and [quorum guide](ha/README.md) specify command coverage, retention windows and transaction size limits for each deployment mode.
+
+
+## Source revisions for earlier measurements
+
+Image tags and raw reports retain the identifiers used on the test host. The corresponding commits below have identical Git trees and are present in the delivery history.
+
+| Measurement | Test host revision | Checkout |
+| --- | --- | --- |
+| Earlier comparison with 93 upstream units | `ced36dd` | `f81f2a95` |
+| Data comparisons, upstream tests and repeated workload | `e579006` | `cd2d72c2` |
+| Encrypted snapshot server and measurement script | `188ef4c`, `ae96b4a` | `7f970173`, `3b3966f2` |
+| Three Sentinels, four CDC destinations and network-shard transactions | `4f5d0bb` | `0f7f6251` |
