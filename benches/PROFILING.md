@@ -83,3 +83,15 @@ At `5c5d4c0`, the same compilation trial yielded these medians. PGO won all four
 | 16,384 keys, 256 bytes, P1, 150,000 per command | 2 | 54,124 | 47,184 | 69,229 | 74,194 |
 
 Callgrind counted 106,276,583 ordinary and 77,696,226 PGO instructions for 20,000 SET requests. It counted 76,231,989 ordinary and 54,665,146 PGO instructions for the same number of GETs. The ordinary and PGO text sections matched their symbolized copies, with SHA-256 `9a111ac863986f136621be1e508886f4e497e4d7eb4ca87294b52fe808833479` and `e77f7f3b83ba9f2318a81fa0acd533aa044fbec340431e1608d5205d9c6666e6` respectively. [Ordinary SET](results/profile-5c5d4c0/ordinary-set.callgrind.gz) · [Ordinary GET](results/profile-5c5d4c0/ordinary-get.callgrind.gz) · [PGO SET](results/profile-5c5d4c0/pgo-set.callgrind.gz) · [PGO GET](results/profile-5c5d4c0/pgo-get.callgrind.gz)
+
+## Release instruction counts
+
+The Linux RC2 release uses the profile-guided server from `2d200d0`, SHA-256 `8cf78ee1a9be8ea66930c1bf2a257a39c864c54b00008e4fb8467f71ee6dd03b`. Its text section matched its symbolized copy at `3ec318be010ad7aacf712bfd64ec35a6e1a763af9ae801e01c72ccb0c61efc11`. The ordinary build matched its own symbolized copy at `4770c2ae01e1343b3d16d4d7a4fea941416c73952d802c23296aad7781a3dfc0`. All three profiles below use 20,000 requests per command with P16, eight clients, 1,024 warm keys and 64-byte values.
+
+| Linux server | SET instructions | SET per requested operation | GET instructions | GET per requested operation |
+|---|---:|---:|---:|---:|
+| RC1 production | 267,489,872 | 13,374 | 154,006,926 | 7,700 |
+| RC2 ordinary | 106,056,250 | 5,303 | 76,028,718 | 3,801 |
+| RC2 production, PGO | 78,144,715 | 3,907 | 54,751,405 | 2,738 |
+
+RC2 production executed 70.79% fewer SET instructions and 64.45% fewer GET instructions than RC1 for this workload. PGO accounted for a further 26.32% reduction for SET and 27.99% for GET relative to the ordinary RC2 build. Compiler inlining changes the attribution of individual functions, so compare total instructions across toolchain variants. [Ordinary SET](results/profile-2d200d0/ordinary-set.callgrind.gz) · [Ordinary GET](results/profile-2d200d0/ordinary-get.callgrind.gz) · [Production SET](results/profile-2d200d0/pgo-set.callgrind.gz) · [Production GET](results/profile-2d200d0/pgo-get.callgrind.gz)
