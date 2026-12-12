@@ -349,7 +349,8 @@ mod tests {
         assert_eq!(e.replication.revision, 1);
         assert_eq!(s.last_replication, 1);
         s.id = 2;
-        let Reply::Bulk(list) = e.client_list(&s, &[], false).unwrap() else {
+        let replies = run(&mut e, &mut s, Op::Client, &[b"LIST"], false);
+        let Reply::Bulk(list) = &replies[0] else {
             panic!()
         };
         assert!(list.windows(9).any(|part| part == b" cmd=get "));
