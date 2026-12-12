@@ -25,10 +25,20 @@ impl Engine {
         let (lo, hi) = (a.min(b) as usize, a.max(b) as usize);
         let (left, right) = self.dbs.split_at_mut(hi);
         let (a, b) = (&mut left[lo], &mut right[0]);
-        // SWAPDB examines both keyspaces. Resolve passive expiry even if
-        // the periodic expiration cycle is suspended.
-        a.expire_due(now, usize::MAX);
-        b.expire_due(now, usize::MAX);
+        if self.active_expire {
+            a.expire_due(now, usize::MAX);
+            b.expire_due(now, usize::MAX);
+        } else {
+            // Resolve incoming values observed by WATCH. Other stale entries
+            // must move with their deadlines so a later lookup propagates DEL
+            // in the destination database.
+            for key in a.watches.keys() {
+                b.expire_key(key, now);
+            }
+            for key in b.watches.keys() {
+                a.expire_key(key, now);
+            }
+        }
         let keys: BTreeSet<_> = a
             .data
             .entries
