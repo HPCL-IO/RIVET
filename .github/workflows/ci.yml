@@ -29,9 +29,9 @@ jobs:
       - name: Format
         run: cargo fmt --all -- --check
       - name: Clippy
-        run: cargo clippy --locked --all-features --all-targets -- -D warnings
+        run: cargo clippy --locked --workspace --all-features --all-targets -- -D warnings
       - name: Test
-        run: cargo test --locked --all-features
+        run: cargo test --locked --workspace --all-features
       - name: Windows Service Control Manager
         if: runner.os == 'Windows'
         shell: pwsh
@@ -55,6 +55,12 @@ jobs:
           trap 'docker rm -f rivet-functions-reference' EXIT
           "$RUNNER_TEMP/rivet-functions/bin/python" tests/verify_functions.py --server target/debug/rivet-server --disposable-redis-port 16379
           "$RUNNER_TEMP/rivet-functions/bin/python" tests/verify_acl.py --server target/debug/rivet-server --disposable-redis-port 16379
+          "$RUNNER_TEMP/rivet-functions/bin/python" tests/verify_resp.py --server target/debug/rivet-server --redis-port 16379
+          "$RUNNER_TEMP/rivet-functions/bin/python" tests/verify_admin.py --server target/debug/rivet-server
+          "$RUNNER_TEMP/rivet-functions/bin/python" tests/verify_cluster.py --server target/debug/rivet-server
+          for family in data sorted streams field_expiry json series probabilistic vectors search; do
+            "$RUNNER_TEMP/rivet-functions/bin/python" "tests/verify_$family.py" --server target/debug/rivet-server --reference-port 16379
+          done
           "$RUNNER_TEMP/rivet-functions/bin/python" tests/verify_tenants.py --server target/debug/rivet-server
           rustup target add wasm32-unknown-unknown
           "$RUNNER_TEMP/rivet-functions/bin/python" tests/verify_wasm.py --server target/debug/rivet-server
