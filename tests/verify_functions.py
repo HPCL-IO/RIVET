@@ -28,9 +28,11 @@ redis.register_function{
     return redis.call('set',keys[1],'changed')
   end
 }
-local previous_call
+local previous_call, previous_pack
 redis.register_function('cached_call', function()
   previous_call = previous_call or redis.call
+  previous_pack = previous_pack or cmsgpack.pack
+  assert(previous_pack(9) == string.char(9))
   return previous_call('ping')
 end)
 """
@@ -178,6 +180,8 @@ def check(server, reference, root, journal):
         db.execute_command("EVAL", "return redis.error_reply('rollback')", 0)
         expect_error(lambda: db.execute_command("EXEC"), "rollback")
         assert other.get("lua:db") == b"cross"
+        time.sleep(0.12)
+        assert db.fcall("cached_call", 0) == b"PONG"
         expect_error(lambda: db.execute_command("SELECT", 16))
         assert b"db16" not in db.info("keyspace") and "db16" not in db.info("keyspace")
         other.set("fixture", "other")

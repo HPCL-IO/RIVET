@@ -1,3 +1,4 @@
+use super::Work;
 use mlua::{Error, Lua, MultiValue, Result, Table, Value};
 
 const MAX_BYTES: usize = 16 * 1024 * 1024;
@@ -48,10 +49,8 @@ fn length(out: &mut Vec<u8>, kind: u8, count: usize) -> Result<()> {
     }
 }
 
-fn pack(out: &mut Vec<u8>, v: Value, depth: usize, budget: &mut usize) -> Result<()> {
-    *budget = budget
-        .checked_sub(1)
-        .ok_or_else(|| Error::runtime("too many MessagePack items"))?;
+fn pack(out: &mut Vec<u8>, v: Value, depth: usize, budget: &mut Work) -> Result<()> {
+    budget.consume()?;
     match v {
         Value::Boolean(v) => append(out, &[if v { 0xc3 } else { 0xc2 }]),
         Value::Integer(n) => integer(out, n),
@@ -71,29 +70,27 @@ fn pack(out: &mut Vec<u8>, v: Value, depth: usize, budget: &mut usize) -> Result
             let mut count = 0usize;
             let mut max = 0;
             let mut array = true;
-            for pair in t.clone().pairs::<Value, Value>() {
-                let (key, _) = pair?;
+            t.for_each::<Value, Value>(|key, _| {
                 count += 1;
-                if count > *budget {
+                budget.check(count)?;
+                if count > budget.left {
                     return Err(Error::runtime("too many MessagePack items"));
                 }
                 match key {
                     Value::Integer(n) if n > 0 => max = max.max(n as usize),
                     _ => array = false,
                 }
-            }
+                Ok(())
+            })?;
             if array && max == count {
                 length(out, 0x90, count)?;
-                for i in 1..=count {
-                    pack(out, t.raw_get(i)?, depth + 1, budget)?;
-                }
+                t.for_each_value::<Value>(|v| pack(out, v, depth + 1, budget))?;
             } else {
                 length(out, 0x80, count)?;
-                for pair in t.pairs::<Value, Value>() {
-                    let (k, v) = pair?;
+                t.for_each::<Value, Value>(|k, v| {
                     pack(out, k, depth + 1, budget)?;
-                    pack(out, v, depth + 1, budget)?;
-                }
+                    pack(out, v, depth + 1, budget)
+                })?;
             }
             Ok(())
         }
@@ -103,7 +100,7 @@ fn pack(out: &mut Vec<u8>, v: Value, depth: usize, budget: &mut usize) -> Result
 
 struct Reader<'a> {
     bytes: &'a [u8],
-    items: usize,
+    items: Work,
 }
 
 impl<'a> Reader<'a> {
@@ -119,10 +116,10 @@ impl<'a> Reader<'a> {
         Ok(self.take(N)?.try_into().expect("fixed read length"))
     }
     fn value(&mut self, lua: &Lua, depth: usize) -> Result<Value> {
-        if depth > 64 || self.items == 0 {
+        if depth > 64 {
             return Err(Error::runtime("MessagePack value exceeds limits"));
         }
-        self.items -= 1;
+        self.items.consume()?;
         let tag = self.fixed::<1>()?[0];
         Ok(match tag {
             0x00..=0x7f => Value::Integer(tag.into()),
@@ -158,7 +155,7 @@ impl<'a> Reader<'a> {
                 let slots = size
                     .checked_mul(if map { 2 } else { 1 })
                     .ok_or_else(|| Error::runtime("invalid MessagePack length"))?;
-                if slots > self.bytes.len() || slots > self.items {
+                if slots > self.bytes.len() || slots > self.items.left {
                     return Err(Error::runtime("invalid MessagePack length"));
                 }
                 let t = if map {
@@ -195,7 +192,7 @@ fn unpack(
         bytes: data
             .get(offset..)
             .ok_or_else(|| Error::runtime("offset out of bounds"))?,
-        items: MAX_ITEMS,
+        items: Work::new(lua, MAX_ITEMS)?,
     };
     let mut values = MultiValue::new();
     while !reader.bytes.is_empty() && limit.is_none_or(|n| values.len() < n) {
@@ -223,7 +220,7 @@ pub(super) fn library(lua: &Lua) -> Result<Table> {
                 return Err(Error::runtime("pack needs an argument"));
             }
             let mut buf = Vec::new();
-            let mut budget = MAX_ITEMS;
+            let mut budget = Work::new(lua, MAX_ITEMS)?;
             for v in values {
                 pack(&mut buf, v, 0, &mut budget)?;
             }

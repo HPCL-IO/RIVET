@@ -57,21 +57,71 @@ pub(super) struct Call<'a> {
     pub declared_only: bool,
 }
 
+#[derive(Clone)]
+struct Deadline {
+    state: Option<Arc<AtomicU8>>,
+    end: Instant,
+}
+
+impl Deadline {
+    fn current(lua: &Lua) -> mlua::Result<Self> {
+        lua.app_data_ref::<Self>()
+            .as_deref()
+            .cloned()
+            .ok_or_else(|| mlua::Error::runtime("script context is inactive"))
+    }
+    fn check(&self) -> mlua::Result<()> {
+        if self.state.as_ref().is_some_and(|s| Execution::killed(s)) {
+            return Err(mlua::Error::runtime("Script killed by user"));
+        }
+        if Instant::now() >= self.end {
+            return Err(mlua::Error::runtime(if self.state.is_some() {
+                "script time limit exceeded"
+            } else {
+                "FUNCTION LOAD timeout"
+            }));
+        }
+        Ok(())
+    }
+}
+
+struct Work {
+    left: usize,
+    deadline: Deadline,
+}
+
+impl Work {
+    fn new(lua: &Lua, limit: usize) -> mlua::Result<Self> {
+        let deadline = Deadline::current(lua)?;
+        deadline.check()?;
+        Ok(Self {
+            left: limit,
+            deadline,
+        })
+    }
+    fn check(&self, position: usize) -> mlua::Result<()> {
+        if position.is_multiple_of(1024) {
+            self.deadline.check()?;
+        }
+        Ok(())
+    }
+    fn consume(&mut self) -> mlua::Result<()> {
+        self.left = self
+            .left
+            .checked_sub(1)
+            .ok_or_else(|| mlua::Error::runtime("script value count exceeds limit"))?;
+        self.check(self.left)
+    }
+}
+
 fn time_limit(lua: &Lua, state: Option<Arc<AtomicU8>>, end: Instant) -> mlua::Result<()> {
+    let deadline = Deadline { state, end };
+    lua.set_app_data(deadline.clone());
     lua.set_hook(
         HookTriggers::new().every_nth_instruction(1000),
         move |_, _| {
-            if state.as_ref().is_some_and(|s| Execution::killed(s)) {
-                Err(mlua::Error::runtime("Script killed by user"))
-            } else if Instant::now() > end {
-                Err(mlua::Error::runtime(if state.is_some() {
-                    "script time limit exceeded"
-                } else {
-                    "FUNCTION LOAD timeout"
-                }))
-            } else {
-                Ok(VmState::Continue)
-            }
+            deadline.check()?;
+            Ok(VmState::Continue)
         },
     )
 }
@@ -129,6 +179,11 @@ impl Vm {
         meta.raw_set("__metatable", false)?;
         env.set_metatable(Some(meta))?;
         Ok(Self { lua, globals, env })
+    }
+    pub(super) fn memory_bytes(&self) -> usize {
+        self.lua
+            .used_memory()
+            .saturating_add(json::retained(&self.lua))
     }
     pub fn compile(&self, code: &[u8]) -> mlua::Result<Function> {
         self.lua
@@ -206,8 +261,8 @@ impl Vm {
         Ok(api)
     }
     pub fn invoke(&self, call: Call<'_>, callback: &Function) -> mlua::Result<Reply> {
-        if let Some(free) = call.free {
-            let used = self.lua.used_memory() as u64;
+        let cap = if let Some(free) = call.free {
+            let used = self.memory_bytes() as u64;
             let limit = if matches!(call.op, Op::Fcall | Op::FcallRo) {
                 free.saturating_add(used)
             } else {
@@ -218,9 +273,11 @@ impl Vm {
                     "OOM Lua exceeds the tenant memory quota",
                 ));
             }
-            self.lua
-                .set_memory_limit(limit.min(16 * 1024 * 1024) as usize)?;
-        }
+            limit.min(16 * 1024 * 1024) as usize
+        } else {
+            16 * 1024 * 1024
+        };
+        json::set_limit(&self.lua, cap)?;
         for name in [
             "tonumber", "tostring", "type", "pairs", "ipairs", "next", "unpack", "select",
             "assert", "error", "table", "math", "string", "rawget", "rawequal",
@@ -231,14 +288,21 @@ impl Vm {
             };
             self.globals.raw_set(name, value)?;
         }
-        self.globals
-            .raw_set("cjson", self.readonly(json::library(&self.lua)?, false)?)?;
-        self.globals.raw_set(
-            "cmsgpack",
-            self.readonly(msgpack::library(&self.lua)?, false)?,
-        )?;
-        self.globals
-            .raw_set("bit", self.readonly(bit::library(&self.lua)?, false)?)?;
+        if self.globals.raw_get::<Value>("cjson")? == Value::Nil {
+            self.globals
+                .raw_set("cjson", self.readonly(json::library(&self.lua)?, false)?)?;
+            json::set_limit(&self.lua, cap)?;
+        }
+        if self.globals.raw_get::<Value>("cmsgpack")? == Value::Nil {
+            self.globals.raw_set(
+                "cmsgpack",
+                self.readonly(msgpack::library(&self.lua)?, false)?,
+            )?;
+        }
+        if self.globals.raw_get::<Value>("bit")? == Value::Nil {
+            self.globals
+                .raw_set("bit", self.readonly(bit::library(&self.lua)?, false)?)?;
+        }
         let globals = self.globals.clone();
         let get_meta = self.lua.globals().raw_get::<Function>("getmetatable")?;
         self.globals.raw_set(
@@ -274,16 +338,13 @@ impl Vm {
         time_limit(&self.lua, Some(execution.state()), deadline)?;
         for method in ["pcall", "xpcall"] {
             let protected = self.lua.globals().raw_get::<Function>(method)?;
-            let state = execution.state();
             self.globals.raw_set(
                 method,
-                self.lua.create_function(move |_, args: MultiValue| {
+                self.lua.create_function(move |lua, args: MultiValue| {
+                    let deadline = Deadline::current(lua)?;
+                    deadline.check()?;
                     let values = protected.call::<MultiValue>(args)?;
-                    if Execution::killed(&state) || Instant::now() >= deadline {
-                        return Err(mlua::Error::runtime(
-                            "script time limit exceeded or script killed",
-                        ));
-                    }
+                    deadline.check()?;
                     Ok(values)
                 })?,
             )?;
@@ -563,8 +624,12 @@ impl Vm {
             };
             from_lua(value, 0, &mut (16 * 1024 * 1024), resp3.get())
         });
+        let result = reply.and_then(|value| {
+            Deadline::current(&self.lua)?.check()?;
+            Ok(value)
+        });
         execution.finish()?;
-        reply
+        result
     }
 }
 

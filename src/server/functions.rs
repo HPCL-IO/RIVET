@@ -283,12 +283,12 @@ impl Library {
 pub(super) struct Catalog(BTreeMap<String, Arc<Library>>);
 impl Catalog {
     pub(super) fn vm_bytes(&self) -> usize {
-        self.0.values().map(|l| l.vm.lua.used_memory()).sum()
+        self.0.values().map(|l| l.vm.memory_bytes()).sum()
     }
     pub fn memory_bytes(&self) -> u64 {
         self.0
             .values()
-            .map(|lib| (lib.vm.lua.used_memory() as u64).saturating_add(lib.source.len() as u64))
+            .map(|lib| (lib.vm.memory_bytes() as u64).saturating_add(lib.source.len() as u64))
             .fold(0, u64::saturating_add)
     }
     pub fn publish_counts(&self, running: &super::scripts::Running) {
@@ -317,13 +317,13 @@ impl Catalog {
             return Err(format!("ERR Library '{}' already exists", lib.name));
         }
         let mut size = lib.source.len();
-        let mut vm_bytes = lib.vm.lua.used_memory() as u64;
+        let mut vm_bytes = lib.vm.memory_bytes() as u64;
         for (name, existing) in &self.0 {
             if *name == key {
                 continue;
             }
             size += existing.source.len();
-            vm_bytes = vm_bytes.saturating_add(existing.vm.lua.used_memory() as u64);
+            vm_bytes = vm_bytes.saturating_add(existing.vm.memory_bytes() as u64);
             if let Some(collision) = lib
                 .functions
                 .keys()

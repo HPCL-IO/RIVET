@@ -1,3 +1,4 @@
+use super::Work;
 use mlua::{Error, Lua, Result, Table, Value};
 use parking_lot::Mutex;
 use std::{io::Write, sync::Arc};
@@ -11,6 +12,7 @@ struct Settings {
     invalid: bool,
     keep: bool,
     buffer: Vec<u8>,
+    vm_limit: usize,
 }
 
 fn error(msg: &'static str) -> Error {
@@ -37,13 +39,11 @@ impl Write for Output {
 fn encode(
     value: Value,
     depth: usize,
-    nodes: &mut usize,
+    nodes: &mut Work,
     invalid: bool,
     out: &mut Output,
 ) -> Result<()> {
-    *nodes = nodes
-        .checked_sub(1)
-        .ok_or_else(|| error("too many JSON values"))?;
+    nodes.consume()?;
     match value {
         Value::Nil => out.write_all(b"null")?,
         Value::LightUserData(p) if p.0.is_null() => out.write_all(b"null")?,
@@ -73,7 +73,8 @@ fn encode(
             for pair in t.clone().pairs::<Value, Value>() {
                 let (key, _) = pair?;
                 count += 1;
-                if count > *nodes {
+                nodes.check(count)?;
+                if count > nodes.left {
                     return Err(error("too many JSON values"));
                 }
                 match key {
@@ -85,7 +86,7 @@ fn encode(
                 }
             }
             if array && count != 0 {
-                if max > *nodes || max > 10 && max > count.saturating_mul(2) {
+                if max > nodes.left || max > 10 && max > count.saturating_mul(2) {
                     return Err(error("Cannot serialise table: excessively sparse array"));
                 }
                 out.write_all(b"[")?;
@@ -121,7 +122,8 @@ fn encode(
     Ok(())
 }
 
-fn decoded(lua: &Lua, value: serde_json::Value, depth: usize) -> Result<Value> {
+fn decoded(lua: &Lua, value: serde_json::Value, depth: usize, work: &mut Work) -> Result<Value> {
+    work.consume()?;
     use serde_json::Value as J;
     Ok(match value {
         J::Null => Value::NULL,
@@ -134,7 +136,7 @@ fn decoded(lua: &Lua, value: serde_json::Value, depth: usize) -> Result<Value> {
             }
             let t = lua.create_table_with_capacity(a.len(), 0)?;
             for (i, v) in a.into_iter().enumerate() {
-                t.raw_set(i + 1, decoded(lua, v, depth - 1)?)?;
+                t.raw_set(i + 1, decoded(lua, v, depth - 1, work)?)?;
             }
             Value::Table(t)
         }
@@ -144,11 +146,28 @@ fn decoded(lua: &Lua, value: serde_json::Value, depth: usize) -> Result<Value> {
             }
             let t = lua.create_table_with_capacity(0, map.len())?;
             for (k, v) in map {
-                t.raw_set(k, decoded(lua, v, depth - 1)?)?;
+                t.raw_set(k, decoded(lua, v, depth - 1, work)?)?;
             }
             Value::Table(t)
         }
     })
+}
+
+pub(super) fn retained(lua: &Lua) -> usize {
+    lua.app_data_ref::<Arc<Mutex<Settings>>>()
+        .map_or(0, |state| state.lock().buffer.capacity())
+}
+
+pub(super) fn set_limit(lua: &Lua, cap: usize) -> Result<()> {
+    let retained = if let Some(state) = lua.app_data_ref::<Arc<Mutex<Settings>>>() {
+        let mut cfg = state.lock();
+        cfg.vm_limit = cap;
+        cfg.buffer.capacity()
+    } else {
+        0
+    };
+    lua.set_memory_limit(cap.saturating_sub(retained).max(1))?;
+    Ok(())
 }
 
 pub(super) fn library(lua: &Lua) -> Result<Table> {
@@ -160,7 +179,9 @@ pub(super) fn library(lua: &Lua) -> Result<Table> {
         invalid: false,
         keep: true,
         buffer: Vec::new(),
+        vm_limit: 16 * 1024 * 1024,
     }));
+    lua.set_app_data(state.clone());
     for method in ["encode_max_depth", "decode_max_depth"] {
         let state = state.clone();
         t.raw_set(
@@ -219,26 +240,34 @@ pub(super) fn library(lua: &Lua) -> Result<Table> {
             };
             let mut out = Output(buf);
             out.0.clear();
-            let mut remaining = NODES;
+            let mut remaining = Work::new(lua, NODES)?;
             encode(v, depth, &mut remaining, invalid, &mut out)?;
             let value = lua.create_string(&out.0)?;
             let mut cfg = encoding.lock();
-            if cfg.keep && out.0.capacity() <= 64 * 1024 {
+            if cfg.keep
+                && out.0.capacity() <= 64 * 1024
+                && lua.used_memory().saturating_add(out.0.capacity()) < cfg.vm_limit
+            {
                 out.0.clear();
                 cfg.buffer = out.0;
             }
+            lua.set_memory_limit(cfg.vm_limit.saturating_sub(cfg.buffer.capacity()).max(1))?;
             Ok(value)
         })?,
     )?;
     t.raw_set(
         "decode",
         lua.create_function(move |lua, text: mlua::String| {
+            let mut work = Work::new(lua, NODES)?;
             let bytes = text.as_bytes();
             if bytes.len() > LIMIT {
                 return Err(error("JSON input exceeds limit"));
             }
             let (mut quoted, mut escape, mut tokens) = (false, false, 0);
-            for &c in bytes.iter() {
+            for (index, &c) in bytes.iter().enumerate() {
+                if index.is_multiple_of(65536) {
+                    work.deadline.check()?;
+                }
                 if quoted {
                     if escape {
                         escape = false;
@@ -257,7 +286,7 @@ pub(super) fn library(lua: &Lua) -> Result<Table> {
                 }
             }
             let value = serde_json::from_slice(&bytes).map_err(Error::external)?;
-            decoded(lua, value, state.lock().decode_depth.min(96))
+            decoded(lua, value, state.lock().decode_depth.min(96), &mut work)
         })?,
     )?;
     Ok(t)
