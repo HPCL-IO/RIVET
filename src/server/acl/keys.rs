@@ -256,6 +256,7 @@ pub(in crate::server) fn targets<'a>(
         }
     }
     if matches!(command, "sort" | "sort_ro") {
+        let mut store = None;
         let mut opts = args.iter().skip(1);
         while let Some(opt) = opts.next() {
             if opt.eq_ignore_ascii_case(b"BY") || opt.eq_ignore_ascii_case(b"GET") {
@@ -266,11 +267,14 @@ pub(in crate::server) fn targets<'a>(
                     out.all_read = true;
                 }
             } else if opt.eq_ignore_ascii_case(b"STORE") {
-                out.keys.push((opts.next().ok_or(())?, Access::Write));
+                store = Some(opts.next().ok_or(())?);
             } else if opt.eq_ignore_ascii_case(b"LIMIT") {
                 opts.next().ok_or(())?;
                 opts.next().ok_or(())?;
             }
+        }
+        if let Some(destination) = store {
+            out.keys.push((destination, Access::Write));
         }
     }
     Ok(out)

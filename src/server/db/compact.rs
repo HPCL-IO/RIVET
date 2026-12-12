@@ -1,5 +1,7 @@
 mod hash_pack;
 mod packing;
+#[cfg(test)]
+mod tests;
 use bytes::Bytes;
 use hash_pack::PackedHash;
 use imbl::{HashMap, HashSet};

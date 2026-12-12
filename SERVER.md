@@ -566,6 +566,10 @@ The StatefulSet reconciles image changes with rolling replacement. A primary rep
 
 ## Compact sorted sets
 
+A hash packs field/value pairs into one listpack until it exceeds `hash-max-listpack-entries` (default 512) or a field or value exceeds `hash-max-listpack-value` bytes (default 64). A compact hash with field expirations uses `listpackex` and stores each absolute deadline with its field and value. Both settings also accept the Redis `hash-max-ziplist-*` aliases.
+
+A set of canonical signed integers uses an ordered intset with 16-, 32- or 64-bit entries, up to `set-max-intset-entries` (default 512). Mixed sets can use a listpack up to `set-max-listpack-entries` (default 128) and `set-max-listpack-value` bytes per member (default 64). Larger collections use hash tables. All five limits support runtime configuration and `CONFIG REWRITE`. Lowering a limit takes effect when the affected collection is created, extended or loaded. A native restore or replica selects its own representation from the logical contents.
+
 A small sorted set stores its members and scores in a single Redis listpack. Additions promote to an ordered index with a member lookup table when the new cardinality exceeds `zset-max-listpack-entries` (default 128) or a new member exceeds `zset-max-listpack-value` bytes (default 64). Setting the entry limit to zero selects the indexed representation for new sets. `CONFIG GET` and `CONFIG SET` also accept the Redis `zset-max-ziplist-entries` and `zset-max-ziplist-value` aliases. `CONFIG REWRITE` saves the canonical settings.
 
 `OBJECT ENCODING` reports `listpack` for packed data and the Redis compatibility name `skiplist` for the indexed representation. The indexed implementation combines a persistent rank-ordered vector with a member-to-score hash table. Removing members preserves the existing representation. Snapshots and replication transfer the ordered member/score sequence. The receiving server selects its representation using local thresholds.
