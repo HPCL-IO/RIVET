@@ -1,0 +1,3066 @@
+{
+  "kernel": "6.18.58.1-microsoft-standard-WSL2",
+  "cpu_model": "AMD Ryzen 9 7945HX with Radeon Graphics",
+  "server_cpu": 4,
+  "client_cpu": 6,
+  "poll_us": 300,
+  "rounds": 6,
+  "sha256": {
+    "RIVET": "bd5f8f18a7006bc0029dce3494394c5d169df9ac3d3475dcc004d4949d0cebb1",
+    "Redis": "aff5c94ef1239c3bfc9397466d58be7f351998f31a276290c5a8004dc1c05449",
+    "Valkey": "7bb427afc727d4a72053180f9297aa2f6312c4e1b154e86f1de34ec930aca3d9",
+    "Dragonfly": "341e0b543b23865bc130057e74a9cdec71a8c5fa37c64a4f4f25d36bc79a47a8",
+    "benchmark": "444ac1c75c025b4bdfcedaa13ba4177d45d8b012c9452dfa342c6ada95f0244e",
+    "probe": "0f126b407a0e5628b22c24d357603da1f392a71a13a0455180618390ba29c639"
+  },
+  "versions": {
+    "benchmark": "redis-benchmark 8.10.5",
+    "Redis": "Redis server v=8.10.5 sha=00000000:1 malloc=jemalloc-5.3.0 bits=64 build=2bc2184f286f5244",
+    "Valkey": "Valkey server v=9.0.1 sha=00000000:1 malloc=jemalloc-5.3.0 bits=64 build=2142ef065a5e4297",
+    "Dragonfly": "dragonfly \u001b[0;32mv1.34.1-cae4e151e8504b87f3e43956fb31cb337c69ce17\u001b[m\nbuild time: \u001b[0;33m2025-09-18 17:51:33\u001b[m"
+  },
+  "samples": [
+    {
+      "label": "RIVET",
+      "depth": 1,
+      "round": 1,
+      "op": "SET",
+      "commands": 200000,
+      "keys": 65536,
+      "value_bytes": 256,
+      "validated_keys": 65536,
+      "stock_values": 62521,
+      "payload_sha256": "d18708e97f0c77a4cd13ad03cb71a51f6e236cdabb7bb7b592b366623535db55",
+      "wall": 1.535968669995782,
+      "server_user": 0.53,
+      "server_sys": 1.0,
+      "client_user": 0.10758400000000001,
+      "client_sys": 1.422491,
+      "client_switches": [
+        27,
+        150
+      ],
+      "server_counters": null,
+      "kernel_drivers": [
+        "anon_inode:[eventpoll]"
+      ],
+      "canary_before": [
+        0.9991,
+        0.9999
+      ],
+      "canary_after": [
+        0.9997,
+        0.9997
+      ],
+      "pressure_before": "some avg10=0.00 avg60=0.00 avg300=0.00 total=234677082",
+      "pressure_after": "some avg10=0.00 avg60=0.00 avg300=0.00 total=234679020",
+      "rps": 130548.3,
+      "avg_latency_ms": 0.036,
+      "min_latency_ms": 0.008,
+      "p50_latency_ms": 0.039,
+      "p95_latency_ms": 0.047,
+      "p99_latency_ms": 0.055,
+      "max_latency_ms": 2.503
+    },
+    {
+      "label": "RIVET",
+      "depth": 1,
+      "round": 1,
+      "op": "GET",
+      "commands": 200000,
+      "keys": 65536,
+      "value_bytes": 256,
+      "validated_keys": 65536,
+      "stock_values": 65536,
+      "payload_sha256": "d18708e97f0c77a4cd13ad03cb71a51f6e236cdabb7bb7b592b366623535db55",
+      "wall": 1.5365750990022207,
+      "server_user": 0.44999999999999996,
+      "server_sys": 1.08,
+      "client_user": 0.11979699999999999,
+      "client_sys": 1.4136119999999999,
+      "client_switches": [
+        29,
+        154
+      ],
+      "server_counters": null,
+      "kernel_drivers": [
+        "anon_inode:[eventpoll]"
+      ],
+      "canary_before": [
+        0.9999,
+        0.9998
+      ],
+      "canary_after": [
+        0.9999,
+        0.9996
+      ],
+      "pressure_before": "some avg10=0.00 avg60=0.00 avg300=0.00 total=234682248",
+      "pressure_after": "some avg10=0.00 avg60=0.00 avg300=0.00 total=234683136",
+      "rps": 130548.3,
+      "avg_latency_ms": 0.036,
+      "min_latency_ms": 0.008,
+      "p50_latency_ms": 0.039,
+      "p95_latency_ms": 0.047,
+      "p99_latency_ms": 0.055,
+      "max_latency_ms": 0.495
+    },
+    {
+      "label": "epoll",
+      "depth": 1,
+      "round": 1,
+      "op": "SET",
+      "commands": 200000,
+      "keys": 65536,
+      "value_bytes": 256,
+      "validated_keys": 65536,
+      "stock_values": 62514,
+      "payload_sha256": "d18708e97f0c77a4cd13ad03cb71a51f6e236cdabb7bb7b592b366623535db55",
+      "wall": 1.5323229959903983,
+      "server_user": 0.32,
+      "server_sys": 1.21,
+      "client_user": 0.09588600000000014,
+      "client_sys": 1.434291,
+      "client_switches": [
+        30,
+        173
+      ],
+      "server_counters": null,
+      "kernel_drivers": [
+        "anon_inode:[eventpoll]"
+      ],
+      "canary_before": [
+        0.9994,
+        0.9942
+      ],
+      "canary_after": [
+        0.9999,
+        0.9995
+      ],
+      "pressure_before": "some avg10=0.00 avg60=0.00 avg300=0.00 total=234683757",
+      "pressure_after": "some avg10=0.00 avg60=0.00 avg300=0.00 total=234684647",
+      "rps": 130804.45,
+      "avg_latency_ms": 0.034,
+      "min_latency_ms": 0.008,
+      "p50_latency_ms": 0.039,
+      "p95_latency_ms": 0.047,
+      "p99_latency_ms": 0.055,
+      "max_latency_ms": 0.431
+    },
+    {
+      "label": "epoll",
+      "depth": 1,
+      "round": 1,
+      "op": "GET",
+      "commands": 200000,
+      "keys": 65536,
+      "value_bytes": 256,
+      "validated_keys": 65536,
+      "stock_values": 65536,
+      "payload_sha256": "d18708e97f0c77a4cd13ad03cb71a51f6e236cdabb7bb7b592b366623535db55",
+      "wall": 1.5183265350060537,
+      "server_user": 0.26999999999999996,
+      "server_sys": 1.2500000000000002,
+      "client_user": 0.11594199999999999,
+      "client_sys": 1.3992929999999992,
+      "client_switches": [
+        14,
+        162
+      ],
+      "server_counters": null,
+      "kernel_drivers": [
+        "anon_inode:[eventpoll]"
+      ],
+      "canary_before": [
+        0.9999,
+        0.9999
+      ],
+      "canary_after": [
+        0.9999,
+        0.9995
+      ],
+      "pressure_before": "some avg10=0.00 avg60=0.00 avg300=0.00 total=234685329",
+      "pressure_after": "some avg10=0.00 avg60=0.00 avg300=0.00 total=234688260",
+      "rps": 132100.39,
+      "avg_latency_ms": 0.033,
+      "min_latency_ms": 0.008,
+      "p50_latency_ms": 0.039,
+      "p95_latency_ms": 0.047,
+      "p99_latency_ms": 0.047,
+      "max_latency_ms": 0.391
+    },
+    {
+      "label": "Dragonfly/epoll300",
+      "depth": 1,
+      "round": 1,
+      "op": "SET",
+      "commands": 200000,
+      "keys": 65536,
+      "value_bytes": 256,
+      "validated_keys": 65536,
+      "stock_values": 62360,
+      "payload_sha256": "d18708e97f0c77a4cd13ad03cb71a51f6e236cdabb7bb7b592b366623535db55",
+      "wall": 1.6351020760048414,
+      "server_user": 0.41000000000000003,
+      "server_sys": 1.17,
+      "client_user": 0.12647699999999995,
+      "client_sys": 1.4505279999999985,
+      "client_switches": [
+        2978,
+        149
+      ],
+      "server_counters": null,
+      "kernel_drivers": [
+        "anon_inode:[eventpoll]"
+      ],
+      "canary_before": [
+        0.9994,
+        0.9999
+      ],
+      "canary_after": [
+        0.9983,
+        0.9999
+      ],
+      "pressure_before": "some avg10=0.00 avg60=0.00 avg300=0.00 total=234693747",
+      "pressure_after": "some avg10=0.00 avg60=0.00 avg300=0.00 total=234699948",
+      "rps": 122624.16,
+      "avg_latency_ms": 0.041,
+      "min_latency_ms": 0.016,
+      "p50_latency_ms": 0.039,
+      "p95_latency_ms": 0.055,
+      "p99_latency_ms": 0.207,
+      "max_latency_ms": 2.223
+    },
+    {
+      "label": "Dragonfly/epoll300",
+      "depth": 1,
+      "round": 1,
+      "op": "GET",
+      "commands": 200000,
+      "keys": 65536,
+      "value_bytes": 256,
+      "validated_keys": 65536,
+      "stock_values": 65536,
+      "payload_sha256": "d18708e97f0c77a4cd13ad03cb71a51f6e236cdabb7bb7b592b366623535db55",
+      "wall": 1.608785803997307,
+      "server_user": 0.32000000000000006,
+      "server_sys": 1.2199999999999998,
+      "client_user": 0.11137700000000006,
+      "client_sys": 1.4598350000000018,
+      "client_switches": [
+        2103,
+        152
+      ],
+      "server_counters": null,
+      "kernel_drivers": [
+        "anon_inode:[eventpoll]"
+      ],
+      "canary_before": [
+        0.9991,
+        0.9997
+      ],
+      "canary_after": [
+        0.9992,
+        0.9995
+      ],
+      "pressure_before": "some avg10=0.00 avg60=0.00 avg300=0.00 total=234706248",
+      "pressure_after": "some avg10=0.00 avg60=0.00 avg300=0.00 total=234714582",
+      "rps": 124610.59,
+      "avg_latency_ms": 0.04,
+      "min_latency_ms": 0.016,
+      "p50_latency_ms": 0.039,
+      "p95_latency_ms": 0.055,
+      "p99_latency_ms": 0.159,
+      "max_latency_ms": 0.375
+    },
+    {
+      "label": "Redis",
+      "depth": 1,
+      "round": 1,
+      "op": "SET",
+      "commands": 200000,
+      "keys": 65536,
+      "value_bytes": 256,
+      "validated_keys": 65536,
+      "stock_values": 62410,
+      "payload_sha256": "d18708e97f0c77a4cd13ad03cb71a51f6e236cdabb7bb7b592b366623535db55",
+      "wall": 1.8011478039989015,
+      "server_user": 0.31,
+      "server_sys": 1.24,
+      "client_user": 0.10813399999999973,
+      "client_sys": 1.5939749999999968,
+      "client_switches": [
+        2599,
+        152
+      ],
+      "server_counters": null,
+      "kernel_drivers": [
+        "anon_inode:[eventpoll]"
+      ],
+      "canary_before": [
+        0.9997,
+        0.9999
+      ],
+      "canary_after": [
+        0.9999,
+        0.9995
+      ],
+      "pressure_before": "some avg10=0.00 avg60=0.00 avg300=0.00 total=234724432",
+      "pressure_after": "some avg10=0.00 avg60=0.00 avg300=0.00 total=234742005",
+      "rps": 111296.6,
+      "avg_latency_ms": 0.047,
+      "min_latency_ms": 0.016,
+      "p50_latency_ms": 0.039,
+      "p95_latency_ms": 0.111,
+      "p99_latency_ms": 0.151,
+      "max_latency_ms": 5.439
+    },
+    {
+      "label": "Redis",
+      "depth": 1,
+      "round": 1,
+      "op": "GET",
+      "commands": 200000,
+      "keys": 65536,
+      "value_bytes": 256,
+      "validated_keys": 65536,
+      "stock_values": 65536,
+      "payload_sha256": "d18708e97f0c77a4cd13ad03cb71a51f6e236cdabb7bb7b592b366623535db55",
+      "wall": 1.8277285369986203,
+      "server_user": 0.37999999999999995,
+      "server_sys": 1.1800000000000002,
+      "client_user": 0.11013999999999946,
+      "client_sys": 1.616689000000001,
+      "client_switches": [
+        2968,
+        169
+      ],
+      "server_counters": null,
+      "kernel_drivers": [
+        "anon_inode:[eventpoll]"
+      ],
+      "canary_before": [
+        0.9999,
+        0.9999
+      ],
+      "canary_after": [
+        0.9999,
+        0.9996
+      ],
+      "pressure_before": "some avg10=0.00 avg60=0.00 avg300=0.00 total=234743120",
+      "pressure_after": "some avg10=0.00 avg60=0.00 avg300=0.00 total=234759026",
+      "rps": 109589.04,
+      "avg_latency_ms": 0.047,
+      "min_latency_ms": 0.008,
+      "p50_latency_ms": 0.039,
+      "p95_latency_ms": 0.103,
+      "p99_latency_ms": 0.151,
+      "max_latency_ms": 2.319
+    },
+    {
+      "label": "Dragonfly",
+      "depth": 1,
+      "round": 1,
+      "op": "SET",
+      "commands": 200000,
+      "keys": 65536,
+      "value_bytes": 256,
+      "validated_keys": 65536,
+      "stock_values": 62376,
+      "payload_sha256": "d18708e97f0c77a4cd13ad03cb71a51f6e236cdabb7bb7b592b366623535db55",
+      "wall": 1.6569461740000406,
+      "server_user": 0.38999999999999996,
+      "server_sys": 1.2,
+      "client_user": 0.11476100000000056,
+      "client_sys": 1.4800320000000013,
+      "client_switches": [
+        3308,
+        189
+      ],
+      "server_counters": null,
+      "kernel_drivers": [
+        "anon_inode:[eventpoll]"
+      ],
+      "canary_before": [
+        0.9994,
+        0.9999
+      ],
+      "canary_after": [
+        0.9993,
+        0.9996
+      ],
+      "pressure_before": "some avg10=0.00 avg60=0.00 avg300=0.00 total=234762027",
+      "pressure_after": "some avg10=0.00 avg60=0.00 avg300=0.00 total=234767767",
+      "rps": 120992.13,
+      "avg_latency_ms": 0.042,
+      "min_latency_ms": 0.016,
+      "p50_latency_ms": 0.039,
+      "p95_latency_ms": 0.063,
+      "p99_latency_ms": 0.215,
+      "max_latency_ms": 0.455
+    },
+    {
+      "label": "Dragonfly",
+      "depth": 1,
+      "round": 1,
+      "op": "GET",
+      "commands": 200000,
+      "keys": 65536,
+      "value_bytes": 256,
+      "validated_keys": 65536,
+      "stock_values": 65536,
+      "payload_sha256": "d18708e97f0c77a4cd13ad03cb71a51f6e236cdabb7bb7b592b366623535db55",
+      "wall": 1.618562789997668,
+      "server_user": 0.3700000000000001,
+      "server_sys": 1.1700000000000002,
+      "client_user": 0.11815599999999993,
+      "client_sys": 1.4533229999999975,
+      "client_switches": [
+        2354,
+        172
+      ],
+      "server_counters": null,
+      "kernel_drivers": [
+        "anon_inode:[eventpoll]"
+      ],
+      "canary_before": [
+        0.9978,
+        0.9999
+      ],
+      "canary_after": [
+        0.9993,
+        0.9996
+      ],
+      "pressure_before": "some avg10=0.00 avg60=0.00 avg300=0.00 total=234772625",
+      "pressure_after": "some avg10=0.00 avg60=0.00 avg300=0.00 total=234780069",
+      "rps": 123915.74,
+      "avg_latency_ms": 0.041,
+      "min_latency_ms": 0.008,
+      "p50_latency_ms": 0.039,
+      "p95_latency_ms": 0.055,
+      "p99_latency_ms": 0.183,
+      "max_latency_ms": 3.407
+    },
+    {
+      "label": "Valkey",
+      "depth": 1,
+      "round": 1,
+      "op": "SET",
+      "commands": 200000,
+      "keys": 65536,
+      "value_bytes": 256,
+      "validated_keys": 65536,
+      "stock_values": 62404,
+      "payload_sha256": "d18708e97f0c77a4cd13ad03cb71a51f6e236cdabb7bb7b592b366623535db55",
+      "wall": 1.8270021070056828,
+      "server_user": 0.27999999999999997,
+      "server_sys": 1.26,
+      "client_user": 0.09593000000000007,
+      "client_sys": 1.6268119999999975,
+      "client_switches": [
+        2691,
+        155
+      ],
+      "server_counters": null,
+      "kernel_drivers": [
+        "anon_inode:[eventpoll]"
+      ],
+      "canary_before": [
+        0.9999,
+        0.9999
+      ],
+      "canary_after": [
+        0.9981,
+        0.9996
+      ],
+      "pressure_before": "some avg10=0.00 avg60=0.00 avg300=0.00 total=234792391",
+      "pressure_after": "some avg10=0.00 avg60=0.00 avg300=0.00 total=234809001",
+      "rps": 109709.27,
+      "avg_latency_ms": 0.047,
+      "min_latency_ms": 0.016,
+      "p50_latency_ms": 0.039,
+      "p95_latency_ms": 0.111,
+      "p99_latency_ms": 0.151,
+      "max_latency_ms": 5.487
+    },
+    {
+      "label": "Valkey",
+      "depth": 1,
+      "round": 1,
+      "op": "GET",
+      "commands": 200000,
+      "keys": 65536,
+      "value_bytes": 256,
+      "validated_keys": 65536,
+      "stock_values": 65536,
+      "payload_sha256": "d18708e97f0c77a4cd13ad03cb71a51f6e236cdabb7bb7b592b366623535db55",
+      "wall": 1.7377467740006978,
+      "server_user": 0.29,
+      "server_sys": 1.2299999999999998,
+      "client_user": 0.1311940000000007,
+      "client_sys": 1.5345640000000031,
+      "client_switches": [
+        1926,
+        158
+      ],
+      "server_counters": null,
+      "kernel_drivers": [
+        "anon_inode:[eventpoll]"
+      ],
+      "canary_before": [
+        0.9977,
+        0.9999
+      ],
+      "canary_after": [
+        0.9982,
+        0.9996
+      ],
+      "pressure_before": "some avg10=0.00 avg60=0.00 avg300=0.00 total=234809808",
+      "pressure_after": "some avg10=0.00 avg60=0.00 avg300=0.00 total=234824831",
+      "rps": 115406.8,
+      "avg_latency_ms": 0.044,
+      "min_latency_ms": 0.016,
+      "p50_latency_ms": 0.039,
+      "p95_latency_ms": 0.103,
+      "p99_latency_ms": 0.143,
+      "max_latency_ms": 2.255
+    },
+    {
+      "label": "epoll",
+      "depth": 1,
+      "round": 2,
+      "op": "GET",
+      "commands": 200000,
+      "keys": 65536,
+      "value_bytes": 256,
+      "validated_keys": 65536,
+      "stock_values": 65536,
+      "payload_sha256": "d18708e97f0c77a4cd13ad03cb71a51f6e236cdabb7bb7b592b366623535db55",
+      "wall": 1.5207753279973986,
+      "server_user": 0.3,
+      "server_sys": 1.21,
+      "client_user": 0.1438480000000002,
+      "client_sys": 1.3745459999999952,
+      "client_switches": [
+        11,
+        155
+      ],
+      "server_counters": null,
+      "kernel_drivers": [
+        "anon_inode:[eventpoll]"
+      ],
+      "canary_before": [
+        0.9999,
+        0.9999
+      ],
+      "canary_after": [
+        0.9998,
+        0.9994
+      ],
+      "pressure_before": "some avg10=0.00 avg60=0.00 avg300=0.00 total=234825724",
+      "pressure_after": "some avg10=0.00 avg60=0.00 avg300=0.00 total=234826587",
+      "rps": 131926.12,
+      "avg_latency_ms": 0.034,
+      "min_latency_ms": 0.016,
+      "p50_latency_ms": 0.039,
+      "p95_latency_ms": 0.047,
+      "p99_latency_ms": 0.055,
+      "max_latency_ms": 0.399
+    },
+    {
+      "label": "epoll",
+      "depth": 1,
+      "round": 2,
+      "op": "SET",
+      "commands": 200000,
+      "keys": 65536,
+      "value_bytes": 256,
+      "validated_keys": 65536,
+      "stock_values": 62427,
+      "payload_sha256": "d18708e97f0c77a4cd13ad03cb71a51f6e236cdabb7bb7b592b366623535db55",
+      "wall": 1.5174100490112323,
+      "server_user": 0.35000000000000003,
+      "server_sys": 1.1599999999999997,
+      "client_user": 0.15970399999999962,
+      "client_sys": 1.3534890000000033,
+      "client_switches": [
+        12,
+        167
+      ],
+      "server_counters": null,
+      "kernel_drivers": [
+        "anon_inode:[eventpoll]"
+      ],
+      "canary_before": [
+        0.9997,
+        0.9999
+      ],
+      "canary_after": [
+        0.9999,
+        0.9996
+      ],
+      "pressure_before": "some avg10=0.00 avg60=0.00 avg300=0.00 total=234827283",
+      "pressure_after": "some avg10=0.00 avg60=0.00 avg300=0.00 total=234833121",
+      "rps": 132187.7,
+      "avg_latency_ms": 0.034,
+      "min_latency_ms": 0.016,
+      "p50_latency_ms": 0.039,
+      "p95_latency_ms": 0.047,
+      "p99_latency_ms": 0.055,
+      "max_latency_ms": 2.279
+    },
+    {
+      "label": "Redis",
+      "depth": 1,
+      "round": 2,
+      "op": "GET",
+      "commands": 200000,
+      "keys": 65536,
+      "value_bytes": 256,
+      "validated_keys": 65536,
+      "stock_values": 65536,
+      "payload_sha256": "d18708e97f0c77a4cd13ad03cb71a51f6e236cdabb7bb7b592b366623535db55",
+      "wall": 1.8378044980054256,
+      "server_user": 0.32,
+      "server_sys": 1.24,
+      "client_user": 0.1866450000000004,
+      "client_sys": 1.5447889999999944,
+      "client_switches": [
+        3041,
+        169
+      ],
+      "server_counters": null,
+      "kernel_drivers": [
+        "anon_inode:[eventpoll]"
+      ],
+      "canary_before": [
+        0.9997,
+        0.9999
+      ],
+      "canary_after": [
+        0.9975,
+        0.9994
+      ],
+      "pressure_before": "some avg10=0.00 avg60=0.00 avg300=0.00 total=234834149",
+      "pressure_after": "some avg10=0.00 avg60=0.00 avg300=0.00 total=234849333",
+      "rps": 109051.26,
+      "avg_latency_ms": 0.048,
+      "min_latency_ms": 0.016,
+      "p50_latency_ms": 0.039,
+      "p95_latency_ms": 0.103,
+      "p99_latency_ms": 0.151,
+      "max_latency_ms": 1.255
+    },
+    {
+      "label": "Redis",
+      "depth": 1,
+      "round": 2,
+      "op": "SET",
+      "commands": 200000,
+      "keys": 65536,
+      "value_bytes": 256,
+      "validated_keys": 65536,
+      "stock_values": 62428,
+      "payload_sha256": "d18708e97f0c77a4cd13ad03cb71a51f6e236cdabb7bb7b592b366623535db55",
+      "wall": 1.7975444610056002,
+      "server_user": 0.36,
+      "server_sys": 1.21,
+      "client_user": 0.17168700000000037,
+      "client_sys": 1.5451880000000031,
+      "client_switches": [
+        2344,
+        168
+      ],
+      "server_counters": null,
+      "kernel_drivers": [
+        "anon_inode:[eventpoll]"
+      ],
+      "canary_before": [
+        0.9981,
+        0.9999
+      ],
+      "canary_after": [
+        0.9999,
+        0.9994
+      ],
+      "pressure_before": "some avg10=0.00 avg60=0.00 avg300=0.00 total=234851617",
+      "pressure_after": "some avg10=0.00 avg60=0.00 avg300=0.00 total=234864455",
+      "rps": 111544.9,
+      "avg_latency_ms": 0.046,
+      "min_latency_ms": 0.016,
+      "p50_latency_ms": 0.039,
+      "p95_latency_ms": 0.103,
+      "p99_latency_ms": 0.151,
+      "max_latency_ms": 2.815
+    },
+    {
+      "label": "RIVET",
+      "depth": 1,
+      "round": 2,
+      "op": "GET",
+      "commands": 200000,
+      "keys": 65536,
+      "value_bytes": 256,
+      "validated_keys": 65536,
+      "stock_values": 65536,
+      "payload_sha256": "d18708e97f0c77a4cd13ad03cb71a51f6e236cdabb7bb7b592b366623535db55",
+      "wall": 1.5253067730081966,
+      "server_user": 0.55,
+      "server_sys": 0.9700000000000001,
+      "client_user": 0.11191700000000004,
+      "client_sys": 1.4109590000000054,
+      "client_switches": [
+        49,
+        141
+      ],
+      "server_counters": null,
+      "kernel_drivers": [
+        "anon_inode:[eventpoll]"
+      ],
+      "canary_before": [
+        0.9993,
+        0.9999
+      ],
+      "canary_after": [
+        0.999,
+        0.9996
+      ],
+      "pressure_before": "some avg10=0.00 avg60=0.00 avg300=0.00 total=234871579",
+      "pressure_after": "some avg10=0.00 avg60=0.00 avg300=0.00 total=234872649",
+      "rps": 131492.44,
+      "avg_latency_ms": 0.035,
+      "min_latency_ms": 0.008,
+      "p50_latency_ms": 0.039,
+      "p95_latency_ms": 0.047,
+      "p99_latency_ms": 0.055,
+      "max_latency_ms": 0.423
+    },
+    {
+      "label": "RIVET",
+      "depth": 1,
+      "round": 2,
+      "op": "SET",
+      "commands": 200000,
+      "keys": 65536,
+      "value_bytes": 256,
+      "validated_keys": 65536,
+      "stock_values": 62494,
+      "payload_sha256": "d18708e97f0c77a4cd13ad03cb71a51f6e236cdabb7bb7b592b366623535db55",
+      "wall": 1.5379308400006266,
+      "server_user": 0.5000000000000001,
+      "server_sys": 1.0300000000000002,
+      "client_user": 0.08761499999999955,
+      "client_sys": 1.4456460000000035,
+      "client_switches": [
+        10,
+        159
+      ],
+      "server_counters": null,
+      "kernel_drivers": [
+        "anon_inode:[eventpoll]"
+      ],
+      "canary_before": [
+        0.9984,
+        0.9999
+      ],
+      "canary_after": [
+        0.9994,
+        0.9995
+      ],
+      "pressure_before": "some avg10=0.00 avg60=0.00 avg300=0.00 total=234874693",
+      "pressure_after": "some avg10=0.00 avg60=0.00 avg300=0.00 total=234876663",
+      "rps": 130378.09,
+      "avg_latency_ms": 0.036,
+      "min_latency_ms": 0.008,
+      "p50_latency_ms": 0.039,
+      "p95_latency_ms": 0.047,
+      "p99_latency_ms": 0.055,
+      "max_latency_ms": 2.511
+    },
+    {
+      "label": "Valkey",
+      "depth": 1,
+      "round": 2,
+      "op": "GET",
+      "commands": 200000,
+      "keys": 65536,
+      "value_bytes": 256,
+      "validated_keys": 65536,
+      "stock_values": 65536,
+      "payload_sha256": "d18708e97f0c77a4cd13ad03cb71a51f6e236cdabb7bb7b592b366623535db55",
+      "wall": 1.815861898008734,
+      "server_user": 0.32999999999999996,
+      "server_sys": 1.22,
+      "client_user": 0.12333899999999964,
+      "client_sys": 1.595447,
+      "client_switches": [
+        2905,
+        172
+      ],
+      "server_counters": null,
+      "kernel_drivers": [
+        "anon_inode:[eventpoll]"
+      ],
+      "canary_before": [
+        0.9993,
+        0.9999
+      ],
+      "canary_after": [
+        0.9986,
+        0.9996
+      ],
+      "pressure_before": "some avg10=0.00 avg60=0.00 avg300=0.00 total=234877638",
+      "pressure_after": "some avg10=0.00 avg60=0.00 avg300=0.00 total=234895502",
+      "rps": 110436.23,
+      "avg_latency_ms": 0.047,
+      "min_latency_ms": 0.008,
+      "p50_latency_ms": 0.039,
+      "p95_latency_ms": 0.103,
+      "p99_latency_ms": 0.151,
+      "max_latency_ms": 0.447
+    },
+    {
+      "label": "Valkey",
+      "depth": 1,
+      "round": 2,
+      "op": "SET",
+      "commands": 200000,
+      "keys": 65536,
+      "value_bytes": 256,
+      "validated_keys": 65536,
+      "stock_values": 62446,
+      "payload_sha256": "d18708e97f0c77a4cd13ad03cb71a51f6e236cdabb7bb7b592b366623535db55",
+      "wall": 1.7643127900082618,
+      "server_user": 0.32999999999999996,
+      "server_sys": 1.21,
+      "client_user": 0.09684299999999979,
+      "client_sys": 1.5777240000000035,
+      "client_switches": [
+        2278,
+        156
+      ],
+      "server_counters": null,
+      "kernel_drivers": [
+        "anon_inode:[eventpoll]"
+      ],
+      "canary_before": [
+        0.9979,
+        0.9936
+      ],
+      "canary_after": [
+        0.9982,
+        0.9997
+      ],
+      "pressure_before": "some avg10=0.00 avg60=0.00 avg300=0.00 total=234896416",
+      "pressure_after": "some avg10=0.00 avg60=0.00 avg300=0.00 total=234914544",
+      "rps": 113636.37,
+      "avg_latency_ms": 0.045,
+      "min_latency_ms": 0.016,
+      "p50_latency_ms": 0.039,
+      "p95_latency_ms": 0.111,
+      "p99_latency_ms": 0.151,
+      "max_latency_ms": 6.903
+    },
+    {
+      "label": "Dragonfly/epoll300",
+      "depth": 1,
+      "round": 2,
+      "op": "GET",
+      "commands": 200000,
+      "keys": 65536,
+      "value_bytes": 256,
+      "validated_keys": 65536,
+      "stock_values": 65536,
+      "payload_sha256": "d18708e97f0c77a4cd13ad03cb71a51f6e236cdabb7bb7b592b366623535db55",
+      "wall": 1.6645305380079662,
+      "server_user": 0.37999999999999995,
+      "server_sys": 1.2,
+      "client_user": 0.11480800000000002,
+      "client_sys": 1.476664999999997,
+      "client_switches": [
+        3913,
+        164
+      ],
+      "server_counters": null,
+      "kernel_drivers": [
+        "anon_inode:[eventpoll]"
+      ],
+      "canary_before": [
+        0.9981,
+        0.9999
+      ],
+      "canary_after": [
+        0.9991,
+        0.9995
+      ],
+      "pressure_before": "some avg10=0.00 avg60=0.00 avg300=0.00 total=234920418",
+      "pressure_after": "some avg10=0.00 avg60=0.00 avg300=0.00 total=234929515",
+      "rps": 120481.93,
+      "avg_latency_ms": 0.043,
+      "min_latency_ms": 0.008,
+      "p50_latency_ms": 0.039,
+      "p95_latency_ms": 0.063,
+      "p99_latency_ms": 0.215,
+      "max_latency_ms": 4.631
+    },
+    {
+      "label": "Dragonfly/epoll300",
+      "depth": 1,
+      "round": 2,
+      "op": "SET",
+      "commands": 200000,
+      "keys": 65536,
+      "value_bytes": 256,
+      "validated_keys": 65536,
+      "stock_values": 62404,
+      "payload_sha256": "d18708e97f0c77a4cd13ad03cb71a51f6e236cdabb7bb7b592b366623535db55",
+      "wall": 1.6106823300069664,
+      "server_user": 0.3999999999999999,
+      "server_sys": 1.15,
+      "client_user": 0.1310380000000002,
+      "client_sys": 1.4374460000000013,
+      "client_switches": [
+        2201,
+        155
+      ],
+      "server_counters": null,
+      "kernel_drivers": [
+        "anon_inode:[eventpoll]"
+      ],
+      "canary_before": [
+        0.9982,
+        0.9999
+      ],
+      "canary_after": [
+        0.9993,
+        0.9998
+      ],
+      "pressure_before": "some avg10=0.00 avg60=0.00 avg300=0.00 total=234932970",
+      "pressure_after": "some avg10=0.00 avg60=0.00 avg300=0.00 total=234939295",
+      "rps": 124455.51,
+      "avg_latency_ms": 0.041,
+      "min_latency_ms": 0.008,
+      "p50_latency_ms": 0.039,
+      "p95_latency_ms": 0.055,
+      "p99_latency_ms": 0.175,
+      "max_latency_ms": 1.535
+    },
+    {
+      "label": "Dragonfly",
+      "depth": 1,
+      "round": 2,
+      "op": "GET",
+      "commands": 200000,
+      "keys": 65536,
+      "value_bytes": 256,
+      "validated_keys": 65536,
+      "stock_values": 65536,
+      "payload_sha256": "d18708e97f0c77a4cd13ad03cb71a51f6e236cdabb7bb7b592b366623535db55",
+      "wall": 1.6270776059973286,
+      "server_user": 0.36,
+      "server_sys": 1.2,
+      "client_user": 0.11223400000000083,
+      "client_sys": 1.4590359999999976,
+      "client_switches": [
+        3014,
+        156
+      ],
+      "server_counters": null,
+      "kernel_drivers": [
+        "anon_inode:[eventpoll]"
+      ],
+      "canary_before": [
+        0.999,
+        0.9999
+      ],
+      "canary_after": [
+        0.9974,
+        0.9992
+      ],
+      "pressure_before": "some avg10=0.00 avg60=0.00 avg300=0.00 total=234956935",
+      "pressure_after": "some avg10=0.00 avg60=0.00 avg300=0.00 total=234965871",
+      "rps": 123152.71,
+      "avg_latency_ms": 0.041,
+      "min_latency_ms": 0.016,
+      "p50_latency_ms": 0.039,
+      "p95_latency_ms": 0.055,
+      "p99_latency_ms": 0.199,
+      "max_latency_ms": 4.143
+    },
+    {
+      "label": "Dragonfly",
+      "depth": 1,
+      "round": 2,
+      "op": "SET",
+      "commands": 200000,
+      "keys": 65536,
+      "value_bytes": 256,
+      "validated_keys": 65536,
+      "stock_values": 62425,
+      "payload_sha256": "d18708e97f0c77a4cd13ad03cb71a51f6e236cdabb7bb7b592b366623535db55",
+      "wall": 1.6582645430025877,
+      "server_user": 0.3800000000000001,
+      "server_sys": 1.2199999999999998,
+      "client_user": 0.11716700000000024,
+      "client_sys": 1.4567770000000024,
+      "client_switches": [
+        4518,
+        174
+      ],
+      "server_counters": null,
+      "kernel_drivers": [
+        "anon_inode:[eventpoll]"
+      ],
+      "canary_before": [
+        0.9995,
+        0.9999
+      ],
+      "canary_after": [
+        0.9975,
+        0.9998
+      ],
+      "pressure_before": "some avg10=0.00 avg60=0.00 avg300=0.00 total=234971091",
+      "pressure_after": "some avg10=0.00 avg60=0.00 avg300=0.00 total=234981878",
+      "rps": 120918.98,
+      "avg_latency_ms": 0.043,
+      "min_latency_ms": 0.008,
+      "p50_latency_ms": 0.039,
+      "p95_latency_ms": 0.063,
+      "p99_latency_ms": 0.223,
+      "max_latency_ms": 5.383
+    },
+    {
+      "label": "Redis",
+      "depth": 1,
+      "round": 3,
+      "op": "SET",
+      "commands": 200000,
+      "keys": 65536,
+      "value_bytes": 256,
+      "validated_keys": 65536,
+      "stock_values": 62403,
+      "payload_sha256": "d18708e97f0c77a4cd13ad03cb71a51f6e236cdabb7bb7b592b366623535db55",
+      "wall": 1.8171902429894544,
+      "server_user": 0.35,
+      "server_sys": 1.23,
+      "client_user": 0.1815300000000022,
+      "client_sys": 1.5272190000000023,
+      "client_switches": [
+        3012,
+        164
+      ],
+      "server_counters": null,
+      "kernel_drivers": [
+        "anon_inode:[eventpoll]"
+      ],
+      "canary_before": [
+        0.9999,
+        0.9999
+      ],
+      "canary_after": [
+        0.9982,
+        0.9995
+      ],
+      "pressure_before": "some avg10=0.00 avg60=0.00 avg300=0.00 total=234994053",
+      "pressure_after": "some avg10=0.00 avg60=0.00 avg300=0.00 total=235007850",
+      "rps": 110253.59,
+      "avg_latency_ms": 0.047,
+      "min_latency_ms": 0.016,
+      "p50_latency_ms": 0.039,
+      "p95_latency_ms": 0.111,
+      "p99_latency_ms": 0.151,
+      "max_latency_ms": 1.375
+    },
+    {
+      "label": "Redis",
+      "depth": 1,
+      "round": 3,
+      "op": "GET",
+      "commands": 200000,
+      "keys": 65536,
+      "value_bytes": 256,
+      "validated_keys": 65536,
+      "stock_values": 65536,
+      "payload_sha256": "d18708e97f0c77a4cd13ad03cb71a51f6e236cdabb7bb7b592b366623535db55",
+      "wall": 1.8425981930049602,
+      "server_user": 0.34,
+      "server_sys": 1.2099999999999997,
+      "client_user": 0.1556110000000004,
+      "client_sys": 1.5840409999999991,
+      "client_switches": [
+        3026,
+        168
+      ],
+      "server_counters": null,
+      "kernel_drivers": [
+        "anon_inode:[eventpoll]"
+      ],
+      "canary_before": [
+        0.9999,
+        0.9999
+      ],
+      "canary_after": [
+        0.9999,
+        0.9996
+      ],
+      "pressure_before": "some avg10=0.00 avg60=0.00 avg300=0.00 total=235008637",
+      "pressure_after": "some avg10=0.00 avg60=0.00 avg300=0.00 total=235026401",
+      "rps": 108813.92,
+      "avg_latency_ms": 0.048,
+      "min_latency_ms": 0.016,
+      "p50_latency_ms": 0.039,
+      "p95_latency_ms": 0.103,
+      "p99_latency_ms": 0.151,
+      "max_latency_ms": 2.631
+    },
+    {
+      "label": "Valkey",
+      "depth": 1,
+      "round": 3,
+      "op": "SET",
+      "commands": 200000,
+      "keys": 65536,
+      "value_bytes": 256,
+      "validated_keys": 65536,
+      "stock_values": 62465,
+      "payload_sha256": "d18708e97f0c77a4cd13ad03cb71a51f6e236cdabb7bb7b592b366623535db55",
+      "wall": 1.7799355840106728,
+      "server_user": 0.3,
+      "server_sys": 1.22,
+      "client_user": 0.1579480000000011,
+      "client_sys": 1.539997999999997,
+      "client_switches": [
+        2324,
+        150
+      ],
+      "server_counters": null,
+      "kernel_drivers": [
+        "anon_inode:[eventpoll]"
+      ],
+      "canary_before": [
+        0.9977,
+        0.9999
+      ],
+      "canary_after": [
+        0.9997,
+        0.9995
+      ],
+      "pressure_before": "some avg10=0.00 avg60=0.00 avg300=0.00 total=235027567",
+      "pressure_after": "some avg10=0.00 avg60=0.00 avg300=0.00 total=235041915",
+      "rps": 112612.61,
+      "avg_latency_ms": 0.045,
+      "min_latency_ms": 0.016,
+      "p50_latency_ms": 0.039,
+      "p95_latency_ms": 0.103,
+      "p99_latency_ms": 0.143,
+      "max_latency_ms": 0.807
+    },
+    {
+      "label": "Valkey",
+      "depth": 1,
+      "round": 3,
+      "op": "GET",
+      "commands": 200000,
+      "keys": 65536,
+      "value_bytes": 256,
+      "validated_keys": 65536,
+      "stock_values": 65536,
+      "payload_sha256": "d18708e97f0c77a4cd13ad03cb71a51f6e236cdabb7bb7b592b366623535db55",
+      "wall": 1.773789286002284,
+      "server_user": 0.31,
+      "server_sys": 1.22,
+      "client_user": 0.13417499999999905,
+      "client_sys": 1.5653719999999964,
+      "client_switches": [
+        2026,
+        169
+      ],
+      "server_counters": null,
+      "kernel_drivers": [
+        "anon_inode:[eventpoll]"
+      ],
+      "canary_before": [
+        0.9999,
+        0.9999
+      ],
+      "canary_after": [
+        0.9977,
+        0.9999
+      ],
+      "pressure_before": "some avg10=0.00 avg60=0.00 avg300=0.00 total=235042666",
+      "pressure_after": "some avg10=0.00 avg60=0.00 avg300=0.00 total=235057418",
+      "rps": 112994.35,
+      "avg_latency_ms": 0.045,
+      "min_latency_ms": 0.016,
+      "p50_latency_ms": 0.039,
+      "p95_latency_ms": 0.103,
+      "p99_latency_ms": 0.151,
+      "max_latency_ms": 2.927
+    },
+    {
+      "label": "epoll",
+      "depth": 1,
+      "round": 3,
+      "op": "SET",
+      "commands": 200000,
+      "keys": 65536,
+      "value_bytes": 256,
+      "validated_keys": 65536,
+      "stock_values": 62316,
+      "payload_sha256": "d18708e97f0c77a4cd13ad03cb71a51f6e236cdabb7bb7b592b366623535db55",
+      "wall": 1.497257934010122,
+      "server_user": 0.30000000000000004,
+      "server_sys": 1.19,
+      "client_user": 0.11998999999999782,
+      "client_sys": 1.3758890000000008,
+      "client_switches": [
+        3,
+        163
+      ],
+      "server_counters": null,
+      "kernel_drivers": [
+        "anon_inode:[eventpoll]"
+      ],
+      "canary_before": [
+        0.9995,
+        0.9999
+      ],
+      "canary_after": [
+        0.9999,
+        0.9995
+      ],
+      "pressure_before": "some avg10=0.00 avg60=0.00 avg300=0.00 total=235058389",
+      "pressure_after": "some avg10=0.00 avg60=0.00 avg300=0.00 total=235061052",
+      "rps": 133958.47,
+      "avg_latency_ms": 0.034,
+      "min_latency_ms": 0.016,
+      "p50_latency_ms": 0.039,
+      "p95_latency_ms": 0.039,
+      "p99_latency_ms": 0.047,
+      "max_latency_ms": 0.175
+    },
+    {
+      "label": "epoll",
+      "depth": 1,
+      "round": 3,
+      "op": "GET",
+      "commands": 200000,
+      "keys": 65536,
+      "value_bytes": 256,
+      "validated_keys": 65536,
+      "stock_values": 65536,
+      "payload_sha256": "d18708e97f0c77a4cd13ad03cb71a51f6e236cdabb7bb7b592b366623535db55",
+      "wall": 1.5072296099970117,
+      "server_user": 0.27999999999999997,
+      "server_sys": 1.2199999999999998,
+      "client_user": 0.13193000000000055,
+      "client_sys": 1.3712730000000022,
+      "client_switches": [
+        9,
+        153
+      ],
+      "server_counters": null,
+      "kernel_drivers": [
+        "anon_inode:[eventpoll]"
+      ],
+      "canary_before": [
+        0.9999,
+        0.9997
+      ],
+      "canary_after": [
+        0.9999,
+        0.9996
+      ],
+      "pressure_before": "some avg10=0.00 avg60=0.00 avg300=0.00 total=235062534",
+      "pressure_after": "some avg10=0.00 avg60=0.00 avg300=0.00 total=235064344",
+      "rps": 133067.2,
+      "avg_latency_ms": 0.033,
+      "min_latency_ms": 0.008,
+      "p50_latency_ms": 0.039,
+      "p95_latency_ms": 0.039,
+      "p99_latency_ms": 0.047,
+      "max_latency_ms": 2.279
+    },
+    {
+      "label": "Dragonfly",
+      "depth": 1,
+      "round": 3,
+      "op": "SET",
+      "commands": 200000,
+      "keys": 65536,
+      "value_bytes": 256,
+      "validated_keys": 65536,
+      "stock_values": 62450,
+      "payload_sha256": "d18708e97f0c77a4cd13ad03cb71a51f6e236cdabb7bb7b592b366623535db55",
+      "wall": 1.6403486790077295,
+      "server_user": 0.36000000000000004,
+      "server_sys": 1.22,
+      "client_user": 0.11768400000000057,
+      "client_sys": 1.4514400000000052,
+      "client_switches": [
+        3953,
+        176
+      ],
+      "server_counters": null,
+      "kernel_drivers": [
+        "anon_inode:[eventpoll]"
+      ],
+      "canary_before": [
+        0.9992,
+        0.9998
+      ],
+      "canary_after": [
+        0.9983,
+        0.9994
+      ],
+      "pressure_before": "some avg10=0.00 avg60=0.00 avg300=0.00 total=235067131",
+      "pressure_after": "some avg10=0.00 avg60=0.00 avg300=0.00 total=235072622",
+      "rps": 122249.38,
+      "avg_latency_ms": 0.042,
+      "min_latency_ms": 0.016,
+      "p50_latency_ms": 0.039,
+      "p95_latency_ms": 0.055,
+      "p99_latency_ms": 0.223,
+      "max_latency_ms": 0.599
+    },
+    {
+      "label": "Dragonfly",
+      "depth": 1,
+      "round": 3,
+      "op": "GET",
+      "commands": 200000,
+      "keys": 65536,
+      "value_bytes": 256,
+      "validated_keys": 65536,
+      "stock_values": 65536,
+      "payload_sha256": "d18708e97f0c77a4cd13ad03cb71a51f6e236cdabb7bb7b592b366623535db55",
+      "wall": 1.635368853007094,
+      "server_user": 0.42000000000000015,
+      "server_sys": 1.14,
+      "client_user": 0.10574199999999934,
+      "client_sys": 1.4647170000000074,
+      "client_switches": [
+        3565,
+        170
+      ],
+      "server_counters": null,
+      "kernel_drivers": [
+        "anon_inode:[eventpoll]"
+      ],
+      "canary_before": [
+        0.9994,
+        0.9999
+      ],
+      "canary_after": [
+        0.9994,
+        0.9996
+      ],
+      "pressure_before": "some avg10=0.00 avg60=0.00 avg300=0.00 total=235077411",
+      "pressure_after": "some avg10=0.00 avg60=0.00 avg300=0.00 total=235084641",
+      "rps": 122624.16,
+      "avg_latency_ms": 0.042,
+      "min_latency_ms": 0.016,
+      "p50_latency_ms": 0.039,
+      "p95_latency_ms": 0.055,
+      "p99_latency_ms": 0.215,
+      "max_latency_ms": 2.471
+    },
+    {
+      "label": "RIVET",
+      "depth": 1,
+      "round": 3,
+      "op": "SET",
+      "commands": 200000,
+      "keys": 65536,
+      "value_bytes": 256,
+      "validated_keys": 65536,
+      "stock_values": 62411,
+      "payload_sha256": "d18708e97f0c77a4cd13ad03cb71a51f6e236cdabb7bb7b592b366623535db55",
+      "wall": 1.518774621988996,
+      "server_user": 0.51,
+      "server_sys": 1.01,
+      "client_user": 0.11556199999999706,
+      "client_sys": 1.3987029999999976,
+      "client_switches": [
+        175,
+        155
+      ],
+      "server_counters": null,
+      "kernel_drivers": [
+        "anon_inode:[eventpoll]"
+      ],
+      "canary_before": [
+        0.9995,
+        0.9999
+      ],
+      "canary_after": [
+        0.9993,
+        0.9999
+      ],
+      "pressure_before": "some avg10=0.00 avg60=0.00 avg300=0.00 total=235096948",
+      "pressure_after": "some avg10=0.00 avg60=0.00 avg300=0.00 total=235097848",
+      "rps": 132013.2,
+      "avg_latency_ms": 0.036,
+      "min_latency_ms": 0.008,
+      "p50_latency_ms": 0.039,
+      "p95_latency_ms": 0.039,
+      "p99_latency_ms": 0.055,
+      "max_latency_ms": 0.519
+    },
+    {
+      "label": "RIVET",
+      "depth": 1,
+      "round": 3,
+      "op": "GET",
+      "commands": 200000,
+      "keys": 65536,
+      "value_bytes": 256,
+      "validated_keys": 65536,
+      "stock_values": 65536,
+      "payload_sha256": "d18708e97f0c77a4cd13ad03cb71a51f6e236cdabb7bb7b592b366623535db55",
+      "wall": 1.5132324159931159,
+      "server_user": 0.48,
+      "server_sys": 1.0200000000000002,
+      "client_user": 0.12396400000000085,
+      "client_sys": 1.387597999999997,
+      "client_switches": [
+        8,
+        152
+      ],
+      "server_counters": null,
+      "kernel_drivers": [
+        "anon_inode:[eventpoll]"
+      ],
+      "canary_before": [
+        0.9996,
+        0.9999
+      ],
+      "canary_after": [
+        0.9994,
+        0.9996
+      ],
+      "pressure_before": "some avg10=0.00 avg60=0.00 avg300=0.00 total=235100529",
+      "pressure_after": "some avg10=0.00 avg60=0.00 avg300=0.00 total=235103272",
+      "rps": 132450.33,
+      "avg_latency_ms": 0.035,
+      "min_latency_ms": 0.008,
+      "p50_latency_ms": 0.039,
+      "p95_latency_ms": 0.047,
+      "p99_latency_ms": 0.055,
+      "max_latency_ms": 0.479
+    },
+    {
+      "label": "Dragonfly/epoll300",
+      "depth": 1,
+      "round": 3,
+      "op": "SET",
+      "commands": 200000,
+      "keys": 65536,
+      "value_bytes": 256,
+      "validated_keys": 65536,
+      "stock_values": 62539,
+      "payload_sha256": "d18708e97f0c77a4cd13ad03cb71a51f6e236cdabb7bb7b592b366623535db55",
+      "wall": 1.6637437169993063,
+      "server_user": 0.38,
+      "server_sys": 1.21,
+      "client_user": 0.12223299999999782,
+      "client_sys": 1.4589140000000071,
+      "client_switches": [
+        4575,
+        150
+      ],
+      "server_counters": null,
+      "kernel_drivers": [
+        "anon_inode:[eventpoll]"
+      ],
+      "canary_before": [
+        0.9992,
+        0.9999
+      ],
+      "canary_after": [
+        0.9992,
+        0.9995
+      ],
+      "pressure_before": "some avg10=0.00 avg60=0.00 avg300=0.00 total=235108619",
+      "pressure_after": "some avg10=0.00 avg60=0.00 avg300=0.00 total=235116313",
+      "rps": 120554.55,
+      "avg_latency_ms": 0.043,
+      "min_latency_ms": 0.016,
+      "p50_latency_ms": 0.039,
+      "p95_latency_ms": 0.071,
+      "p99_latency_ms": 0.223,
+      "max_latency_ms": 0.495
+    },
+    {
+      "label": "Dragonfly/epoll300",
+      "depth": 1,
+      "round": 3,
+      "op": "GET",
+      "commands": 200000,
+      "keys": 65536,
+      "value_bytes": 256,
+      "validated_keys": 65536,
+      "stock_values": 65536,
+      "payload_sha256": "d18708e97f0c77a4cd13ad03cb71a51f6e236cdabb7bb7b592b366623535db55",
+      "wall": 1.669396058001439,
+      "server_user": 0.4099999999999999,
+      "server_sys": 1.19,
+      "client_user": 0.18130999999999986,
+      "client_sys": 1.4021309999999971,
+      "client_switches": [
+        4932,
+        163
+      ],
+      "server_counters": null,
+      "kernel_drivers": [
+        "anon_inode:[eventpoll]"
+      ],
+      "canary_before": [
+        0.9982,
+        0.9999
+      ],
+      "canary_after": [
+        0.9984,
+        0.9995
+      ],
+      "pressure_before": "some avg10=0.00 avg60=0.00 avg300=0.00 total=235121396",
+      "pressure_after": "some avg10=0.00 avg60=0.00 avg300=0.00 total=235129137",
+      "rps": 120048.02,
+      "avg_latency_ms": 0.043,
+      "min_latency_ms": 0.016,
+      "p50_latency_ms": 0.039,
+      "p95_latency_ms": 0.071,
+      "p99_latency_ms": 0.215,
+      "max_latency_ms": 0.471
+    },
+    {
+      "label": "Valkey",
+      "depth": 1,
+      "round": 4,
+      "op": "GET",
+      "commands": 200000,
+      "keys": 65536,
+      "value_bytes": 256,
+      "validated_keys": 65536,
+      "stock_values": 65536,
+      "payload_sha256": "d18708e97f0c77a4cd13ad03cb71a51f6e236cdabb7bb7b592b366623535db55",
+      "wall": 1.81831303499348,
+      "server_user": 0.25,
+      "server_sys": 1.26,
+      "client_user": 0.20968399999999932,
+      "client_sys": 1.5033930000000026,
+      "client_switches": [
+        3023,
+        191
+      ],
+      "server_counters": null,
+      "kernel_drivers": [
+        "anon_inode:[eventpoll]"
+      ],
+      "canary_before": [
+        0.9999,
+        0.9999
+      ],
+      "canary_after": [
+        0.9984,
+        0.9997
+      ],
+      "pressure_before": "some avg10=0.00 avg60=0.00 avg300=0.00 total=235140395",
+      "pressure_after": "some avg10=0.00 avg60=0.00 avg300=0.00 total=235157714",
+      "rps": 110253.59,
+      "avg_latency_ms": 0.047,
+      "min_latency_ms": 0.016,
+      "p50_latency_ms": 0.039,
+      "p95_latency_ms": 0.103,
+      "p99_latency_ms": 0.151,
+      "max_latency_ms": 3.335
+    },
+    {
+      "label": "Valkey",
+      "depth": 1,
+      "round": 4,
+      "op": "SET",
+      "commands": 200000,
+      "keys": 65536,
+      "value_bytes": 256,
+      "validated_keys": 65536,
+      "stock_values": 62475,
+      "payload_sha256": "d18708e97f0c77a4cd13ad03cb71a51f6e236cdabb7bb7b592b366623535db55",
+      "wall": 1.7325753789918963,
+      "server_user": 0.32999999999999996,
+      "server_sys": 1.1999999999999997,
+      "client_user": 0.10423899999999975,
+      "client_sys": 1.5475470000000087,
+      "client_switches": [
+        2118,
+        178
+      ],
+      "server_counters": null,
+      "kernel_drivers": [
+        "anon_inode:[eventpoll]"
+      ],
+      "canary_before": [
+        0.9983,
+        1.0
+      ],
+      "canary_after": [
+        0.9999,
+        0.9999
+      ],
+      "pressure_before": "some avg10=0.00 avg60=0.00 avg300=0.00 total=235158417",
+      "pressure_after": "some avg10=0.00 avg60=0.00 avg300=0.00 total=235173351",
+      "rps": 115673.8,
+      "avg_latency_ms": 0.044,
+      "min_latency_ms": 0.016,
+      "p50_latency_ms": 0.039,
+      "p95_latency_ms": 0.103,
+      "p99_latency_ms": 0.151,
+      "max_latency_ms": 2.271
+    },
+    {
+      "label": "Dragonfly",
+      "depth": 1,
+      "round": 4,
+      "op": "GET",
+      "commands": 200000,
+      "keys": 65536,
+      "value_bytes": 256,
+      "validated_keys": 65536,
+      "stock_values": 65536,
+      "payload_sha256": "d18708e97f0c77a4cd13ad03cb71a51f6e236cdabb7bb7b592b366623535db55",
+      "wall": 1.631105420005042,
+      "server_user": 0.36,
+      "server_sys": 1.2,
+      "client_user": 0.10358599999999996,
+      "client_sys": 1.4741190000000017,
+      "client_switches": [
+        3177,
+        157
+      ],
+      "server_counters": null,
+      "kernel_drivers": [
+        "anon_inode:[eventpoll]"
+      ],
+      "canary_before": [
+        0.9993,
+        0.9999
+      ],
+      "canary_after": [
+        0.9981,
+        0.9996
+      ],
+      "pressure_before": "some avg10=0.18 avg60=0.03 avg300=0.00 total=235184536",
+      "pressure_after": "some avg10=0.18 avg60=0.03 avg300=0.00 total=235190139",
+      "rps": 122925.63,
+      "avg_latency_ms": 0.041,
+      "min_latency_ms": 0.016,
+      "p50_latency_ms": 0.039,
+      "p95_latency_ms": 0.055,
+      "p99_latency_ms": 0.199,
+      "max_latency_ms": 0.423
+    },
+    {
+      "label": "Dragonfly",
+      "depth": 1,
+      "round": 4,
+      "op": "SET",
+      "commands": 200000,
+      "keys": 65536,
+      "value_bytes": 256,
+      "validated_keys": 65536,
+      "stock_values": 62457,
+      "payload_sha256": "d18708e97f0c77a4cd13ad03cb71a51f6e236cdabb7bb7b592b366623535db55",
+      "wall": 1.5975587150023784,
+      "server_user": 0.38,
+      "server_sys": 1.1700000000000002,
+      "client_user": 0.10008399999999895,
+      "client_sys": 1.4492130000000003,
+      "client_switches": [
+        2620,
+        148
+      ],
+      "server_counters": null,
+      "kernel_drivers": [
+        "anon_inode:[eventpoll]"
+      ],
+      "canary_before": [
+        0.9987,
+        0.9999
+      ],
+      "canary_after": [
+        0.9981,
+        0.9996
+      ],
+      "pressure_before": "some avg10=0.14 avg60=0.03 avg300=0.00 total=235201584",
+      "pressure_after": "some avg10=0.12 avg60=0.02 avg300=0.00 total=235208113",
+      "rps": 125628.14,
+      "avg_latency_ms": 0.041,
+      "min_latency_ms": 0.016,
+      "p50_latency_ms": 0.039,
+      "p95_latency_ms": 0.055,
+      "p99_latency_ms": 0.191,
+      "max_latency_ms": 0.479
+    },
+    {
+      "label": "Redis",
+      "depth": 1,
+      "round": 4,
+      "op": "GET",
+      "commands": 200000,
+      "keys": 65536,
+      "value_bytes": 256,
+      "validated_keys": 65536,
+      "stock_values": 65536,
+      "payload_sha256": "d18708e97f0c77a4cd13ad03cb71a51f6e236cdabb7bb7b592b366623535db55",
+      "wall": 1.8241841739945812,
+      "server_user": 0.31,
+      "server_sys": 1.21,
+      "client_user": 0.13090799999999803,
+      "client_sys": 1.5907339999999976,
+      "client_switches": [
+        2819,
+        159
+      ],
+      "server_counters": null,
+      "kernel_drivers": [
+        "anon_inode:[eventpoll]"
+      ],
+      "canary_before": [
+        0.9995,
+        0.9999
+      ],
+      "canary_after": [
+        0.9982,
+        0.9995
+      ],
+      "pressure_before": "some avg10=0.09 avg60=0.02 avg300=0.00 total=235221021",
+      "pressure_after": "some avg10=0.08 avg60=0.02 avg300=0.00 total=235236801",
+      "rps": 109890.11,
+      "avg_latency_ms": 0.047,
+      "min_latency_ms": 0.008,
+      "p50_latency_ms": 0.039,
+      "p95_latency_ms": 0.103,
+      "p99_latency_ms": 0.151,
+      "max_latency_ms": 3.351
+    },
+    {
+      "label": "Redis",
+      "depth": 1,
+      "round": 4,
+      "op": "SET",
+      "commands": 200000,
+      "keys": 65536,
+      "value_bytes": 256,
+      "validated_keys": 65536,
+      "stock_values": 62352,
+      "payload_sha256": "d18708e97f0c77a4cd13ad03cb71a51f6e236cdabb7bb7b592b366623535db55",
+      "wall": 1.7694633840001188,
+      "server_user": 0.3,
+      "server_sys": 1.2200000000000002,
+      "client_user": 0.1351360000000028,
+      "client_sys": 1.5500899999999973,
+      "client_switches": [
+        2390,
+        155
+      ],
+      "server_counters": null,
+      "kernel_drivers": [
+        "anon_inode:[eventpoll]"
+      ],
+      "canary_before": [
+        0.9981,
+        0.9999
+      ],
+      "canary_after": [
+        0.9977,
+        0.9995
+      ],
+      "pressure_before": "some avg10=0.08 avg60=0.02 avg300=0.00 total=235237622",
+      "pressure_after": "some avg10=0.06 avg60=0.02 avg300=0.00 total=235251350",
+      "rps": 113250.28,
+      "avg_latency_ms": 0.045,
+      "min_latency_ms": 0.008,
+      "p50_latency_ms": 0.039,
+      "p95_latency_ms": 0.103,
+      "p99_latency_ms": 0.143,
+      "max_latency_ms": 0.359
+    },
+    {
+      "label": "Dragonfly/epoll300",
+      "depth": 1,
+      "round": 4,
+      "op": "GET",
+      "commands": 200000,
+      "keys": 65536,
+      "value_bytes": 256,
+      "validated_keys": 65536,
+      "stock_values": 65536,
+      "payload_sha256": "d18708e97f0c77a4cd13ad03cb71a51f6e236cdabb7bb7b592b366623535db55",
+      "wall": 1.6092087120050564,
+      "server_user": 0.36,
+      "server_sys": 1.2,
+      "client_user": 0.11901699999999948,
+      "client_sys": 1.436142999999987,
+      "client_switches": [
+        3079,
+        166
+      ],
+      "server_counters": null,
+      "kernel_drivers": [
+        "anon_inode:[eventpoll]"
+      ],
+      "canary_before": [
+        0.9981,
+        0.9999
+      ],
+      "canary_after": [
+        0.9992,
+        0.9996
+      ],
+      "pressure_before": "some avg10=0.06 avg60=0.02 avg300=0.00 total=235255919",
+      "pressure_after": "some avg10=0.05 avg60=0.02 avg300=0.00 total=235261755",
+      "rps": 124610.59,
+      "avg_latency_ms": 0.041,
+      "min_latency_ms": 0.008,
+      "p50_latency_ms": 0.039,
+      "p95_latency_ms": 0.055,
+      "p99_latency_ms": 0.199,
+      "max_latency_ms": 0.671
+    },
+    {
+      "label": "Dragonfly/epoll300",
+      "depth": 1,
+      "round": 4,
+      "op": "SET",
+      "commands": 200000,
+      "keys": 65536,
+      "value_bytes": 256,
+      "validated_keys": 65536,
+      "stock_values": 62406,
+      "payload_sha256": "d18708e97f0c77a4cd13ad03cb71a51f6e236cdabb7bb7b592b366623535db55",
+      "wall": 1.60200539600919,
+      "server_user": 0.3800000000000001,
+      "server_sys": 1.18,
+      "client_user": 0.10638099999999895,
+      "client_sys": 1.4420510000000064,
+      "client_switches": [
+        2818,
+        187
+      ],
+      "server_counters": null,
+      "kernel_drivers": [
+        "anon_inode:[eventpoll]"
+      ],
+      "canary_before": [
+        0.9994,
+        0.9999
+      ],
+      "canary_after": [
+        0.9979,
+        0.9995
+      ],
+      "pressure_before": "some avg10=0.05 avg60=0.02 avg300=0.00 total=235267149",
+      "pressure_after": "some avg10=0.04 avg60=0.02 avg300=0.00 total=235274737",
+      "rps": 125156.45,
+      "avg_latency_ms": 0.041,
+      "min_latency_ms": 0.016,
+      "p50_latency_ms": 0.039,
+      "p95_latency_ms": 0.055,
+      "p99_latency_ms": 0.199,
+      "max_latency_ms": 2.279
+    },
+    {
+      "label": "epoll",
+      "depth": 1,
+      "round": 4,
+      "op": "GET",
+      "commands": 200000,
+      "keys": 65536,
+      "value_bytes": 256,
+      "validated_keys": 65536,
+      "stock_values": 65536,
+      "payload_sha256": "d18708e97f0c77a4cd13ad03cb71a51f6e236cdabb7bb7b592b366623535db55",
+      "wall": 1.5090798199962592,
+      "server_user": 0.21000000000000002,
+      "server_sys": 1.2899999999999998,
+      "client_user": 0.15517400000000237,
+      "client_sys": 1.3488210000000151,
+      "client_switches": [
+        8,
+        155
+      ],
+      "server_counters": null,
+      "kernel_drivers": [
+        "anon_inode:[eventpoll]"
+      ],
+      "canary_before": [
+        0.9999,
+        0.9999
+      ],
+      "canary_after": [
+        0.9974,
+        0.9995
+      ],
+      "pressure_before": "some avg10=0.02 avg60=0.02 avg300=0.00 total=235288615",
+      "pressure_after": "some avg10=0.02 avg60=0.02 avg300=0.00 total=235293089",
+      "rps": 132890.36,
+      "avg_latency_ms": 0.033,
+      "min_latency_ms": 0.008,
+      "p50_latency_ms": 0.039,
+      "p95_latency_ms": 0.039,
+      "p99_latency_ms": 0.055,
+      "max_latency_ms": 2.247
+    },
+    {
+      "label": "epoll",
+      "depth": 1,
+      "round": 4,
+      "op": "SET",
+      "commands": 200000,
+      "keys": 65536,
+      "value_bytes": 256,
+      "validated_keys": 65536,
+      "stock_values": 62460,
+      "payload_sha256": "d18708e97f0c77a4cd13ad03cb71a51f6e236cdabb7bb7b592b366623535db55",
+      "wall": 1.5018755940109259,
+      "server_user": 0.33999999999999997,
+      "server_sys": 1.16,
+      "client_user": 0.12403499999999923,
+      "client_sys": 1.3763920000000098,
+      "client_switches": [
+        4,
+        167
+      ],
+      "server_counters": null,
+      "kernel_drivers": [
+        "anon_inode:[eventpoll]"
+      ],
+      "canary_before": [
+        0.9997,
+        0.9999
+      ],
+      "canary_after": [
+        0.9999,
+        0.9995
+      ],
+      "pressure_before": "some avg10=0.02 avg60=0.02 avg300=0.00 total=235297403",
+      "pressure_after": "some avg10=0.02 avg60=0.02 avg300=0.00 total=235298118",
+      "rps": 133511.34,
+      "avg_latency_ms": 0.034,
+      "min_latency_ms": 0.008,
+      "p50_latency_ms": 0.039,
+      "p95_latency_ms": 0.039,
+      "p99_latency_ms": 0.047,
+      "max_latency_ms": 0.263
+    },
+    {
+      "label": "RIVET",
+      "depth": 1,
+      "round": 4,
+      "op": "GET",
+      "commands": 200000,
+      "keys": 65536,
+      "value_bytes": 256,
+      "validated_keys": 65536,
+      "stock_values": 65536,
+      "payload_sha256": "d18708e97f0c77a4cd13ad03cb71a51f6e236cdabb7bb7b592b366623535db55",
+      "wall": 1.5040302270062966,
+      "server_user": 0.44000000000000006,
+      "server_sys": 1.0599999999999998,
+      "client_user": 0.14403000000000077,
+      "client_sys": 1.356281999999993,
+      "client_switches": [
+        8,
+        165
+      ],
+      "server_counters": null,
+      "kernel_drivers": [
+        "anon_inode:[eventpoll]"
+      ],
+      "canary_before": [
+        0.9993,
+        0.9999
+      ],
+      "canary_after": [
+        0.9997,
+        0.9996
+      ],
+      "pressure_before": "some avg10=0.01 avg60=0.02 avg300=0.00 total=235299525",
+      "pressure_after": "some avg10=0.01 avg60=0.02 avg300=0.00 total=235301377",
+      "rps": 133244.5,
+      "avg_latency_ms": 0.035,
+      "min_latency_ms": 0.008,
+      "p50_latency_ms": 0.039,
+      "p95_latency_ms": 0.039,
+      "p99_latency_ms": 0.055,
+      "max_latency_ms": 2.295
+    },
+    {
+      "label": "RIVET",
+      "depth": 1,
+      "round": 4,
+      "op": "SET",
+      "commands": 200000,
+      "keys": 65536,
+      "value_bytes": 256,
+      "validated_keys": 65536,
+      "stock_values": 62448,
+      "payload_sha256": "d18708e97f0c77a4cd13ad03cb71a51f6e236cdabb7bb7b592b366623535db55",
+      "wall": 1.504888978000963,
+      "server_user": 0.47,
+      "server_sys": 1.04,
+      "client_user": 0.12371300000000218,
+      "client_sys": 1.3768010000000004,
+      "client_switches": [
+        26,
+        157
+      ],
+      "server_counters": null,
+      "kernel_drivers": [
+        "anon_inode:[eventpoll]"
+      ],
+      "canary_before": [
+        0.9995,
+        0.9999
+      ],
+      "canary_after": [
+        0.9999,
+        0.9995
+      ],
+      "pressure_before": "some avg10=0.01 avg60=0.02 avg300=0.00 total=235302463",
+      "pressure_after": "some avg10=0.01 avg60=0.02 avg300=0.00 total=235304304",
+      "rps": 133333.33,
+      "avg_latency_ms": 0.035,
+      "min_latency_ms": 0.016,
+      "p50_latency_ms": 0.039,
+      "p95_latency_ms": 0.039,
+      "p99_latency_ms": 0.055,
+      "max_latency_ms": 2.199
+    },
+    {
+      "label": "Dragonfly",
+      "depth": 1,
+      "round": 5,
+      "op": "SET",
+      "commands": 200000,
+      "keys": 65536,
+      "value_bytes": 256,
+      "validated_keys": 65536,
+      "stock_values": 62435,
+      "payload_sha256": "d18708e97f0c77a4cd13ad03cb71a51f6e236cdabb7bb7b592b366623535db55",
+      "wall": 1.6145424420101335,
+      "server_user": 0.37000000000000005,
+      "server_sys": 1.19,
+      "client_user": 0.1094229999999996,
+      "client_sys": 1.4498529999999903,
+      "client_switches": [
+        2774,
+        156
+      ],
+      "server_counters": null,
+      "kernel_drivers": [
+        "anon_inode:[eventpoll]"
+      ],
+      "canary_before": [
+        0.9991,
+        0.9998
+      ],
+      "canary_after": [
+        0.9981,
+        0.9996
+      ],
+      "pressure_before": "some avg10=0.01 avg60=0.01 avg300=0.00 total=235309498",
+      "pressure_after": "some avg10=0.01 avg60=0.01 avg300=0.00 total=235317143",
+      "rps": 124223.6,
+      "avg_latency_ms": 0.041,
+      "min_latency_ms": 0.016,
+      "p50_latency_ms": 0.039,
+      "p95_latency_ms": 0.055,
+      "p99_latency_ms": 0.199,
+      "max_latency_ms": 2.927
+    },
+    {
+      "label": "Dragonfly",
+      "depth": 1,
+      "round": 5,
+      "op": "GET",
+      "commands": 200000,
+      "keys": 65536,
+      "value_bytes": 256,
+      "validated_keys": 65536,
+      "stock_values": 65536,
+      "payload_sha256": "d18708e97f0c77a4cd13ad03cb71a51f6e236cdabb7bb7b592b366623535db55",
+      "wall": 1.59983426600229,
+      "server_user": 0.33000000000000007,
+      "server_sys": 1.2,
+      "client_user": 0.12697899999999862,
+      "client_sys": 1.428514000000007,
+      "client_switches": [
+        2403,
+        177
+      ],
+      "server_counters": null,
+      "kernel_drivers": [
+        "anon_inode:[eventpoll]"
+      ],
+      "canary_before": [
+        0.9979,
+        0.9999
+      ],
+      "canary_after": [
+        0.9994,
+        0.9999
+      ],
+      "pressure_before": "some avg10=0.00 avg60=0.01 avg300=0.00 total=235323382",
+      "pressure_after": "some avg10=0.00 avg60=0.01 avg300=0.00 total=235330432",
+      "rps": 125313.29,
+      "avg_latency_ms": 0.04,
+      "min_latency_ms": 0.008,
+      "p50_latency_ms": 0.039,
+      "p95_latency_ms": 0.055,
+      "p99_latency_ms": 0.175,
+      "max_latency_ms": 2.663
+    },
+    {
+      "label": "Dragonfly/epoll300",
+      "depth": 1,
+      "round": 5,
+      "op": "SET",
+      "commands": 200000,
+      "keys": 65536,
+      "value_bytes": 256,
+      "validated_keys": 65536,
+      "stock_values": 62423,
+      "payload_sha256": "d18708e97f0c77a4cd13ad03cb71a51f6e236cdabb7bb7b592b366623535db55",
+      "wall": 1.6299005259934347,
+      "server_user": 0.36,
+      "server_sys": 1.2,
+      "client_user": 0.10460700000000145,
+      "client_sys": 1.4606279999999856,
+      "client_switches": [
+        3442,
+        174
+      ],
+      "server_counters": null,
+      "kernel_drivers": [
+        "anon_inode:[eventpoll]"
+      ],
+      "canary_before": [
+        0.9982,
+        0.9999
+      ],
+      "canary_after": [
+        0.9291,
+        0.9999
+      ],
+      "pressure_before": "some avg10=0.00 avg60=0.01 avg300=0.00 total=235342415",
+      "pressure_after": "some avg10=0.00 avg60=0.01 avg300=0.00 total=235350435",
+      "rps": 123001.23,
+      "avg_latency_ms": 0.042,
+      "min_latency_ms": 0.008,
+      "p50_latency_ms": 0.039,
+      "p95_latency_ms": 0.055,
+      "p99_latency_ms": 0.223,
+      "max_latency_ms": 0.455
+    },
+    {
+      "label": "Dragonfly/epoll300",
+      "depth": 1,
+      "round": 5,
+      "op": "GET",
+      "commands": 200000,
+      "keys": 65536,
+      "value_bytes": 256,
+      "validated_keys": 65536,
+      "stock_values": 65536,
+      "payload_sha256": "d18708e97f0c77a4cd13ad03cb71a51f6e236cdabb7bb7b592b366623535db55",
+      "wall": 1.618485653991229,
+      "server_user": 0.40000000000000013,
+      "server_sys": 1.14,
+      "client_user": 0.12169999999999703,
+      "client_sys": 1.4446990000000142,
+      "client_switches": [
+        2690,
+        156
+      ],
+      "server_counters": null,
+      "kernel_drivers": [
+        "anon_inode:[eventpoll]"
+      ],
+      "canary_before": [
+        0.9994,
+        0.9999
+      ],
+      "canary_after": [
+        0.9992,
+        0.9995
+      ],
+      "pressure_before": "some avg10=0.00 avg60=0.01 avg300=0.00 total=235356208",
+      "pressure_after": "some avg10=0.00 avg60=0.01 avg300=0.00 total=235362706",
+      "rps": 123839.01,
+      "avg_latency_ms": 0.041,
+      "min_latency_ms": 0.008,
+      "p50_latency_ms": 0.039,
+      "p95_latency_ms": 0.055,
+      "p99_latency_ms": 0.199,
+      "max_latency_ms": 2.303
+    },
+    {
+      "label": "Valkey",
+      "depth": 1,
+      "round": 5,
+      "op": "SET",
+      "commands": 200000,
+      "keys": 65536,
+      "value_bytes": 256,
+      "validated_keys": 65536,
+      "stock_values": 62430,
+      "payload_sha256": "d18708e97f0c77a4cd13ad03cb71a51f6e236cdabb7bb7b592b366623535db55",
+      "wall": 1.7556859820033424,
+      "server_user": 0.35,
+      "server_sys": 1.15,
+      "client_user": 0.1282720000000026,
+      "client_sys": 1.5392539999999997,
+      "client_switches": [
+        2296,
+        160
+      ],
+      "server_counters": null,
+      "kernel_drivers": [
+        "anon_inode:[eventpoll]"
+      ],
+      "canary_before": [
+        0.9999,
+        0.9995
+      ],
+      "canary_after": [
+        0.9999,
+        0.9996
+      ],
+      "pressure_before": "some avg10=0.00 avg60=0.01 avg300=0.00 total=235373446",
+      "pressure_after": "some avg10=0.00 avg60=0.01 avg300=0.00 total=235390641",
+      "rps": 114155.25,
+      "avg_latency_ms": 0.045,
+      "min_latency_ms": 0.016,
+      "p50_latency_ms": 0.039,
+      "p95_latency_ms": 0.103,
+      "p99_latency_ms": 0.143,
+      "max_latency_ms": 6.183
+    },
+    {
+      "label": "Valkey",
+      "depth": 1,
+      "round": 5,
+      "op": "GET",
+      "commands": 200000,
+      "keys": 65536,
+      "value_bytes": 256,
+      "validated_keys": 65536,
+      "stock_values": 65536,
+      "payload_sha256": "d18708e97f0c77a4cd13ad03cb71a51f6e236cdabb7bb7b592b366623535db55",
+      "wall": 1.810779855994042,
+      "server_user": 0.33999999999999997,
+      "server_sys": 1.2500000000000002,
+      "client_user": 0.12480899999999906,
+      "client_sys": 1.59433199999998,
+      "client_switches": [
+        2740,
+        156
+      ],
+      "server_counters": null,
+      "kernel_drivers": [
+        "anon_inode:[eventpoll]"
+      ],
+      "canary_before": [
+        0.9999,
+        0.9999
+      ],
+      "canary_after": [
+        0.9979,
+        0.9995
+      ],
+      "pressure_before": "some avg10=0.00 avg60=0.01 avg300=0.00 total=235391439",
+      "pressure_after": "some avg10=0.00 avg60=0.01 avg300=0.00 total=235404199",
+      "rps": 110680.69,
+      "avg_latency_ms": 0.047,
+      "min_latency_ms": 0.016,
+      "p50_latency_ms": 0.039,
+      "p95_latency_ms": 0.111,
+      "p99_latency_ms": 0.151,
+      "max_latency_ms": 0.447
+    },
+    {
+      "label": "RIVET",
+      "depth": 1,
+      "round": 5,
+      "op": "SET",
+      "commands": 200000,
+      "keys": 65536,
+      "value_bytes": 256,
+      "validated_keys": 65536,
+      "stock_values": 62472,
+      "payload_sha256": "d18708e97f0c77a4cd13ad03cb71a51f6e236cdabb7bb7b592b366623535db55",
+      "wall": 1.6901698829897214,
+      "server_user": 0.53,
+      "server_sys": 1.16,
+      "client_user": 0.11631900000000428,
+      "client_sys": 1.5723000000000127,
+      "client_switches": [
+        3,
+        165
+      ],
+      "server_counters": null,
+      "kernel_drivers": [
+        "anon_inode:[eventpoll]"
+      ],
+      "canary_before": [
+        0.9995,
+        0.9999
+      ],
+      "canary_after": [
+        0.9997,
+        0.9996
+      ],
+      "pressure_before": "some avg10=0.00 avg60=0.01 avg300=0.00 total=235405983",
+      "pressure_after": "some avg10=0.00 avg60=0.01 avg300=0.00 total=235406819",
+      "rps": 118623.96,
+      "avg_latency_ms": 0.039,
+      "min_latency_ms": 0.016,
+      "p50_latency_ms": 0.039,
+      "p95_latency_ms": 0.047,
+      "p99_latency_ms": 0.055,
+      "max_latency_ms": 0.175
+    },
+    {
+      "label": "RIVET",
+      "depth": 1,
+      "round": 5,
+      "op": "GET",
+      "commands": 200000,
+      "keys": 65536,
+      "value_bytes": 256,
+      "validated_keys": 65536,
+      "stock_values": 65536,
+      "payload_sha256": "d18708e97f0c77a4cd13ad03cb71a51f6e236cdabb7bb7b592b366623535db55",
+      "wall": 1.5292740510049043,
+      "server_user": 0.56,
+      "server_sys": 0.97,
+      "client_user": 0.07990099999999956,
+      "client_sys": 1.44621699999999,
+      "client_switches": [
+        79,
+        157
+      ],
+      "server_counters": null,
+      "kernel_drivers": [
+        "anon_inode:[eventpoll]"
+      ],
+      "canary_before": [
+        0.9999,
+        0.9999
+      ],
+      "canary_after": [
+        0.9994,
+        0.9995
+      ],
+      "pressure_before": "some avg10=0.00 avg60=0.01 avg300=0.00 total=235407880",
+      "pressure_after": "some avg10=0.00 avg60=0.01 avg300=0.00 total=235409077",
+      "rps": 131147.55,
+      "avg_latency_ms": 0.036,
+      "min_latency_ms": 0.008,
+      "p50_latency_ms": 0.039,
+      "p95_latency_ms": 0.047,
+      "p99_latency_ms": 0.055,
+      "max_latency_ms": 0.319
+    },
+    {
+      "label": "Redis",
+      "depth": 1,
+      "round": 5,
+      "op": "SET",
+      "commands": 200000,
+      "keys": 65536,
+      "value_bytes": 256,
+      "validated_keys": 65536,
+      "stock_values": 62474,
+      "payload_sha256": "d18708e97f0c77a4cd13ad03cb71a51f6e236cdabb7bb7b592b366623535db55",
+      "wall": 1.7968352540046908,
+      "server_user": 0.33,
+      "server_sys": 1.23,
+      "client_user": 0.12023099999999687,
+      "client_sys": 1.5710239999999942,
+      "client_switches": [
+        2963,
+        172
+      ],
+      "server_counters": null,
+      "kernel_drivers": [
+        "anon_inode:[eventpoll]"
+      ],
+      "canary_before": [
+        0.9997,
+        0.9999
+      ],
+      "canary_after": [
+        0.9997,
+        0.9996
+      ],
+      "pressure_before": "some avg10=0.00 avg60=0.01 avg300=0.00 total=235410765",
+      "pressure_after": "some avg10=0.00 avg60=0.01 avg300=0.00 total=235424554",
+      "rps": 111544.9,
+      "avg_latency_ms": 0.047,
+      "min_latency_ms": 0.008,
+      "p50_latency_ms": 0.039,
+      "p95_latency_ms": 0.103,
+      "p99_latency_ms": 0.151,
+      "max_latency_ms": 1.207
+    },
+    {
+      "label": "Redis",
+      "depth": 1,
+      "round": 5,
+      "op": "GET",
+      "commands": 200000,
+      "keys": 65536,
+      "value_bytes": 256,
+      "validated_keys": 65536,
+      "stock_values": 65536,
+      "payload_sha256": "d18708e97f0c77a4cd13ad03cb71a51f6e236cdabb7bb7b592b366623535db55",
+      "wall": 1.8398487200029194,
+      "server_user": 0.25999999999999995,
+      "server_sys": 1.2699999999999998,
+      "client_user": 0.13485299999999967,
+      "client_sys": 1.5983990000000006,
+      "client_switches": [
+        2957,
+        164
+      ],
+      "server_counters": null,
+      "kernel_drivers": [
+        "anon_inode:[eventpoll]"
+      ],
+      "canary_before": [
+        0.9996,
+        0.9999
+      ],
+      "canary_after": [
+        0.9999,
+        0.9995
+      ],
+      "pressure_before": "some avg10=0.00 avg60=0.01 avg300=0.00 total=235425399",
+      "pressure_after": "some avg10=0.00 avg60=0.01 avg300=0.00 total=235442586",
+      "rps": 108932.46,
+      "avg_latency_ms": 0.048,
+      "min_latency_ms": 0.008,
+      "p50_latency_ms": 0.039,
+      "p95_latency_ms": 0.103,
+      "p99_latency_ms": 0.151,
+      "max_latency_ms": 5.247
+    },
+    {
+      "label": "epoll",
+      "depth": 1,
+      "round": 5,
+      "op": "SET",
+      "commands": 200000,
+      "keys": 65536,
+      "value_bytes": 256,
+      "validated_keys": 65536,
+      "stock_values": 62405,
+      "payload_sha256": "d18708e97f0c77a4cd13ad03cb71a51f6e236cdabb7bb7b592b366623535db55",
+      "wall": 1.5129463479970582,
+      "server_user": 0.3,
+      "server_sys": 1.21,
+      "client_user": 0.11192499999999939,
+      "client_sys": 1.3990679999999998,
+      "client_switches": [
+        3,
+        175
+      ],
+      "server_counters": null,
+      "kernel_drivers": [
+        "anon_inode:[eventpoll]"
+      ],
+      "canary_before": [
+        0.9995,
+        0.9999
+      ],
+      "canary_after": [
+        0.9974,
+        0.9995
+      ],
+      "pressure_before": "some avg10=0.00 avg60=0.01 avg300=0.00 total=235443865",
+      "pressure_after": "some avg10=0.00 avg60=0.00 avg300=0.00 total=235444824",
+      "rps": 132538.11,
+      "avg_latency_ms": 0.034,
+      "min_latency_ms": 0.008,
+      "p50_latency_ms": 0.039,
+      "p95_latency_ms": 0.047,
+      "p99_latency_ms": 0.055,
+      "max_latency_ms": 0.271
+    },
+    {
+      "label": "epoll",
+      "depth": 1,
+      "round": 5,
+      "op": "GET",
+      "commands": 200000,
+      "keys": 65536,
+      "value_bytes": 256,
+      "validated_keys": 65536,
+      "stock_values": 65536,
+      "payload_sha256": "d18708e97f0c77a4cd13ad03cb71a51f6e236cdabb7bb7b592b366623535db55",
+      "wall": 1.5143682149937376,
+      "server_user": 0.26999999999999996,
+      "server_sys": 1.25,
+      "client_user": 0.1115389999999934,
+      "client_sys": 1.3982309999999813,
+      "client_switches": [
+        71,
+        174
+      ],
+      "server_counters": null,
+      "kernel_drivers": [
+        "anon_inode:[eventpoll]"
+      ],
+      "canary_before": [
+        0.9997,
+        0.9999
+      ],
+      "canary_after": [
+        0.9999,
+        0.9999
+      ],
+      "pressure_before": "some avg10=0.00 avg60=0.00 avg300=0.00 total=235447089",
+      "pressure_after": "some avg10=0.00 avg60=0.00 avg300=0.00 total=235449037",
+      "rps": 132450.33,
+      "avg_latency_ms": 0.033,
+      "min_latency_ms": 0.008,
+      "p50_latency_ms": 0.039,
+      "p95_latency_ms": 0.047,
+      "p99_latency_ms": 0.055,
+      "max_latency_ms": 2.399
+    },
+    {
+      "label": "Dragonfly/epoll300",
+      "depth": 1,
+      "round": 6,
+      "op": "GET",
+      "commands": 200000,
+      "keys": 65536,
+      "value_bytes": 256,
+      "validated_keys": 65536,
+      "stock_values": 65536,
+      "payload_sha256": "d18708e97f0c77a4cd13ad03cb71a51f6e236cdabb7bb7b592b366623535db55",
+      "wall": 1.64452472999983,
+      "server_user": 0.33999999999999997,
+      "server_sys": 1.22,
+      "client_user": 0.16513600000000395,
+      "client_sys": 1.4193809999999871,
+      "client_switches": [
+        3348,
+        157
+      ],
+      "server_counters": null,
+      "kernel_drivers": [
+        "anon_inode:[eventpoll]"
+      ],
+      "canary_before": [
+        0.9991,
+        0.9999
+      ],
+      "canary_after": [
+        0.9955,
+        0.9995
+      ],
+      "pressure_before": "some avg10=0.00 avg60=0.00 avg300=0.00 total=235454255",
+      "pressure_after": "some avg10=0.00 avg60=0.00 avg300=0.00 total=235460902",
+      "rps": 121876.9,
+      "avg_latency_ms": 0.042,
+      "min_latency_ms": 0.008,
+      "p50_latency_ms": 0.039,
+      "p95_latency_ms": 0.055,
+      "p99_latency_ms": 0.207,
+      "max_latency_ms": 0.735
+    },
+    {
+      "label": "Dragonfly/epoll300",
+      "depth": 1,
+      "round": 6,
+      "op": "SET",
+      "commands": 200000,
+      "keys": 65536,
+      "value_bytes": 256,
+      "validated_keys": 65536,
+      "stock_values": 62385,
+      "payload_sha256": "d18708e97f0c77a4cd13ad03cb71a51f6e236cdabb7bb7b592b366623535db55",
+      "wall": 1.6171563160023652,
+      "server_user": 0.41000000000000003,
+      "server_sys": 1.14,
+      "client_user": 0.12243200000000343,
+      "client_sys": 1.4415269999999794,
+      "client_switches": [
+        2671,
+        164
+      ],
+      "server_counters": null,
+      "kernel_drivers": [
+        "anon_inode:[eventpoll]"
+      ],
+      "canary_before": [
+        0.9984,
+        0.9999
+      ],
+      "canary_after": [
+        0.9993,
+        0.9996
+      ],
+      "pressure_before": "some avg10=0.00 avg60=0.00 avg300=0.00 total=235465433",
+      "pressure_after": "some avg10=0.00 avg60=0.00 avg300=0.00 total=235474679",
+      "rps": 123992.55,
+      "avg_latency_ms": 0.041,
+      "min_latency_ms": 0.008,
+      "p50_latency_ms": 0.039,
+      "p95_latency_ms": 0.055,
+      "p99_latency_ms": 0.199,
+      "max_latency_ms": 3.719
+    },
+    {
+      "label": "RIVET",
+      "depth": 1,
+      "round": 6,
+      "op": "GET",
+      "commands": 200000,
+      "keys": 65536,
+      "value_bytes": 256,
+      "validated_keys": 65536,
+      "stock_values": 65536,
+      "payload_sha256": "d18708e97f0c77a4cd13ad03cb71a51f6e236cdabb7bb7b592b366623535db55",
+      "wall": 1.582856235007057,
+      "server_user": 0.51,
+      "server_sys": 1.0699999999999998,
+      "client_user": 0.09581200000000223,
+      "client_sys": 1.4850859999999955,
+      "client_switches": [
+        22,
+        169
+      ],
+      "server_counters": null,
+      "kernel_drivers": [
+        "anon_inode:[eventpoll]"
+      ],
+      "canary_before": [
+        0.9995,
+        0.9999
+      ],
+      "canary_after": [
+        0.9999,
+        0.9995
+      ],
+      "pressure_before": "some avg10=0.00 avg60=0.00 avg300=0.00 total=235484391",
+      "pressure_after": "some avg10=0.00 avg60=0.00 avg300=0.00 total=235487223",
+      "rps": 126662.45,
+      "avg_latency_ms": 0.037,
+      "min_latency_ms": 0.008,
+      "p50_latency_ms": 0.039,
+      "p95_latency_ms": 0.047,
+      "p99_latency_ms": 0.055,
+      "max_latency_ms": 0.263
+    },
+    {
+      "label": "RIVET",
+      "depth": 1,
+      "round": 6,
+      "op": "SET",
+      "commands": 200000,
+      "keys": 65536,
+      "value_bytes": 256,
+      "validated_keys": 65536,
+      "stock_values": 62501,
+      "payload_sha256": "d18708e97f0c77a4cd13ad03cb71a51f6e236cdabb7bb7b592b366623535db55",
+      "wall": 1.5033280780044151,
+      "server_user": 0.45999999999999996,
+      "server_sys": 1.04,
+      "client_user": 0.08775200000000183,
+      "client_sys": 1.4119970000000137,
+      "client_switches": [
+        120,
+        165
+      ],
+      "server_counters": null,
+      "kernel_drivers": [
+        "anon_inode:[eventpoll]"
+      ],
+      "canary_before": [
+        0.9996,
+        0.9999
+      ],
+      "canary_after": [
+        0.9995,
+        0.9996
+      ],
+      "pressure_before": "some avg10=0.00 avg60=0.00 avg300=0.00 total=235490114",
+      "pressure_after": "some avg10=0.00 avg60=0.00 avg300=0.00 total=235490986",
+      "rps": 133333.33,
+      "avg_latency_ms": 0.035,
+      "min_latency_ms": 0.008,
+      "p50_latency_ms": 0.039,
+      "p95_latency_ms": 0.039,
+      "p99_latency_ms": 0.055,
+      "max_latency_ms": 0.527
+    },
+    {
+      "label": "Dragonfly",
+      "depth": 1,
+      "round": 6,
+      "op": "GET",
+      "commands": 200000,
+      "keys": 65536,
+      "value_bytes": 256,
+      "validated_keys": 65536,
+      "stock_values": 65536,
+      "payload_sha256": "d18708e97f0c77a4cd13ad03cb71a51f6e236cdabb7bb7b592b366623535db55",
+      "wall": 1.6198705240094569,
+      "server_user": 0.37,
+      "server_sys": 1.17,
+      "client_user": 0.12121799999999894,
+      "client_sys": 1.442892999999998,
+      "client_switches": [
+        3291,
+        169
+      ],
+      "server_counters": null,
+      "kernel_drivers": [
+        "anon_inode:[eventpoll]"
+      ],
+      "canary_before": [
+        0.9984,
+        0.9999
+      ],
+      "canary_after": [
+        0.9978,
+        0.9996
+      ],
+      "pressure_before": "some avg10=0.00 avg60=0.00 avg300=0.00 total=235494808",
+      "pressure_after": "some avg10=0.00 avg60=0.00 avg300=0.00 total=235502955",
+      "rps": 123762.38,
+      "avg_latency_ms": 0.041,
+      "min_latency_ms": 0.008,
+      "p50_latency_ms": 0.039,
+      "p95_latency_ms": 0.055,
+      "p99_latency_ms": 0.207,
+      "max_latency_ms": 0.311
+    },
+    {
+      "label": "Dragonfly",
+      "depth": 1,
+      "round": 6,
+      "op": "SET",
+      "commands": 200000,
+      "keys": 65536,
+      "value_bytes": 256,
+      "validated_keys": 65536,
+      "stock_values": 62553,
+      "payload_sha256": "d18708e97f0c77a4cd13ad03cb71a51f6e236cdabb7bb7b592b366623535db55",
+      "wall": 1.619758863991592,
+      "server_user": 0.3800000000000001,
+      "server_sys": 1.1800000000000002,
+      "client_user": 0.13277599999999978,
+      "client_sys": 1.4253870000000006,
+      "client_switches": [
+        3503,
+        162
+      ],
+      "server_counters": null,
+      "kernel_drivers": [
+        "anon_inode:[eventpoll]"
+      ],
+      "canary_before": [
+        0.9991,
+        0.9979
+      ],
+      "canary_after": [
+        0.9983,
+        0.9996
+      ],
+      "pressure_before": "some avg10=0.00 avg60=0.00 avg300=0.00 total=235509394",
+      "pressure_after": "some avg10=0.00 avg60=0.00 avg300=0.00 total=235518385",
+      "rps": 123762.38,
+      "avg_latency_ms": 0.042,
+      "min_latency_ms": 0.016,
+      "p50_latency_ms": 0.039,
+      "p95_latency_ms": 0.055,
+      "p99_latency_ms": 0.215,
+      "max_latency_ms": 0.431
+    },
+    {
+      "label": "epoll",
+      "depth": 1,
+      "round": 6,
+      "op": "GET",
+      "commands": 200000,
+      "keys": 65536,
+      "value_bytes": 256,
+      "validated_keys": 65536,
+      "stock_values": 65536,
+      "payload_sha256": "d18708e97f0c77a4cd13ad03cb71a51f6e236cdabb7bb7b592b366623535db55",
+      "wall": 1.5055207209952641,
+      "server_user": 0.29,
+      "server_sys": 1.21,
+      "client_user": 0.12398500000000467,
+      "client_sys": 1.3798349999999857,
+      "client_switches": [
+        16,
+        145
+      ],
+      "server_counters": null,
+      "kernel_drivers": [
+        "anon_inode:[eventpoll]"
+      ],
+      "canary_before": [
+        0.9997,
+        0.9999
+      ],
+      "canary_after": [
+        0.9998,
+        0.9996
+      ],
+      "pressure_before": "some avg10=0.00 avg60=0.00 avg300=0.00 total=235526543",
+      "pressure_after": "some avg10=0.00 avg60=0.00 avg300=0.00 total=235529286",
+      "rps": 133155.8,
+      "avg_latency_ms": 0.033,
+      "min_latency_ms": 0.008,
+      "p50_latency_ms": 0.039,
+      "p95_latency_ms": 0.039,
+      "p99_latency_ms": 0.055,
+      "max_latency_ms": 0.279
+    },
+    {
+      "label": "epoll",
+      "depth": 1,
+      "round": 6,
+      "op": "SET",
+      "commands": 200000,
+      "keys": 65536,
+      "value_bytes": 256,
+      "validated_keys": 65536,
+      "stock_values": 62417,
+      "payload_sha256": "d18708e97f0c77a4cd13ad03cb71a51f6e236cdabb7bb7b592b366623535db55",
+      "wall": 1.4951290629978757,
+      "server_user": 0.35000000000000003,
+      "server_sys": 1.1499999999999997,
+      "client_user": 0.12403399999999465,
+      "client_sys": 1.3683790000000045,
+      "client_switches": [
+        16,
+        157
+      ],
+      "server_counters": null,
+      "kernel_drivers": [
+        "anon_inode:[eventpoll]"
+      ],
+      "canary_before": [
+        0.9999,
+        0.9999
+      ],
+      "canary_after": [
+        0.9999,
+        0.9995
+      ],
+      "pressure_before": "some avg10=0.00 avg60=0.00 avg300=0.00 total=235531642",
+      "pressure_after": "some avg10=0.00 avg60=0.00 avg300=0.00 total=235532493",
+      "rps": 134138.16,
+      "avg_latency_ms": 0.034,
+      "min_latency_ms": 0.008,
+      "p50_latency_ms": 0.039,
+      "p95_latency_ms": 0.039,
+      "p99_latency_ms": 0.047,
+      "max_latency_ms": 0.383
+    },
+    {
+      "label": "Valkey",
+      "depth": 1,
+      "round": 6,
+      "op": "GET",
+      "commands": 200000,
+      "keys": 65536,
+      "value_bytes": 256,
+      "validated_keys": 65536,
+      "stock_values": 65536,
+      "payload_sha256": "d18708e97f0c77a4cd13ad03cb71a51f6e236cdabb7bb7b592b366623535db55",
+      "wall": 1.8219807139976183,
+      "server_user": 0.26999999999999996,
+      "server_sys": 1.27,
+      "client_user": 0.14609000000000094,
+      "client_sys": 1.5745239999999967,
+      "client_switches": [
+        3013,
+        164
+      ],
+      "server_counters": null,
+      "kernel_drivers": [
+        "anon_inode:[eventpoll]"
+      ],
+      "canary_before": [
+        0.9998,
+        0.9998
+      ],
+      "canary_after": [
+        0.9985,
+        0.9996
+      ],
+      "pressure_before": "some avg10=0.00 avg60=0.00 avg300=0.00 total=235534544",
+      "pressure_after": "some avg10=0.00 avg60=0.00 avg300=0.00 total=235550536",
+      "rps": 110011.0,
+      "avg_latency_ms": 0.047,
+      "min_latency_ms": 0.016,
+      "p50_latency_ms": 0.039,
+      "p95_latency_ms": 0.103,
+      "p99_latency_ms": 0.151,
+      "max_latency_ms": 1.287
+    },
+    {
+      "label": "Valkey",
+      "depth": 1,
+      "round": 6,
+      "op": "SET",
+      "commands": 200000,
+      "keys": 65536,
+      "value_bytes": 256,
+      "validated_keys": 65536,
+      "stock_values": 62407,
+      "payload_sha256": "d18708e97f0c77a4cd13ad03cb71a51f6e236cdabb7bb7b592b366623535db55",
+      "wall": 1.772290830995189,
+      "server_user": 0.35000000000000003,
+      "server_sys": 1.21,
+      "client_user": 0.11289799999999417,
+      "client_sys": 1.5644420000000139,
+      "client_switches": [
+        2597,
+        161
+      ],
+      "server_counters": null,
+      "kernel_drivers": [
+        "anon_inode:[eventpoll]"
+      ],
+      "canary_before": [
+        0.9978,
+        0.9999
+      ],
+      "canary_after": [
+        0.9985,
+        0.9995
+      ],
+      "pressure_before": "some avg10=0.00 avg60=0.00 avg300=0.00 total=235551570",
+      "pressure_after": "some avg10=0.00 avg60=0.00 avg300=0.00 total=235566866",
+      "rps": 113058.22,
+      "avg_latency_ms": 0.046,
+      "min_latency_ms": 0.016,
+      "p50_latency_ms": 0.039,
+      "p95_latency_ms": 0.111,
+      "p99_latency_ms": 0.151,
+      "max_latency_ms": 3.127
+    },
+    {
+      "label": "Redis",
+      "depth": 1,
+      "round": 6,
+      "op": "GET",
+      "commands": 200000,
+      "keys": 65536,
+      "value_bytes": 256,
+      "validated_keys": 65536,
+      "stock_values": 65536,
+      "payload_sha256": "d18708e97f0c77a4cd13ad03cb71a51f6e236cdabb7bb7b592b366623535db55",
+      "wall": 1.787505861997488,
+      "server_user": 0.33999999999999997,
+      "server_sys": 1.17,
+      "client_user": 0.12858500000000106,
+      "client_sys": 1.567120999999986,
+      "client_switches": [
+        2579,
+        142
+      ],
+      "server_counters": null,
+      "kernel_drivers": [
+        "anon_inode:[eventpoll]"
+      ],
+      "canary_before": [
+        0.9995,
+        0.9999
+      ],
+      "canary_after": [
+        0.9998,
+        0.9995
+      ],
+      "pressure_before": "some avg10=0.00 avg60=0.00 avg300=0.00 total=235569023",
+      "pressure_after": "some avg10=0.00 avg60=0.00 avg300=0.00 total=235585161",
+      "rps": 112107.62,
+      "avg_latency_ms": 0.046,
+      "min_latency_ms": 0.016,
+      "p50_latency_ms": 0.039,
+      "p95_latency_ms": 0.103,
+      "p99_latency_ms": 0.143,
+      "max_latency_ms": 3.303
+    },
+    {
+      "label": "Redis",
+      "depth": 1,
+      "round": 6,
+      "op": "SET",
+      "commands": 200000,
+      "keys": 65536,
+      "value_bytes": 256,
+      "validated_keys": 65536,
+      "stock_values": 62424,
+      "payload_sha256": "d18708e97f0c77a4cd13ad03cb71a51f6e236cdabb7bb7b592b366623535db55",
+      "wall": 1.7592803159932373,
+      "server_user": 0.31000000000000005,
+      "server_sys": 1.2200000000000002,
+      "client_user": 0.12324699999999922,
+      "client_sys": 1.554505000000006,
+      "client_switches": [
+        2250,
+        132
+      ],
+      "server_counters": null,
+      "kernel_drivers": [
+        "anon_inode:[eventpoll]"
+      ],
+      "canary_before": [
+        0.9997,
+        0.9999
+      ],
+      "canary_after": [
+        0.9999,
+        0.9996
+      ],
+      "pressure_before": "some avg10=0.00 avg60=0.00 avg300=0.00 total=235586108",
+      "pressure_after": "some avg10=0.00 avg60=0.00 avg300=0.00 total=235600223",
+      "rps": 113895.21,
+      "avg_latency_ms": 0.045,
+      "min_latency_ms": 0.016,
+      "p50_latency_ms": 0.039,
+      "p95_latency_ms": 0.103,
+      "p99_latency_ms": 0.143,
+      "max_latency_ms": 0.383
+    }
+  ],
+  "memory_gib": 8,
+  "elf_sha256": {
+    "RIVET": "bd5f8f18a7006bc0029dce3494394c5d169df9ac3d3475dcc004d4949d0cebb1",
+    "probe": "0f126b407a0e5628b22c24d357603da1f392a71a13a0455180618390ba29c639",
+    "benchmark": "cd39e34d2a2536cb936ae238bad64bec63de99644ce44290b41ebf273abc083d",
+    "Redis": "8bb38368206b9df093fd7ca60c374520e20295e467a91770e767c3995fdd3ade",
+    "Valkey": "d35625b8f256e4000f291d9d7cf536f7651086d1c6ef11c3013571dadd7d9466",
+    "Dragonfly": "c9840878dce84a84db686b305247ab65860be104ebae19cc070ba0bfcce63d03"
+  },
+  "connections": 8,
+  "participants": [
+    "RIVET",
+    "epoll",
+    "Redis",
+    "Valkey",
+    "Dragonfly",
+    "Dragonfly/epoll300"
+  ]
+}
