@@ -1,5 +1,7 @@
 # Ryzen 9 7945HX standalone RESP benchmarks
 
+The six-round reference for ef2121f3 covers 122.4 million requests, balanced run order and five-second host observations. [Release reference measurement](RYZEN_REFERENCE.md)
+
 The success criterion was set before testing any candidate. In each of the six combinations of command and pipeline depth, a candidate must reach at least 120% of the highest competing median requests per second, on the same resources. The latency and sample ranges are reported separately.
 
 ## Host and workload

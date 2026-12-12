@@ -53,6 +53,22 @@ def process_cpu(pid):
     return tuple(int(fields[i]) / os.sysconf("SC_CLK_TCK") for i in (11, 12))
 
 
+def process_memory(pid):
+    fields = {}
+    for filename, keep in (
+        ("status", {"VmHWM", "VmRSS", "RssAnon", "VmSwap"}),
+        ("smaps_rollup", {"Rss", "Pss", "Private_Dirty"}),
+    ):
+        for line in Path(f"/proc/{pid}/{filename}").read_text().splitlines():
+            key, _, rest = line.partition(":")
+            if key in keep:
+                count, unit = rest.split()
+                if unit != "kB":
+                    raise ValueError(f"Unexpected Linux memory unit {unit}")
+                fields[key] = int(count) * 1024
+    return fields
+
+
 def capture_affinity(pid):
     result = set()
     for task in Path(f"/proc/{pid}/task").iterdir():
@@ -153,7 +169,7 @@ def current_host_cpu(cpus):
             fields = line.split()
             if fields[0] in {f"cpu{n}" for n in cpus}:
                 ticks = list(map(int, fields[1:9]))
-                result[fields[0]] = (sum(ticks), ticks[3] + ticks[4])
+                result[fields[0]] = (sum(ticks), ticks[3] + ticks[4], ticks[7])
     return result
 
 
@@ -304,12 +320,15 @@ def measure_one(args, label, base, command, reports):
                 "additional_warmup_requests": additional_warmups,
                 "started_at": datetime.now(timezone.utc).isoformat(),
             }
+            if args.memory_samples:
+                sample["warm_process_memory_bytes"] = process_memory(proc.pid)
             for op in ("SET", "GET"):
                 before = resource.getrusage(resource.RUSAGE_CHILDREN)
                 prev = process_cpu(proc.pid)
                 cpus_prev = current_host_cpu(client_cpus | server_cpus)
                 load = os.getloadavg()[0]
                 start = time.monotonic()
+                started_utc = datetime.now(timezone.utc).isoformat()
                 if args.perf_events or args.cache_events:
                     from linux_process_counters import ProcessCounters
 
@@ -333,6 +352,8 @@ def measure_one(args, label, base, command, reports):
                         "involuntary": after.ru_nivcsw - before.ru_nivcsw,
                     }
                 record.update(
+                    started_utc=started_utc,
+                    finished_utc=datetime.now(timezone.utc).isoformat(),
                     wall_s=wall,
                     server_user_s=now[0] - prev[0],
                     server_system_s=now[1] - prev[1],
@@ -349,11 +370,17 @@ def measure_one(args, label, base, command, reports):
                             ),
                             2,
                         )
-                        for cpu, (total, idle) in cpus_now.items()
+                        for cpu, (total, idle, _) in cpus_now.items()
                         if total > cpus_prev[cpu][0]
+                    },
+                    host_cpu_steal_ticks={
+                        cpu: snapshot[2] - cpus_prev[cpu][2]
+                        for cpu, snapshot in cpus_now.items()
                     },
                 )
                 sample[op] = record
+                if args.memory_samples:
+                    record["process_memory_bytes"] = process_memory(proc.pid)
             sample["server_affinity"] = capture_affinity(proc.pid)
             sample["network_fds"] = network_fds(proc.pid)
             if args.verify_values:
@@ -389,6 +416,7 @@ def main():
     ap.add_argument("--requests", type=int, required=True)
     ap.add_argument("--rounds", type=int, required=True)
     ap.add_argument("--reverse-pairs", action="store_true")
+    ap.add_argument("--balanced-order", action="store_true")
     ap.add_argument("--keys", type=int, default=1024)
     ap.add_argument("--value-bytes", type=int, default=64)
     ap.add_argument("--connections", type=int, default=8)
@@ -399,6 +427,7 @@ def main():
     ap.add_argument("--memory-gib", default=8, type=int)
     ap.add_argument("--perf-events", action="store_true")
     ap.add_argument("--cache-events", action="store_true")
+    ap.add_argument("--memory-samples", action="store_true")
     ap.add_argument("--verify-values", action="store_true")
     ap.add_argument("--idle-probe", action="store_true")
     ap.add_argument("--warmup-pipeline", type=int)
@@ -558,6 +587,10 @@ def main():
             engine, options = peer_options[label]
             data["servers"][label].update(engine=engine, network_options=options)
     labels = list(config)
+    if args.balanced_order and (args.reverse_pairs or len(labels) % 2):
+        ap.error(
+            "balanced order requires an even number of servers and cannot combine with reverse pairs"
+        )
 
     def write():
         tmp = args.out.with_suffix(".tmp")
@@ -565,11 +598,17 @@ def main():
         tmp.replace(args.out)
 
     for n in range(args.rounds):
-        idx = (n // 2 if args.reverse_pairs else n) % len(labels)
-        order = labels[idx:] + labels[:idx]
-        reverse = n % 2 if args.reverse_pairs else n // len(labels) % 2
-        if reverse:
-            order.reverse()
+        if args.balanced_order:
+            offsets = [
+                k // 2 if k % 2 == 0 else -(k // 2 + 1) for k in range(len(labels))
+            ]
+            order = [labels[(n + offset) % len(labels)] for offset in offsets]
+        else:
+            idx = (n // 2 if args.reverse_pairs else n) % len(labels)
+            order = labels[idx:] + labels[:idx]
+            reverse = n % 2 if args.reverse_pairs else n // len(labels) % 2
+            if reverse:
+                order.reverse()
         data["round_order"].append(order)
         for label in order:
             measure_one(args, label, base, config[label].copy(), data["servers"])
