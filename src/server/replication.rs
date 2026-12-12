@@ -14,7 +14,9 @@ use std::{
 };
 use tokio::sync::{oneshot, watch};
 
+mod embedded;
 mod follower;
+pub use embedded::{EmbeddedReplica, ReplicaState, ReplicationCursor};
 mod peer;
 mod transfer;
 use transfer::{Part, Transfer};
@@ -85,6 +87,7 @@ struct Downstream {
 }
 
 pub(super) struct Replication {
+    progress: Option<Arc<embedded::Progress>>,
     pub id: Bytes,
     pub epoch: Bytes,
     pub revision: u64,
@@ -124,6 +127,7 @@ struct Waiter {
 impl Replication {
     pub fn new(id: Bytes) -> Self {
         Self {
+            progress: None,
             epoch: id.clone(),
             id,
             revision: 0,
@@ -187,6 +191,11 @@ impl Replication {
         }));
     }
 
+    fn notify_readers(&self) {
+        if let Some(progress) = &self.progress {
+            progress.notify();
+        }
+    }
     pub fn disconnect(&mut self, id: u64) {
         self.peers.remove(&id);
     }
@@ -195,7 +204,9 @@ impl Replication {
         self.peers
             .values()
             .filter(|peer| {
-                (if durable { peer.durable } else { peer.applied }).is_some_and(|n| n >= offset)
+                peer.port != 0
+                    && (if durable { peer.durable } else { peer.applied })
+                        .is_some_and(|n| n >= offset)
             })
             .count() as i64
     }
@@ -327,11 +338,7 @@ impl Engine {
             .map(|link| link.ancestors.clone())
             .unwrap_or_default();
         ancestors.push(feed.id.clone());
-        if ancestors.contains(node)
-            || ancestors.len() > 32
-            || port == 0
-            || durable.is_some_and(|n| n > offset)
-        {
+        if ancestors.contains(node) || ancestors.len() > 32 || durable.is_some_and(|n| n > offset) {
             return Err(io::Error::other(
                 "invalid replication topology or acknowledgement",
             ));
@@ -510,6 +517,7 @@ impl Engine {
             Reply::Array(
                 feed.peers
                     .values()
+                    .filter(|p| p.port != 0)
                     .filter_map(|p| {
                         Some(Reply::Array(vec![
                             Reply::Bulk(p.addr.clone().into()),
@@ -542,7 +550,7 @@ impl Engine {
         for (i, peer) in feed
             .peers
             .values()
-            .filter(|p| p.applied.is_some())
+            .filter(|p| p.port != 0 && p.applied.is_some())
             .enumerate()
         {
             write!(

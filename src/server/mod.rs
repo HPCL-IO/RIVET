@@ -29,7 +29,7 @@ use self::{
 use bytes::Bytes;
 pub use journal::{Fsync, recover_journal, recover_with_key};
 pub use persist::encrypt_snapshot;
-pub use replication::ReplicaConfig;
+pub use replication::{EmbeddedReplica, ReplicaConfig, ReplicaState, ReplicationCursor};
 use std::{
     collections::HashMap,
     path::PathBuf,

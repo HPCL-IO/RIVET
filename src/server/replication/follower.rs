@@ -113,6 +113,7 @@ fn committed(
     link.applied = revision;
     link.journal_at = journal;
     link.connected = true;
+    engine.replication.notify_readers();
     engine.replication.wake();
     Ok(())
 }
@@ -334,8 +335,12 @@ impl Connection {
                     let mut engine = self.db.lock();
                     self.check(&engine)?;
                     let link = engine.replication.upstream.as_mut().unwrap();
+                    let advanced = !link.connected || link.origin.as_ref() != Some(&position);
                     link.connected = true;
                     link.origin = Some(position);
+                    if advanced {
+                        engine.replication.notify_readers();
+                    }
                     engine.replication.wake();
                     let link = engine.replication.upstream.as_mut().unwrap();
                     if !resumed {
