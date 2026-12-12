@@ -315,10 +315,10 @@ pub(super) fn name(op: Op, args: &[Bytes]) -> String {
     ) || matches!(name.as_str(), "memory" | "object");
     if container && let Some(sub) = args.first() {
         name.push('|');
-        if sub.len() <= 64
+        if sub.len() <= 96
             && sub
                 .iter()
-                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
         {
             name.push_str(&String::from_utf8_lossy(sub).to_ascii_lowercase());
         } else {
