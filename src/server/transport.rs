@@ -693,7 +693,7 @@ async fn connection(
     let control = (&endpoint.running, &endpoint.acl);
     let cluster = endpoint.engine.lock().cluster.clone();
     let (tx, mut pushes) = mpsc::channel::<Delivery>(256);
-    let (close, slow) = watch::channel(false);
+    let (close, mut slow) = watch::channel(false);
     let peer = Peer {
         tx,
         close,
@@ -768,15 +768,6 @@ async fn connection(
         stream.write_u8(b'G').await?;
     }
     let result = async {
-        let mut stopping = stop.clone();
-        let mut closing = slow.clone();
-        let closed = async move {
-            tokio::select! {
-                _ = stopping.changed() => {}
-                _ = closing.changed() => {}
-            }
-        };
-        tokio::pin!(closed);
         let mut output = Vec::with_capacity(8192);
         loop {
             #[cfg(unix)]
@@ -798,7 +789,7 @@ async fn connection(
                 relay = Some((parked, pending));
                 break;
             }
-            if stop.has_changed().unwrap_or(true) || slow.has_changed().unwrap_or(true) {
+            if *stop.borrow() || *slow.borrow() {
                 break;
             }
             output.clear();
@@ -891,7 +882,8 @@ async fn connection(
                     tokio::select! {
                         _ = time::sleep_until(paused.0.into()) => {},
                         _ = paused.1.changed() => {},
-                        _ = &mut closed => return Ok(()),
+                        _ = stop.changed() => return Ok(()),
+                        _ = slow.changed() => return Ok(()),
                     }
                 }};
                 if let Some(obs) = &mut observation { obs.failed = replies.iter().any(super::observability::failed); }
@@ -941,7 +933,8 @@ async fn connection(
                                 wire::encode(&reply, s.format, &mut output);
                                 break;
                             }
-                            _ = &mut closed => return Ok(()),
+                            _ = stop.changed() => return Ok(()),
+                            _ = slow.changed() => return Ok(()),
                             delivery = pushes.recv() => {
                                 if let Some(delivery) = delivery {
                                     let mut bytes = Vec::new();
@@ -962,8 +955,7 @@ async fn connection(
                     break;
                 }
             }
-            let wrote_reply = !output.is_empty();
-            if wrote_reply {
+            if !output.is_empty() {
                 write(&mut stream, &output).await?;
                 if output.capacity() > 1024 * 1024 {
                     output = Vec::with_capacity(8192);
@@ -973,18 +965,18 @@ async fn connection(
                 if s.quit {
                     break;
                 }
-            }
-            if !pushes.is_empty() && let Ok(delivery) = pushes.try_recv() {
-                wire::encode(&delivery.value, s.format, &mut output);
-                write(&mut stream, &output).await?;
-                output.clear();
-            }
-            if wrote_reply && !input.is_empty() {
-                continue;
-            }
-            #[cfg(unix)]
-            if wrote_reply && phase.as_ref().is_some_and(|p| *p.borrow() == super::handoff::sessions::Phase::Freeze) {
-                continue;
+                if let Ok(d) = pushes.try_recv() {
+                    let mut bytes = Vec::new();
+                    wire::encode(&d.value, s.format, &mut bytes);
+                    write(&mut stream, &bytes).await?;
+                }
+                if !input.is_empty() {
+                    continue;
+                }
+                #[cfg(unix)]
+                if phase.as_ref().is_some_and(|p| *p.borrow() == super::handoff::sessions::Phase::Freeze) {
+                    continue;
+                }
             }
             let mut read_buffer = (&mut input).limit(8192);
             let wake_for_upgrade=async {
@@ -994,19 +986,19 @@ async fn connection(
                 {std::future::pending::<()>().await}
             };
             tokio::select! {
-                biased;
-                count = stream.read_buf(&mut read_buffer) => {
-                    if count? == 0 { break; }
-                    if let Some(activity) = &client.activity {
-                        activity.received();
-                    }
-                }
-                _ = &mut closed => break,
                 _ = wake_for_upgrade => continue,
+                _ = stop.changed() => break,
+                _ = slow.changed() => break,
                 delivery = pushes.recv() => {
                     if let Some(delivery) = delivery {
                         wire::encode(&delivery.value, s.format, &mut output);
                         write(&mut stream, &output).await?;
+                    }
+                }
+                count = stream.read_buf(&mut read_buffer) => {
+                    if count? == 0 { break; }
+                    if let Some(activity) = &client.activity {
+                        activity.received();
                     }
                 }
             }
