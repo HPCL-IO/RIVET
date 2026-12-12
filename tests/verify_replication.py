@@ -156,10 +156,46 @@ def verify(server, root):
         assert r.get("history") == tail.get("history") == b"8205"
         assert info(r)["rivet_full_syncs"] == first + 1
         assert p.role()[0] == b"master" and r.role()[0] == b"slave"
+        start = p.execute_command("RVREPL", "JOURNAL")
+        with p.pipeline() as transaction:
+            transaction.set("handover", "common")
+            transaction.pexpireat("handover", deadline)
+            transaction.set("order", "committed")
+            transaction.execute()
+        old_history, fork = p.execute_command("RVREPLREV")
+        assert fork == start[1] + 1
+        assert tail.execute_command("RVWAITREV", old_history, fork, 5000) == 1
+        common = p.execute_command("RVREPL", "JOURNAL", *start)
+        assert common[:2] == [old_history, fork] and common[2][:2] == [old_history, fork]
+        assert sorted(common[2][2]) == [[0, b"handover", b"string", b"common", deadline],
+                                        [0, b"order", b"string", b"committed", None]]
+        enabled.clear()
+        wait_for(lambda: info(r)["master_link_status"] == "down")
+        p.set("orphaned", "old primary only")
+        orphan = p.execute_command("RVREPLREV")
+        full_copies = info(tail)["rivet_full_syncs"]
         assert r.execute_command("REPLICAOF", "NO", "ONE")
         wait_for(lambda: info(p)["connected_slaves"] == 0)
         r.set("promoted", "yes")
         wait_for(lambda: tail.get("promoted") == b"yes")
+        now = r.execute_command("RVREPLREV")
+        assert now[0] != old_history and now[1] == orphan[1] == fork + 1
+        assert r.get("orphaned") is None
+        assert r.execute_command("RVWAITREV", old_history, fork, 100) == 1
+        for node in (r, tail):
+            carried = node.execute_command("RVREPL", "JOURNAL", *start)
+            assert carried == [now[0], fork, common[2]]
+            fresh = node.execute_command("RVREPL", "JOURNAL", *carried[:2])
+            assert fresh == [now[0], now[1], [now[0], now[1], [[0,b"promoted",b"string",b"yes",None]]]]
+            assert node.execute_command("RVREPL", "JOURNAL", *fresh[:2]) == [*now,None]
+            for req in (("RVREPL","JOURNAL",*orphan),("RVWAITREV",*orphan,50)):
+                try:
+                    node.execute_command(*req)
+                except redis.ResponseError as e:
+                    assert "divergent" in str(e) or "history changed" in str(e)
+                else:
+                    raise AssertionError("replica accepted a cursor from the orphaned suffix")
+        assert info(tail)["rivet_full_syncs"] == full_copies
         assert p.get("promoted") is None and info(r)["role"] == "master"
         assert tail_port != replica_port
     print("Replication full copy, interrupted catch-up, cascade, Lua propagation, WAIT, WAITAOF and promotion passed")

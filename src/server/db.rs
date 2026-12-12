@@ -43,7 +43,7 @@ impl Object {
             Self::Stream(_) => "tree",
         }
     }
-    fn name(&self) -> &'static str {
+    pub(super) fn name(&self) -> &'static str {
         match self {
             Self::String(_) => "string",
             Self::Hash(_) | Self::HashWithExpiry(_) => "hash",
@@ -53,7 +53,7 @@ impl Object {
             Self::Stream(_) => "stream",
         }
     }
-    fn reply(&self) -> Reply {
+    pub(super) fn reply(&self) -> Reply {
         match self {
             Self::String(b) => Reply::Bulk(b.clone()),
             Self::Hash(h) => Reply::Map(
