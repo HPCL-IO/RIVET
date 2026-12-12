@@ -996,6 +996,7 @@ impl Engine {
                 self.admin.stats.clear();
                 self.evicted_keys = 0;
                 self.released_functions.reset_stats();
+                for counters in self.dbs.iter().filter_map(|db|db.release_counters.as_deref()) {counters.reset_stats()}
                 self.total_connections = 0;
                 Ok(Reply::ok())
             }

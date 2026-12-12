@@ -67,6 +67,8 @@ def verify(server, directory):
         assert not other.exists("preserved")
         wait_for(lambda: client.info("memory")["lazyfree_pending_objects"] == 0, [child])
         assert client.info("memory")["mem_not_counted_for_evict"] == 0
+        client.execute_command("CONFIG", "RESETSTAT")
+        assert count() == 0 and client.info("memory")["lazyfree_pending_objects"] == 0
         client.execute_command("CONFIG", "REWRITE")
     with process(server, [], env, directory / "restart.log") as child:
         wait_for(client.ping, [child])

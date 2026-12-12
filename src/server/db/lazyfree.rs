@@ -15,6 +15,9 @@ pub(in crate::server) struct Counters {
 }
 
 impl Counters {
+    pub(in crate::server) fn reset_stats(&self) {
+        self.freed.store(0, Ordering::Relaxed);
+    }
     pub(in crate::server) fn counts(&self) -> (u64, u64) {
         (
             self.pending.load(Ordering::Relaxed),
