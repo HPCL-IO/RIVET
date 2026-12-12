@@ -137,3 +137,52 @@ fn string_frames_match_the_general_decoder_at_every_boundary() {
         assert!(general_request(&mut BytesMut::from(frame), false).is_err());
     }
 }
+
+#[test]
+fn every_short_decimal_prefix_matches_the_checked_reader() {
+    let check = |bytes: &[u8]| {
+        let (mut actual, mut reference) = (0, 0);
+        let fast = decimal(bytes, &mut actual, b'$').map_err(|e| e.kind());
+        let full = long_decimal(&bytes[1..], &mut reference).map_err(|e| e.kind());
+        assert_eq!((fast, actual), (full, reference), "{bytes:?}");
+    };
+    for number in 0..=1000 {
+        for length in [format!("{number}"), format!("{number:03}")] {
+            let field = format!("${length}\r\n$1\r\n");
+            for cut in 1..=field.len() {
+                check(&field.as_bytes()[..cut]);
+            }
+        }
+    }
+    for sample in [b"$1\r\n\x00\xff", b"$22\r\n\0", b"$333\r\n"] {
+        for i in 1..sample.len() {
+            for byte in 0..=255 {
+                let mut field = *sample;
+                field[i] = byte;
+                check(&field);
+            }
+        }
+    }
+}
+
+#[test]
+fn short_headers_accept_only_exact_case_insensitive_commands() {
+    for (prefix, tail) in [
+        (b"*2\r\n$3\r\nGeT\r\n", &b"$1\r\nk\r\n"[..]),
+        (b"*3\r\n$3\r\nSeT\r\n", &b"$1\r\nk\r\n$1\r\nv\r\n"[..]),
+    ] {
+        let mut input = [&prefix[..], tail].concat();
+        for i in 0..prefix.len() {
+            for byte in 0..=255 {
+                input[i] = byte;
+                let valid = input[..13].eq_ignore_ascii_case(prefix);
+                assert_eq!(
+                    string_frame(&input, false).unwrap().is_some(),
+                    valid,
+                    "{input:?}"
+                );
+            }
+            input[i] = prefix[i];
+        }
+    }
+}

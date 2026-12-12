@@ -467,10 +467,11 @@ pub enum Format {
     Resp3,
     Native,
 }
+#[cold]
 fn bad() -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, "invalid or oversized request")
 }
-#[inline]
+#[inline(always)]
 fn decimal(buf: &[u8], pos: &mut usize, prefix: u8) -> io::Result<Option<usize>> {
     let Some((&marker, body)) = buf[*pos..].split_first() else {
         return Ok(None);
@@ -478,30 +479,28 @@ fn decimal(buf: &[u8], pos: &mut usize, prefix: u8) -> io::Result<Option<usize>>
     if marker != prefix {
         return Err(bad());
     }
-    match body {
-        [a @ b'0'..=b'9', b'\r', b'\n', ..] => {
-            *pos += 4;
-            return Ok(Some((a - b'0') as usize));
-        }
-        [a @ b'0'..=b'9', b @ b'0'..=b'9', b'\r', b'\n', ..] => {
+    if let Some(&[a, b, c, d, e]) = body.first_chunk() {
+        let x = a.wrapping_sub(b'0');
+        let y = b.wrapping_sub(b'0');
+        let z = c.wrapping_sub(b'0');
+        if (x < 10) & (y < 10) & ([c, d] == *b"\r\n") {
             *pos += 5;
-            return Ok(Some(((a - b'0') * 10 + (b - b'0')) as usize));
+            return Ok(Some(usize::from(x * 10 + y)));
         }
-        [
-            a @ b'0'..=b'9',
-            b @ b'0'..=b'9',
-            c @ b'0'..=b'9',
-            b'\r',
-            b'\n',
-            ..,
-        ] => {
+        if (x < 10) & ([b, c] == *b"\r\n") {
+            *pos += 4;
+            return Ok(Some(usize::from(x)));
+        }
+        if (x < 10) & (y < 10) & (z < 10) & ([d, e] == *b"\r\n") {
             *pos += 6;
-            return Ok(Some(
-                usize::from(a - b'0') * 100 + usize::from(b - b'0') * 10 + usize::from(c - b'0'),
-            ));
+            return Ok(Some(usize::from(x) * 100 + usize::from(y * 10 + z)));
         }
-        _ => {}
     }
+    long_decimal(body, pos)
+}
+
+#[cold]
+fn long_decimal(body: &[u8], pos: &mut usize) -> io::Result<Option<usize>> {
     let Some(end) = body.iter().take(13).position(|b| *b == b'\r') else {
         return if body.len() > 12 {
             Err(bad())
@@ -527,7 +526,7 @@ fn decimal(buf: &[u8], pos: &mut usize, prefix: u8) -> io::Result<Option<usize>>
     Ok(Some(usize::try_from(size).map_err(|_| bad())?))
 }
 
-#[inline]
+#[inline(always)]
 fn field<const NATIVE: bool>(buf: &[u8], pos: &mut usize) -> io::Result<Option<Range<usize>>> {
     let n = if NATIVE {
         let Some(header) = buf[*pos..].first_chunk::<4>() else {
@@ -639,13 +638,17 @@ pub(crate) fn string_frame(input: &[u8], native: bool) -> io::Result<Option<Stri
     let Some(h) = input.first_chunk::<13>() else {
         return Ok(None);
     };
-    if h[0] != b'*' || &h[2..8] != b"\r\n$3\r\n" || &h[11..] != b"\r\n" {
-        return Ok(None);
-    }
-    match h[1] {
-        b'2' if h[8..11].eq_ignore_ascii_case(b"GET") => string_fields::<false>(input, 13, false),
-        b'3' if h[8..11].eq_ignore_ascii_case(b"SET") => string_fields::<false>(input, 13, true),
-        _ => Ok(None),
+    let prefix = u64::from_le_bytes(h[..8].try_into().unwrap());
+    let case_bits = u64::from_le_bytes([0, 0, 0, 32, 32, 32, 0, 0]);
+    let command = u64::from_le_bytes(h[5..].try_into().unwrap()) | case_bits;
+    let get = (prefix == u64::from_le_bytes(*b"*2\r\n$3\r\n"))
+        & (command == u64::from_le_bytes(*b"3\r\nget\r\n"));
+    let set = (prefix == u64::from_le_bytes(*b"*3\r\n$3\r\n"))
+        & (command == u64::from_le_bytes(*b"3\r\nset\r\n"));
+    if get | set {
+        string_fields::<false>(input, 13, set)
+    } else {
+        Ok(None)
     }
 }
 
