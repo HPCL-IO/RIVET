@@ -5,7 +5,7 @@ use hashbrown::{HashTable, hash_table};
 use imbl::Vector;
 use parking_lot::Mutex;
 use std::{
-    hash::{BuildHasher, RandomState},
+    hash::{BuildHasher, Hasher, RandomState},
     ops::Index,
     sync::Arc,
 };
@@ -70,7 +70,9 @@ impl Entries {
         self.len = 0;
     }
     pub(super) fn hash(&self, key: &[u8]) -> u64 {
-        self.hash_builder.hash_one(key)
+        let mut hasher = self.hash_builder.build_hasher();
+        hasher.write(key);
+        hasher.finish()
     }
 
     fn page_index(&self, hash: u64) -> usize {
