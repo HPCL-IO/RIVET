@@ -86,13 +86,17 @@ impl Engine {
     pub(super) fn commit_journal(&mut self) -> io::Result<Option<u64>> {
         self.journal_ok()?;
         let now = self.now();
-        let Some(log) = self.journal.as_mut() else {
-            return Ok(None);
+        let committed = if let Some(log) = self.journal.as_mut() {
+            match log.append(&mut self.dbs, now) {
+                Ok(changed) => changed.then_some(log.revision),
+                Err(e) => return Err(self.journal_failure(e)),
+            }
+        } else {
+            None
         };
-        match log.append(&mut self.dbs, now) {
-            Ok(changed) => Ok(changed.then_some(log.revision)),
-            Err(e) => Err(self.journal_failure(e)),
-        }
+        self.replication.record(&mut self.dbs);
+        self.replication.wake();
+        Ok(committed)
     }
 
     pub(super) fn sync_journal(&mut self) -> io::Result<()> {
@@ -101,6 +105,11 @@ impl Engine {
             && let Err(e) = log.sync()
         {
             return Err(self.journal_failure(e));
+        }
+        if let (Some(log), Some(link)) = (&self.journal, &mut self.replication.upstream)
+            && link.journal_at.is_some_and(|needed| log.synced >= needed)
+        {
+            link.durable = Some(link.applied);
         }
         Ok(())
     }
@@ -135,15 +144,16 @@ impl Engine {
         Ok((local, replicas, end))
     }
 
-    pub(super) fn acknowledgements(&self, revision: u64) -> super::Reply {
-        let synced = self
-            .journal
+    pub(super) fn locally_synced(&self, revision: u64) -> bool {
+        self.journal
             .as_ref()
             .is_some_and(|log| log.synced >= revision)
-            && !self.dbs.iter().any(Db::journal_dirty);
+            && !self.dbs.iter().any(Db::journal_dirty)
+    }
+    pub(super) fn acknowledgements(&self, revision: u64, replica_revision: u64) -> super::Reply {
         super::Reply::Array(vec![
-            super::Reply::Int(i64::from(synced)),
-            super::Reply::Int(0),
+            super::Reply::Int(i64::from(self.locally_synced(revision))),
+            super::Reply::Int(self.replication.count(replica_revision, true)),
         ])
     }
 }

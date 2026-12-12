@@ -15,8 +15,8 @@ impl Engine {
         if include(b"server") {
             write!(
                 out,
-                "# Server\r\nrivet_version:{}\r\nredis_mode:standalone\r\nuptime_in_seconds:{}\r\n",
-                env!("CARGO_PKG_VERSION"),
+                "# Server\r\nrivet_version:{}\r\nrun_id:{}\r\nredis_mode:standalone\r\nuptime_in_seconds:{}\r\n",
+                env!("CARGO_PKG_VERSION"),String::from_utf8_lossy(&self.replication.id),
                 self.started.elapsed().as_secs()
             )
             .unwrap();
@@ -72,7 +72,7 @@ impl Engine {
             }
         }
         if include(b"replication") {
-            out.push_str("# Replication\r\nrole:master\r\nconnected_slaves:0\r\n");
+            self.repl_info(&mut out);
         }
         if include(b"keyspace") {
             out.push_str("# Keyspace\r\n");

@@ -73,6 +73,9 @@ pub(super) struct Endpoint {
 impl Endpoint {
     fn open(cfg: &Config, tenant: Option<&Definition>) -> io::Result<Self> {
         let mut engine = Engine::new(cfg)?;
+        if tenant.is_some() {
+            engine.replication.upstream = None;
+        }
         let rate = tenant.map(|t| Arc::new(Rate::new(t.ops_per_second)));
         engine.tenant_rate = rate.clone();
         if let Some(t) = tenant {
@@ -151,6 +154,7 @@ impl Router {
                 fs::create_dir_all(&directory)?;
                 let mut local = cfg.clone();
                 local.tenants_file = None;
+                local.replica = Default::default();
                 local.password = None;
                 local.acl_file = Some(dir.join(&t.acl_file));
                 local.audit_log = Some(directory.join("audit.jsonl"));
