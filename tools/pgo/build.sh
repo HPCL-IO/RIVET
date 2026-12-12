@@ -66,10 +66,16 @@ export CARGO_ENCODED_RUSTFLAGS="$(printf '%s\037%s\037%s\037%s\037%s\037%s' \
     -Ctarget-feature=+crt-static -Cstrip=symbols "--remap-path-prefix=$cargo_home=/cargo" \
     "--remap-path-prefix=$rustup_home=/rustup" "--remap-path-prefix=$CARGO_TARGET_DIR=/build" \
     "--remap-path-prefix=$PWD=/src/rivet")"
-export CFLAGS="$(python3 -c 'import shlex, sys; print(shlex.join(sys.argv[1:]))' \
-    "-ffile-prefix-map=$cargo_home=/cargo" "-ffile-prefix-map=$CARGO_TARGET_DIR=/build" \
-    "-ffile-prefix-map=$PWD=/src/rivet")"
-case "$CFLAGS" in *"'"*) export CC_SHELL_ESCAPED_FLAGS=1 ;; esac
+set -- "-ffile-prefix-map=$cargo_home=/cargo" "-ffile-prefix-map=$CARGO_TARGET_DIR=/build" \
+    "-ffile-prefix-map=$PWD=/src/rivet"
+case "$cargo_home$CARGO_TARGET_DIR$PWD" in
+    *[!a-zA-Z0-9./=_+:,-]*)
+        CFLAGS=$(python3 -c 'import shlex, sys; print(shlex.join(sys.argv[1:]))' "$@")
+        export CC_SHELL_ESCAPED_FLAGS=1
+        ;;
+    *) CFLAGS="$*" ;;
+esac
+export CFLAGS
 export CXXFLAGS="$CFLAGS"
 cargo build --locked --release --target "$target" --features server,client,uring,uring-network --bin rivet-server
 cp "$CARGO_TARGET_DIR/$target/release/rivet-server" "$output/rivet-server-$stage"

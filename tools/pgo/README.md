@@ -27,3 +27,26 @@ cmp "$work/shipping.text" "$work/symbols.text"
 Set `RIVET_PGO_CACHE` to choose the parent directory for the Cargo targets. The default is `$work/target`. Generate, use and symbols have independent target directories. The last two include the merged profile digest so replacing a profile rebuilds the application. A locked symlink gives Cargo and rustc the same logical target path in every stage.
 
 For container builds, set `RIVET_PGO_TARGET_MOUNT` to a fixed absolute path on a fresh disposable target volume for each stage. A private copy or overlay of the standard static build cache at that path reuses dependencies. `CARGO_NET_OFFLINE=true` works with a populated registry. `LLVM_PROFDATA` selects a matching merger installed outside rustup. A fixed `RUSTC_WORKSPACE_WRAPPER` path may point to a copy of the supplied `rustc.sh` in an isolated release builder.
+
+## Frozen Linux release profile
+
+The 0.3.0-rc.2 Linux server uses application source `2d200d0df980135115d359fa52bd1428d17e40a6` and the profile under [profiles/2d200d0](profiles/2d200d0/). The archive expands to 5,522,368 bytes. Its 18,442 function records cover 210,770 counter blocks. [training.json](profiles/2d200d0/training.json) records the command counts for each protocol.
+
+```sh
+work=$(mktemp -d)
+xz -dc tools/pgo/profiles/2d200d0/training.profdata.xz > "$work/training.profdata"
+(cd "$work" && echo '4b760c9e13781ac01e1a76b96fda6c987ba333cd78b240e9eccc65777512305f  training.profdata' | sha256sum -c -)
+```
+
+The release used the official Rust 1.96.1 slim Debian trixie image on amd64. Two independent profile-use builds on disposable overlays of the standard static dependency cache produced byte-identical executables. The following build maps the checkout, output, target and compiler wrapper to the release paths. Cargo uses a fresh target directory inside the disposable container. A warm dependency cache with matching flags can also be mounted at `/target`.
+
+```sh
+builder=docker.io/library/rust@sha256:d8f0d5c09580253ecdd6d6894ff112b2b760683ff2a74585e5189f2578728ce4
+podman run --rm --platform linux/amd64 -v "$PWD:/src:ro" -v "$work:/work" \
+    -e CARGO_BUILD_JOBS=3 -e RIVET_PGO_TARGET_MOUNT=/target \
+    -e RUSTC_WORKSPACE_WRAPPER=/tmp/rivet-workspace-rustc \
+    "$builder" sh -ec 'cp /src/tools/pgo/rustc.sh "$RUSTC_WORKSPACE_WRAPPER"
+        chmod +x "$RUSTC_WORKSPACE_WRAPPER"
+        sh /src/tools/pgo/build.sh use /work'
+(cd "$work" && echo '8cf78ee1a9be8ea66930c1bf2a257a39c864c54b00008e4fb8467f71ee6dd03b  rivet-server-use' | sha256sum -c -)
+```
