@@ -52,7 +52,7 @@ impl Db {
             changes: Vec::new(),
         });
     }
-    pub(super) fn capture(&mut self, key: &Bytes) {
+    pub(super) fn capture_value(&mut self, key: &Bytes) {
         if let Some(tx) = &mut self.transaction {
             tx.previous.entry(key.clone()).or_insert_with(|| {
                 (
@@ -60,12 +60,16 @@ impl Db {
                     self.deadlines.get(key).copied(),
                 )
             });
-            if self.data.events.len() == self.data.capacity
-                && let Some(first) = self.data.events.front()
-                && first.revision <= tx.revision
-            {
-                tx.overwritten.push(first.clone());
-            }
+        }
+    }
+    pub(super) fn capture(&mut self, key: &Bytes) {
+        self.capture_value(key);
+        if let Some(tx) = &mut self.transaction
+            && self.data.events.len() == self.data.capacity
+            && let Some(first) = self.data.events.front()
+            && first.revision <= tx.revision
+        {
+            tx.overwritten.push(first.clone());
         }
     }
     pub(in crate::server) fn end_transaction(&mut self, commit: bool) {

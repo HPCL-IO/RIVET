@@ -133,7 +133,7 @@ impl Connection {
         topology: (Vec<Bytes>, Lineage, Vec<Source>),
     ) -> io::Result<()> {
         let (ancestors, lineage, sources) = topology;
-        let (config, old, tier) = {
+        let (config, old, tier, zset_limits) = {
             let engine = self.db.lock();
             self.check(&engine)?;
             if ancestors.contains(&engine.replication.id) || ancestors.len() > 32 {
@@ -153,11 +153,13 @@ impl Connection {
                 },
                 keys,
                 engine.dbs[0].tier.clone(),
+                engine.dbs[0].zset_limits,
             )
         };
         let mut staging = Engine::new(&config)?;
         for db in &mut staging.dbs[..functions::CATALOG_DB] {
             db.tier = tier.clone();
+            db.zset_limits = zset_limits;
         }
         let mut input = Chunks {
             connection: self,
@@ -225,6 +227,7 @@ impl Connection {
             }
             engine.replaced_changes = engine.total_changes();
             let old = std::mem::replace(&mut engine.dbs, staging.dbs);
+            engine.apply_zset_limits();
             engine.update_notifications();
             if engine.tracking.enabled() {
                 engine.invalidate_all();

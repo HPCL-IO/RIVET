@@ -57,7 +57,7 @@ impl Db {
             None => Vec::new(),
             Some(Object::List(list)) => list.iter().map(|b| b.read()).collect::<Result<_>>()?,
             Some(Object::Set(set)) => set.iter().cloned().collect(),
-            Some(Object::Sorted(z)) => z.order.iter().map(|r| r.0.clone()).collect(),
+            Some(Object::Sorted(z)) => z.members().collect(),
             _ => return Err(WRONG),
         };
         if by.is_some_and(|p| !p.contains(&b'*')) {

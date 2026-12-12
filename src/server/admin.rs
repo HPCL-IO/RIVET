@@ -27,6 +27,7 @@ struct Settings {
     latency_ms: u64,
     latency_tracking: bool,
     notifications: String,
+    zset: super::db::sorted::Limits,
 }
 impl Default for Settings {
     fn default() -> Self {
@@ -40,6 +41,7 @@ impl Default for Settings {
             latency_ms: 0,
             latency_tracking: true,
             notifications: String::new(),
+            zset: Default::default(),
         }
     }
 }
@@ -93,7 +95,11 @@ impl Settings {
             return Ok(());
         }
         let val = integer(raw)?;
-        if eq(name, b"slowlog-log-slower-than") {
+        if eq(name, b"zset-max-listpack-entries") || eq(name, b"zset-max-ziplist-entries") {
+            self.zset.entries = usize::try_from(val).map_err(|_| SYNTAX)?;
+        } else if eq(name, b"zset-max-listpack-value") || eq(name, b"zset-max-ziplist-value") {
+            self.zset.value = usize::try_from(val).map_err(|_| SYNTAX)?;
+        } else if eq(name, b"slowlog-log-slower-than") {
             self.slow_us = val;
         } else if eq(name, b"slowlog-max-len") {
             self.slow_limit = usize::try_from(val).map_err(|_| SYNTAX)?;
@@ -104,7 +110,7 @@ impl Settings {
         }
         Ok(())
     }
-    fn values(&self) -> [(&'static str, String); 8] {
+    fn values(&self) -> [(&'static str, String); 10] {
         [
             (
                 "save",
@@ -119,6 +125,8 @@ impl Settings {
                 if self.latency_tracking { "yes" } else { "no" }.to_owned(),
             ),
             ("notify-keyspace-events", self.notifications.clone()),
+            ("zset-max-listpack-entries", self.zset.entries.to_string()),
+            ("zset-max-listpack-value", self.zset.value.to_string()),
             ("maxmemory", self.memory.to_string()),
             ("maxmemory-policy", self.policy.to_owned()),
             ("slowlog-log-slower-than", self.slow_us.to_string()),
@@ -590,10 +598,23 @@ impl Engine {
             _ => Err("ERR unknown CLIENT subcommand or invalid arguments"),
         }
     }
+    pub(super) fn apply_zset_limits(&mut self) {
+        for db in &mut self.dbs {
+            db.zset_limits = self.admin.settings.zset;
+        }
+    }
     pub(super) fn config_command(&mut self, a: &[Bytes]) -> Result<Reply, &'static str> {
         match a {
             [cmd, patterns @ ..] if eq(cmd, b"GET") && !patterns.is_empty() => {
                 let entries = self.admin.settings.values().into_iter().chain([
+                    (
+                        "zset-max-ziplist-entries",
+                        self.admin.settings.zset.entries.to_string(),
+                    ),
+                    (
+                        "zset-max-ziplist-value",
+                        self.admin.settings.zset.value.to_string(),
+                    ),
                     ("databases", "16".into()),
                     ("port", self.admin.port.to_string()),
                     ("maxclients", self.max_clients.to_string()),
@@ -634,6 +655,7 @@ impl Engine {
                 self.admin.slow.truncate(next.slow_limit);
                 self.track_memory(next.memory > 0);
                 self.admin.settings = next;
+                self.apply_zset_limits();
                 self.update_notifications();
                 Ok(Reply::ok())
             }

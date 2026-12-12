@@ -4,12 +4,15 @@ use super::{
 use bytes::Bytes;
 use std::io::{self, Read};
 
-struct Packed {
+pub(in crate::server::db) struct Packed {
     bytes: Bytes,
     pos: usize,
 }
 
 impl Packed {
+    pub(in crate::server::db) fn listpack(bytes: Bytes) -> Self {
+        Self { bytes, pos: 6 }
+    }
     fn take(&mut self, n: usize) -> io::Result<Bytes> {
         if n > self.bytes.len() - self.pos {
             return Err(invalid("truncated packed collection"));
@@ -43,7 +46,7 @@ impl Packed {
         }
     }
 
-    fn listpack_item(&mut self) -> io::Result<Bytes> {
+    pub(in crate::server::db) fn listpack_item(&mut self) -> io::Result<Bytes> {
         let start = self.pos;
         let tag = self.byte()?;
         let value = match tag {
@@ -261,7 +264,7 @@ impl<R: Read> Reader<R> {
                     while let Some(member) = pairs.next() {
                         sorted_insert(&mut set, member, decimal_score(&pairs.next().unwrap())?)?;
                     }
-                    Ok(Object::Sorted(set))
+                    Ok(Object::Sorted(set.into()))
                 }
             }
             _ => Err(invalid("invalid packed collection type or length")),
