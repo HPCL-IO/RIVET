@@ -26,6 +26,23 @@ def compile_guest(path, output):
     return output.read_bytes()
 
 
+def check_replica(server, directory, primary, rp, module):
+    follower, native = port(), port()
+    while native == follower:
+        native = port()
+    env = dict(os.environ, RIVET_REDIS_BIND=f"127.0.0.1:{follower}",
+               RIVET_NATIVE_BIND=f"127.0.0.1:{native}", RIVET_REPLICAOF=f"127.0.0.1:{rp}")
+    with process(server, [], env, directory / "follower.log") as proc, redis.Redis(port=follower) as r:
+        wait_for(lambda: r.execute_command("RVWASM", "LIST") == [b"reader", b"test", b"upper"], [proc])
+        assert r.execute_command("RVWCALL_RO", "reader", 0) == 37
+        fails("read only", lambda: r.execute_command("RVWASM", "DELETE", "reader"))
+        primary.execute_command("RVWASM", "LOAD", "delta", "READ", module)
+        wait_for(lambda: b"delta" in r.execute_command("RVWASM", "LIST"), [proc])
+        assert r.execute_command("RVWCALL_RO", "delta", 0) == 37
+        primary.execute_command("RVWASM", "DELETE", "delta")
+        wait_for(lambda: b"delta" not in r.execute_command("RVWASM", "LIST"), [proc])
+
+
 def check(server, directory):
     tests = Path(__file__).resolve().parent
     module = compile_guest(tests / "fixtures" / "wasm.rs", directory / "guest.wasm")
@@ -48,6 +65,7 @@ def check(server, directory):
         fails("WebAssembly", lambda: cmd("RVWASM", "LOAD", "test", "READ", "REPLACE", b"wrong"))
         fails("WebAssembly", lambda: cmd("RVWASM", "LOAD", "unknown_import", "READ", module.replace(b"rivet", b"other", 1)))
         assert cmd("RVWASM", "LIST") == [b"reader", b"test", b"upper"]
+        check_replica(server, directory, r, rp, module)
         fails("read-only", lambda: cmd("RVWCALL_RO", "test", 0))
         fails("read-only", lambda: cmd("RVWCALL_RO", "reader", 1, "title", "t"))
         assert r.get("title") == b"EXAMPLE\x00!"
