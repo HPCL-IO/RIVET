@@ -140,6 +140,7 @@ def main():
     p.add_argument("--rivet-revision", required=True)
     p.add_argument("--timeout", type=int, default=90)
     p.add_argument("--unit", action="append")
+    p.add_argument("--scope", choices=("selected", "functional"), default="selected")
     args = p.parse_args()
     args.server = args.server.resolve()
     args.redis_source = args.redis_source.resolve()
@@ -148,7 +149,26 @@ def main():
         ["git", "-C", args.redis_source, "rev-parse", "HEAD"], text=True
     ).strip()
     report = {"upstream": source, "rivet_revision": args.rivet_revision, "units": {}}
-    for unit in args.unit or UNITS:
+    if args.unit:
+        units = args.unit
+    elif args.scope == "functional":
+        dirs = ("unit", "unit/type", "unit/cluster", "integration")
+        excluded = {
+            "unit/violations",
+            "integration/corrupt-dump",
+            "integration/corrupt-dump-fuzzer",
+        }
+        root = args.redis_source / "tests"
+        units = sorted(
+            name
+            for directory in dirs
+            for file in (root / directory).glob("*.tcl")
+            if (name := file.relative_to(root).with_suffix("").as_posix())
+            not in excluded
+        )
+    else:
+        units = UNITS
+    for unit in units:
         if not (args.redis_source / "tests" / (unit + ".tcl")).is_file():
             raise ValueError(f"unknown upstream unit: {unit}")
         ref, summary_ref = execute(args, unit, True)
