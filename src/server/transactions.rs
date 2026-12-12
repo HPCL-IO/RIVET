@@ -28,6 +28,9 @@ pub(super) fn data_command(op: Op) -> bool {
                 | Tdigestreset
                 | Tdigestadd
                 | Tdigestmerge
+                | Vadd
+                | Vrem
+                | Vsetattr
                 | Topkadd
                 | Topkincrby
                 | Cmsinitbydim

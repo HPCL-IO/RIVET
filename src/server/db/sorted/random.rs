@@ -2,7 +2,7 @@ use super::{Reply, Result, SYNTAX, SortedSet, collection, eq, integer};
 use bytes::Bytes;
 use std::collections::HashMap;
 
-fn index(len: usize) -> Result<usize> {
+pub(in crate::server::db) fn index(len: usize) -> Result<usize> {
     let bound = len as u64;
     let threshold = bound.wrapping_neg() % bound;
     loop {

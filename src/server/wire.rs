@@ -355,7 +355,20 @@ commands!(
     Tdigestbyrevrank = "TDIGEST.BYREVRANK",
     Tdigestquantile = "TDIGEST.QUANTILE",
     Tdigestcdf = "TDIGEST.CDF",
-    Tdigesttrimmedmean = "TDIGEST.TRIMMED_MEAN"
+    Tdigesttrimmedmean = "TDIGEST.TRIMMED_MEAN",
+    Vadd = "VADD",
+    Vrem = "VREM",
+    Vsetattr = "VSETATTR",
+    Vgetattr = "VGETATTR",
+    Vcard = "VCARD",
+    Vdim = "VDIM",
+    Vinfo = "VINFO",
+    Vemb = "VEMB",
+    Vsim = "VSIM",
+    Vlinks = "VLINKS",
+    Vismember = "VISMEMBER",
+    Vrandmember = "VRANDMEMBER",
+    Vrange = "VRANGE"
 );
 #[derive(Clone, Debug)]
 pub struct Request {

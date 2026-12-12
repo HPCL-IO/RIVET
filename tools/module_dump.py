@@ -56,3 +56,38 @@ def fields(payload):
         result.append((tag,value))
     if stream.read(1):raise ValueError("trailing Redis module data")
     return result
+
+
+def vectors(payload):
+    raw=iter(fields(payload))
+    module=next(raw)
+    def take(tag):
+        kind,value=next(raw)
+        if kind!=tag:
+            raise ValueError("invalid vector set field")
+        return value
+    dim,count,config,flags=(take(2) for _ in range(4))
+    projection=(take(2),take(5)) if flags&1 else None
+    nodes={}
+    for _ in range(count):
+        name=take(5)
+        attrs=take(5) if flags&2 else b""
+        vector=take(5)
+        params=iter(take(2) for _ in range(take(2)))
+        node,version=next(params),next(params)
+        layers=[]
+        for _ in range((version&255)+1):
+            n,capacity=next(params),next(params)
+            if n>capacity:
+                raise ValueError("invalid vector link count")
+            layers.append(tuple(sorted(next(params) for _ in range(n))))
+            if version>>24:
+                next(params)
+        norm=next(params)
+        if config&255!=1:norm&=0xffffffff
+        if next(params,None) is not None or name in nodes:
+            raise ValueError("invalid vector set node")
+        nodes[name]=node,attrs,vector,tuple(layers),norm
+    if next(raw,None) is not None:
+        raise ValueError("trailing vector set fields")
+    return module,dim,config,projection,nodes

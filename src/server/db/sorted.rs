@@ -9,7 +9,7 @@ mod combine;
 mod number;
 use number::score;
 pub(super) use number::score as numeric_score;
-mod random;
+pub(super) mod random;
 mod ranges;
 #[cfg(test)]
 mod tests;

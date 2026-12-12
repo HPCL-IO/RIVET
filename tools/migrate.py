@@ -5,7 +5,7 @@ import os
 import secrets
 
 import redis
-from module_dump import fields as module_fields
+from module_dump import fields as module_fields, vectors as vector_fields
 
 READ_KEY = """
 local k=KEYS[1]
@@ -34,7 +34,7 @@ elseif t=='list' then v=redis.call('LRANGE',k,0,-1)
 elseif t=='zset' then v=redis.call('ZRANGE',k,0,-1,'WITHSCORES')
 elseif t=='stream' then v=redis.call('XINFO','STREAM',k,'FULL','COUNT',0)
 elseif t=='ReJSON-RL' then v=redis.call('JSON.GET',k)
-elseif t=='CMSk-TYPE' or t=='MBbloomCF' or t=='TopK-TYPE' or t=='TDIS-TYPE' then v=redis.call('DUMP',k)
+elseif t=='CMSk-TYPE' or t=='MBbloomCF' or t=='TopK-TYPE' or t=='TDIS-TYPE' or t=='vectorset' then v=redis.call('DUMP',k)
 elseif t=='TSDB-TYPE' then v={redis.call('TS.INFO',k),redis.call('TS.RANGE',k,'-','+')}
 elseif t=='MBbloom--' then
     v={}
@@ -178,6 +178,8 @@ def read(client, key):
                 normalized[i+8:i+16]=bytes(8)
                 normalized[i+20:i+24]=bytes(4)
             val[6]=tag,bytes(normalized)
+    elif kind==b"vectorset":
+        val=vector_fields(val)
     return kind, expires, val
 
 
@@ -187,7 +189,7 @@ def copy(source, target):
     can_store_json = None
     can_store_series = None
     checked_modules=set()
-    module_query={b"CMSk-TYPE":b"CMS.QUERY", b"MBbloom--":b"BF.EXISTS", b"MBbloomCF":b"CF.EXISTS", b"TopK-TYPE":b"TOPK.QUERY", b"TDIS-TYPE":b"TDIGEST.RANK"}
+    module_query={b"CMSk-TYPE":b"CMS.QUERY", b"MBbloom--":b"BF.EXISTS", b"MBbloomCF":b"CF.EXISTS", b"TopK-TYPE":b"TOPK.QUERY", b"TDIS-TYPE":b"TDIGEST.RANK", b"vectorset":b"VGETATTR"}
     for key in source.scan_iter():
         record = read(source, key)
         if record and record[0] in module_query and record[0] not in checked_modules:
@@ -242,7 +244,7 @@ def copy(source, target):
             tx.multi()
             if kind == b"string":
                 tx.set(key, value)
-            elif kind in (b"TSDB-TYPE", b"MBbloom--", b"CMSk-TYPE", b"MBbloomCF", b"TopK-TYPE", b"TDIS-TYPE"):
+            elif kind in (b"TSDB-TYPE", b"MBbloom--", b"CMSk-TYPE", b"MBbloomCF", b"TopK-TYPE", b"TDIS-TYPE", b"vectorset"):
                 payload = source.dump(key)
                 if payload is None:
                     raise ValueError(f"source changed for {key!r}")
