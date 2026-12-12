@@ -155,7 +155,7 @@ impl Db {
                 }
                 let new = add_float(h.values.get(&a[1]), &a[2])?;
                 h.values.insert(a[1].clone(), new.clone());
-                self.store_hash(key, h);
+                self.store_hash(key, h, &a[1..2]);
                 Ok(Reply::Bulk(new))
             }
             Rename | Renamenx | Copy => {

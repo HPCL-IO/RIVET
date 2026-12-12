@@ -344,7 +344,12 @@ impl Db {
             }
         }
         if changes > 0 {
-            self.store_sorted(&a[0], z, false);
+            self.store_elements(
+                &a[0],
+                Object::Sorted(z),
+                self.deadlines.get(&a[0]).copied(),
+                Some(&a[i..]),
+            );
         }
         Ok(if increment {
             value.map(Reply::Double).unwrap_or(Reply::Null)

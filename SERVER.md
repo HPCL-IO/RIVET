@@ -193,6 +193,12 @@ For a consistent view and subsequent changes, call RVSNAPSHOT once. It returns `
 
 Python, Go, Node.js and Java clients provide snapshot and change-feed calls on the native port. Their APIs, binary types and connection examples are in [Language bindings](bindings/README.md).
 
+### Element revisions
+
+`RVELEMSNAPSHOT key` returns `[epoch, database_revision, type, elements]` in one read. Each element is `[name, last_changed_revision, value, field_expiry_ms]`. Hashes use field names. Sets and sorted sets use members, with a value of 1 or the score. Lists use zero-based decimal positions, so moving a value to another position can change both revisions. Streams use full entry IDs and preserve the ordered field/value pairs. Hash field deadline changes advance an element revision. Rewriting the same value and deadline keeps the existing revision.
+
+`RVELEMREV key name` returns the last change revision of a live element, or null for a missing element. `RVELEMCHANGES key epoch revision limit` returns `[next_revision, batches]`. Each batch contains `[revision, type_after, changes]` and each change contains `[name, value, field_expiry_ms]`. A deletion has a null value and -2 expiry. Persistent values use -1. The limit counts whole revisions, from 1 through 4096. Advance to the returned cursor even when the batch list is empty. A LAGGED error requires a fresh element snapshot. Live element revisions remain available after history rolls over. A server restart starts a new epoch.
+
 ## Migrate from Redis
 
 ### RDB files and serialized values
@@ -233,6 +239,7 @@ python tests/verify_sorted.py --server target/release/rivet-server --reference-p
 python tests/verify_streams.py --server target/release/rivet-server --reference-port 16379
 python tests/verify_field_expiry.py --server target/release/rivet-server --reference-port 16379
 python tests/verify_functions.py --server target/release/rivet-server --disposable-redis-port 16379
+python tests/verify_elements.py --server target/release/rivet-server --cli target/release/rivet-cli
 ~~~
 
 The migration test requires a **disposable** Redis 7+ on loopback, with empty databases 13 and 14. The network test runs two LiveKit nodes, a RIVET instance and clients on temporary local ports, and verifies the room lifecycle through both nodes.
@@ -257,10 +264,10 @@ Release measurements on Windows x64, Intel Core i9-10900KF, loopback TCP, with s
 
 | Operation | Pipeline depth | RESP2 ops/s | RVT/1 ops/s | RESP2 p99 per batch | RVT/1 p99 per batch |
 |---|---:|---:|---:|---:|---:|
-| SET | 1 | 36,803 | 37,343 | 68.1 Ã‚Âµs | 77.8 Ã‚Âµs |
-| GET | 1 | 36,922 | 37,819 | 63.3 Ã‚Âµs | 59.8 Ã‚Âµs |
-| SET | 64 | 882,609 | 995,367 | 124.9 Ã‚Âµs | 119.8 Ã‚Âµs |
-| GET | 64 | 1,209,547 | 1,396,497 | 106.6 Ã‚Âµs | 101.2 Ã‚Âµs |
+| SET | 1 | 36,803 | 37,343 | 68.1 Ãƒâ€šÃ‚Âµs | 77.8 Ãƒâ€šÃ‚Âµs |
+| GET | 1 | 36,922 | 37,819 | 63.3 Ãƒâ€šÃ‚Âµs | 59.8 Ãƒâ€šÃ‚Âµs |
+| SET | 64 | 882,609 | 995,367 | 124.9 Ãƒâ€šÃ‚Âµs | 119.8 Ãƒâ€šÃ‚Âµs |
+| GET | 64 | 1,209,547 | 1,396,497 | 106.6 Ãƒâ€šÃ‚Âµs | 101.2 Ãƒâ€šÃ‚Âµs |
 
 Both listeners used the same RIVET release engine. Redis 7.2.11 served as the independent reference for compatibility and bidirectional migration.
 ### Standalone server comparison

@@ -232,7 +232,23 @@ impl Db {
             Lpos => return positions(&list, &a[1..]),
             _ => return Err(ARITY),
         };
-        self.store_list(key, list);
+        if matches!(op, Rpush | Rpushx | Rpop | Lset) && !list.is_empty() {
+            let positions = if op == Lset {
+                let i = index(integer(&a[1])?, len) as usize;
+                i..i + 1
+            } else {
+                len.min(list.len())..len.max(list.len())
+            };
+            let fields: Vec<_> = positions.map(|i| Bytes::from(i.to_string())).collect();
+            self.store_elements(
+                key,
+                Object::List(list),
+                self.deadlines.get(key).copied(),
+                Some(&fields),
+            );
+        } else {
+            self.store_list(key, list);
+        }
         Ok(result)
     }
 }

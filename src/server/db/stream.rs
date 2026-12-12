@@ -124,6 +124,26 @@ fn entry(id: Id, fields: Option<&Fields>) -> Reply {
 }
 
 impl Stream {
+    pub(super) fn element_names(
+        &self,
+        previous: Option<&Self>,
+        names: &mut std::collections::BTreeSet<Bytes>,
+    ) {
+        use imbl::ordmap::DiffItem;
+        if let Some(old) = previous {
+            names.extend(old.entries.diff(&self.entries).map(|delta| match delta {
+                DiffItem::Add(id, _)
+                | DiffItem::Remove(id, _)
+                | DiffItem::Update { new: (id, _), .. } => id.bytes(),
+            }));
+        } else {
+            names.extend(self.entries.keys().map(|id| id.bytes()));
+        }
+    }
+    pub(super) fn element(&self, name: &Bytes) -> Option<Reply> {
+        let id = Id::parse(name, 0).ok()?;
+        Some(collection(self.entries.get(&id)?.iter().cloned()))
+    }
     pub(super) fn entries_reply(&self) -> Reply {
         Reply::Array(
             self.entries
