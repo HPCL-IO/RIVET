@@ -138,3 +138,16 @@ At 128 live client connections, the load driver and server retained the same gue
 The margins to the fastest peer median were P16 SET +17.7% (Redis100), P16 GET +4.1% (Redis100), P64 SET +52.2% (Redis), P64 GET +50.2% (Redis100).
 
 [P16 samples](results/ryzen-7945hx/rc3-128-p16.json) · [P64 samples](results/ryzen-7945hx/rc3-128-p64.json)
+
+### Direct-epoll scaling at P1
+
+Four balanced rounds compared the acf417a3 socket backend at 128 connections with the normal backend of the same application, packaged RC3 and Dragonfly epoll 300 µs. Every participant processed the same 200,000 timed requests per operation as the eight-connection control. The stock client occupied about 97% of its CPU in each case.
+
+| Profile | SET/s | GET/s | p99 SET/GET (ms) | Held sockets per epoll fd | Nested epoll registrations |
+|---|---:|---:|---:|---|---:|
+| acf417a3, default sockets | 104,466 | 102,224 | 0.955 / 0.923 | 128, 128 | 0 |
+| acf417a3, direct epoll | 102,434 | 103,174 | 0.959 / 0.971 | 0, 0, 128 | 2 |
+| RC3 | 103,635 | 102,968 | 0.967 / 0.931 | 128, 128 | 0 |
+| Dragonfly epoll 300 µs | 101,714 | 103,230 | 1.563 / 1.479 | 128 | 0 |
+
+Direct epoll changed SET by −1.9% and GET by +0.9% relative to the same executable using the normal socket path. Every held socket answered PING before the descriptor audit. [Complete sample](results/ryzen-7945hx/scale128-acf417a3-p1.json)
