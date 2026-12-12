@@ -20,7 +20,7 @@ def check(server, root):
         return process(server, [], env, root / "server.log")
 
     def client(db):
-        return redis.Redis(port=rp, db=db, protocol=2, single_connection_client=True, socket_timeout=5)
+        return redis.Redis(port=rp, db=db, protocol=2, socket_timeout=5)
 
     with start() as child, client(0) as a, client(1) as b, client(1) as waiter:
         wait_for(a.ping, [child])
