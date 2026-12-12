@@ -14,7 +14,7 @@ fn frequency_tracks_existing_keys_once_per_command() {
     let mut db = Db::new(16, "epoch".into());
     let key = Bytes::from_static(b"key");
     call(&mut db, Get, &["key"], 1);
-    assert!(db.heat.is_empty());
+    assert!(db.data.entries.is_empty());
     call(&mut db, Set, &["key", "one"], 1);
     call(&mut db, Set, &["key", "two"], 1);
     call(&mut db, Mget, &["key", "key"], 1);
@@ -35,7 +35,7 @@ fn frequency_tracks_existing_keys_once_per_command() {
     db.begin_transaction();
     call(&mut db, Del, &["key"], 1);
     db.end_transaction(true);
-    assert!(!db.heat.contains_key(&key));
+    assert!(db.data.entries.access(&key).is_none());
     call(&mut db, Set, &["key", "new"], 1);
     assert_eq!(
         call(&mut db, ObjectInfo, &["FREQ", "key"], 1),
@@ -145,4 +145,32 @@ fn replacing_heap_strings_preserves_snapshot_watch_and_history() {
         call(&mut db, ObjectInfo, &["FREQ", "key"], 2),
         Reply::Int(3)
     );
+}
+
+#[test]
+fn key_recreation_preserves_transaction_heat_until_commit_or_rollback() {
+    use Op::*;
+    for commit in [true, false] {
+        let mut db = Db::new(16, "epoch".into());
+        call(&mut db, Set, &["source", "a"], 1);
+        db.begin_transaction();
+        call(&mut db, Del, &["source"], 2);
+        call(&mut db, Set, &["other", "b"], 3);
+        call(&mut db, Get, &["source"], 4);
+        call(&mut db, Set, &["source", "c"], 5);
+        call(&mut db, Get, &["source"], 6);
+        db.end_transaction(commit);
+        assert_eq!(
+            call(&mut db, ObjectInfo, &["FREQ", "source"], 7),
+            Reply::Int(4)
+        );
+        assert_eq!(
+            call(&mut db, ObjectInfo, &["FREQ", "other"], 8),
+            if commit { Reply::Int(1) } else { Reply::Null }
+        );
+        assert_eq!(
+            call(&mut db, Get, &["source"], 9),
+            Reply::text(if commit { "c" } else { "a" })
+        );
+    }
 }

@@ -181,7 +181,7 @@ impl<R: Read> Reader<R> {
             if list.is_empty() {
                 return Err(invalid("empty RDB list"));
             }
-            return Ok(Object::List(list));
+            return Ok(Object::list(list));
         }
         let raw = self.string()?;
         if kind == 9 {
@@ -240,7 +240,7 @@ impl<R: Read> Reader<R> {
             return Err(invalid("empty packed collection"));
         }
         match kind {
-            10 => Ok(Object::List(items.into_iter().map(Into::into).collect())),
+            10 => Ok(Object::list(items.into_iter().map(Into::into).collect())),
             20 => {
                 let n = items.len();
                 let set: Members = items.into_iter().collect();

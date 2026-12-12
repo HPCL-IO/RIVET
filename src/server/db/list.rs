@@ -61,7 +61,7 @@ fn pop_many(list: &mut Vector<Blob>, end: End, count: usize) -> Result<Reply> {
 impl Db {
     fn list(&self, key: &Bytes) -> Result<Vector<Blob>> {
         match self.get(key) {
-            Some(Object::List(list)) => Ok(list.clone()),
+            Some(Object::List(list)) => Ok((**list).clone()),
             None => Ok(Vector::new()),
             _ => Err(WRONG),
         }
@@ -71,7 +71,7 @@ impl Db {
         if list.is_empty() {
             self.delete(key);
         } else {
-            self.update(key, Object::List(list));
+            self.update(key, Object::list(list));
         }
     }
 
@@ -281,7 +281,7 @@ impl Db {
             let fields: Vec<_> = positions.map(|i| Bytes::from(i.to_string())).collect();
             self.store_elements(
                 key,
-                Object::List(list),
+                Object::list(list),
                 self.deadlines.get(key).copied(),
                 Some(&fields),
             );

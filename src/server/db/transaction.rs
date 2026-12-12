@@ -15,6 +15,7 @@ pub(super) struct Savepoint {
     searches: super::search::Indexes,
     series_index: super::series::LabelIndex,
     crdt_keys: imbl::OrdSet<Bytes>,
+    pub(super) detached_access: HashMap<Bytes, super::super::memory::Access>,
     previous: HashMap<Bytes, (Option<Entry<Object>>, Option<i64>)>,
     overwritten: Vec<Change<Bytes, Object>>,
     pub(super) changes: Vec<Bytes>,
@@ -47,6 +48,7 @@ impl Db {
             searches: self.searches.clone(),
             series_index: self.series_index.clone(),
             crdt_keys: self.crdt_keys.clone(),
+            detached_access: HashMap::new(),
             previous: HashMap::new(),
             overwritten: Vec::new(),
             changes: Vec::new(),
@@ -73,7 +75,7 @@ impl Db {
         }
     }
     pub(in crate::server) fn end_transaction(&mut self, commit: bool) {
-        let tx = self.transaction.take().unwrap();
+        let mut tx = self.transaction.take().unwrap();
         for (previous, destination) in [
             (tx.previous_journal, &mut self.journal_keys),
             (tx.previous_replica, &mut self.replica_keys),
@@ -88,9 +90,6 @@ impl Db {
         }
         if commit {
             for k in tx.changes {
-                if !self.data.entries.contains_key(&k) {
-                    self.heat.remove(&k);
-                }
                 self.changed(&k);
             }
         } else {
@@ -118,11 +117,17 @@ impl Db {
                 }
                 match old {
                     Some(entry) => {
-                        self.data.entries.insert(key, entry);
+                        let hash = self.data.entries.hash(&key);
+                        self.data.entries.put(
+                            &key,
+                            hash,
+                            entry,
+                            tx.detached_access.remove(&key),
+                            None,
+                        );
                     }
                     None => {
                         self.data.entries.remove(&key);
-                        self.heat.remove(&key);
                     }
                 }
             }

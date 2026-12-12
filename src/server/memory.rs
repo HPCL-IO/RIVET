@@ -39,15 +39,11 @@ impl Access {
         self.last = Instant::now();
     }
 
-    pub(super) fn observe_present(
-        heat: &mut std::collections::HashMap<Bytes, Self>,
-        key: &Bytes,
-        sequence: u64,
-    ) {
-        if let Some(access) = heat.get_mut(key) {
-            access.hit(sequence);
-        } else {
-            heat.insert(key.clone(), Self::new(sequence));
+    pub(in crate::server) fn observe(slot: &mut Option<Self>, sequence: u64) {
+        match slot {
+            Some(access) if access.seen != sequence => access.hit(sequence),
+            None => *slot = Some(Self::new(sequence)),
+            _ => {}
         }
     }
 }
@@ -87,22 +83,11 @@ pub(super) fn size_limit(value: &[u8]) -> Result<u64, &'static str> {
 }
 
 impl Db {
-    pub(super) fn record_access(&mut self, key: &Bytes, stored: bool) {
-        if !self.observing {
-            return;
-        }
-        let in_transaction = self.in_transaction();
-        match self.heat.get_mut(key) {
-            Some(access)
-                if access.seen != self.sequence
-                    && (stored || !in_transaction || self.data.entries.contains_key(key)) =>
-            {
-                access.hit(self.sequence);
-            }
-            None if stored || self.data.entries.contains_key(key) => {
-                self.heat.insert(key.clone(), Access::new(self.sequence));
-            }
-            _ => {}
+    pub(super) fn record_access(&mut self, key: &Bytes) {
+        if self.observing
+            && let Some((_, access)) = self.data.entries.get_with_access(key)
+        {
+            Access::observe(&mut access.lock(), self.sequence);
         }
     }
 
@@ -149,7 +134,7 @@ impl Db {
                     let value = if op == Rvbigkeys {
                         charge(key, &e.value)
                     } else {
-                        self.heat.get(key).map_or(0, |v| v.count)
+                        self.data.entries.access(key).map_or(0, |v| v.count)
                     };
                     (value, key.clone())
                 })
@@ -184,7 +169,7 @@ impl Db {
                 let Some(entry) = self.data.entries.get(key) else {
                     return Ok(Reply::Null);
                 };
-                let access = self.heat.get(key);
+                let access = self.data.entries.access(key);
                 if eq(cmd, b"FREQ") {
                     return Ok(Reply::Int(access.map_or(0, |v| v.count as i64)));
                 }
@@ -262,7 +247,7 @@ impl Engine {
                 if volatile && expiry.is_none() || db.transaction_touched(k) {
                     continue;
                 }
-                let access = db.heat.get(k);
+                let access = db.data.entries.access(k);
                 let rank = if policy.ends_with("random") {
                     random.hash_one((i, k))
                 } else if policy.ends_with("lfu") {

@@ -7,6 +7,7 @@ use compact::{HashFields, Members};
 pub(super) mod data_commands;
 mod decimal;
 mod elements;
+pub(in crate::server) mod entries;
 pub(super) mod field_expiry;
 mod geo;
 mod hll;
@@ -42,18 +43,21 @@ pub(super) enum Object {
     String(super::tier::Blob),
     Hash(HashFields),
     Set(Members),
-    List(imbl::Vector<super::tier::Blob>),
+    List(Arc<imbl::Vector<super::tier::Blob>>),
     Sorted(sorted::StoredSet),
     Stream(Box<stream::Stream>),
     HashWithExpiry(Box<field_expiry::FieldHash>),
     Json(json::Document),
     Series(Box<series::Series>),
-    Custom(super::extensions::Stored),
+    Custom(Arc<super::extensions::Stored>),
     Sketch(Box<sketch::Sketch>),
     Crdt(Box<crdt::Document>),
     Vector(Box<vector::VectorSet>),
 }
 impl Object {
+    pub(super) fn list(value: imbl::Vector<super::tier::Blob>) -> Self {
+        Self::List(Arc::new(value))
+    }
     pub(super) fn string(value: Bytes) -> Self {
         Self::String(value.into())
     }
@@ -118,11 +122,10 @@ pub(super) struct Db {
     epoch: Bytes,
     feed: Option<cdc::History>,
     pub(in crate::server) private_floor: u64,
-    pub(super) heat: HashMap<Bytes, super::memory::Access>,
     pub(super) sequence: u64,
     pub(super) observing: bool,
     pub(super) memory_bytes: Option<u64>,
-    pub data: State<Bytes, Object, Fields<Bytes, crate::Entry<Object>>>,
+    pub data: State<Bytes, Object, entries::Entries>,
     pub deadlines: Fields<Bytes, i64>,
     due: BTreeSet<(i64, Bytes)>,
     field_due: BTreeSet<(i64, Bytes)>,
@@ -252,12 +255,11 @@ impl Db {
             private_floor: 0,
             tier: None,
             data: State {
-                entries: Fields::new(),
+                entries: entries::Entries::default(),
                 events: VecDeque::new(),
                 capacity,
                 revision: 0,
             },
-            heat: HashMap::new(),
             sequence: 0,
             observing: false,
             memory_bytes: None,
@@ -350,7 +352,7 @@ impl Db {
         if let Some(tier) = &self.tier {
             match &mut v {
                 Object::String(b) => tier.spill(b),
-                Object::Custom(c) => tier.spill(&mut c.payload),
+                Object::Custom(c) => tier.spill(&mut Arc::make_mut(c).payload),
                 Object::List(list) => {
                     let candidates = if let Some(fields) = fields {
                         fields
@@ -367,13 +369,14 @@ impl Db {
                             .collect::<Vec<_>>()
                     };
                     for index in candidates {
-                        tier.spill(&mut list[index]);
+                        tier.spill(&mut Arc::make_mut(list)[index]);
                     }
                 }
                 _ => {}
             }
         }
-        self.prepare_change(k, Some(&v), until, fields);
+        let hash = self.data.entries.hash(k);
+        self.prepare_change(k, hash, Some(&v), until, fields);
         self.set_deadline(k, until);
         self.changed(k);
         for keys in [&mut self.journal_keys, &mut self.replica_keys]
@@ -390,10 +393,17 @@ impl Db {
         }
         self.feed_update(k, Some(&v));
         let revision = self.data.append(k.clone(), Some(v.clone()));
-        self.data
-            .entries
-            .insert(k.clone(), crate::Entry { revision, value: v });
-        self.record_access(k, true);
+        let prior = self
+            .transaction
+            .as_mut()
+            .and_then(|tx| tx.detached_access.remove(k));
+        self.data.entries.put(
+            k,
+            hash,
+            crate::Entry { revision, value: v },
+            prior,
+            self.observing.then_some(self.sequence),
+        );
     }
     fn update(&mut self, k: &Bytes, v: Object) {
         let ttl = self.deadlines.get(k).copied();
@@ -407,11 +417,12 @@ impl Db {
     fn prepare_change(
         &mut self,
         k: &Bytes,
+        hash: u64,
         next: Option<&Object>,
         until: Option<i64>,
         fields: Option<&[Bytes]>,
     ) -> bool {
-        let old = self.get(k);
+        let old = self.data.entries.get_hashed(k, hash).map(|e| &e.value);
         if old.is_none() && next.is_none() {
             return false;
         }
@@ -462,12 +473,14 @@ impl Db {
         true
     }
     pub(super) fn delete(&mut self, k: &Bytes) -> bool {
-        if !self.prepare_change(k, None, None, None) {
+        let hash = self.data.entries.hash(k);
+        if !self.prepare_change(k, hash, None, None, None) {
             return false;
         }
-        self.data.entries.remove(k);
-        if self.transaction.is_none() {
-            self.heat.remove(k);
+        if let Some((_, Some(access))) = self.data.entries.remove_hashed(k, hash)
+            && let Some(tx) = &mut self.transaction
+        {
+            tx.detached_access.insert(k.clone(), access);
         }
         self.feed_update(k, None);
         self.data.append(k.clone(), None);
@@ -488,7 +501,7 @@ impl Db {
         true
     }
     pub fn expire_key(&mut self, k: &Bytes, now: i64) {
-        self.record_access(k, false);
+        self.record_access(k);
         if !self.deadlines.is_empty() && self.deadlines.get(k).is_some_and(|d| *d <= now) {
             self.delete_because(k, super::notifications::Cause::Expired);
         } else if self.field_due.first().is_some_and(|(at, _)| *at <= now) {
@@ -534,15 +547,14 @@ impl Db {
             return None;
         }
         let next = self.sequence.wrapping_add(1);
-        let result = match self.data.entries.get_key_value(key) {
-            Some((stored, entry)) => {
-                let Object::String(super::tier::Blob::Heap(value)) = &entry.value else {
-                    return None;
-                };
-                super::memory::Access::observe_present(&mut self.heat, stored, next);
-                Reply::Bulk(value.clone())
-            }
-            None => Reply::Null,
+        let result = if let Some((entry, access)) = self.data.entries.get_with_access(key) {
+            let Object::String(super::tier::Blob::Heap(value)) = &entry.value else {
+                return None;
+            };
+            super::memory::Access::observe(&mut access.lock(), next);
+            Reply::Bulk(value.clone())
+        } else {
+            Reply::Null
         };
         self.sequence = next;
         Some(result)
@@ -564,32 +576,24 @@ impl Db {
             .revision
             .checked_add(1)
             .expect("revision exhausted");
-        match self.data.entries.get_mut(key) {
-            Some(entry) => {
-                let Object::String(super::tier::Blob::Heap(stored)) = &mut entry.value else {
-                    return false;
-                };
-                *stored = value.clone();
-                entry.revision = revision;
-            }
-            None => {
-                self.data.entries.insert(
-                    key.clone(),
-                    crate::Entry {
-                        revision,
-                        value: Object::string(value.clone()),
-                    },
-                );
-            }
+        let entries = &mut self.data.entries;
+        let hash = entries.hash(key);
+        if entries.get_hashed(key, hash).is_some_and(|entry| {
+            !matches!(entry.value, Object::String(super::tier::Blob::Heap(_)))
+        }) {
+            return false;
         }
+        self.sequence = self.sequence.wrapping_add(1);
+        entries.put(key, hash, crate::Entry {
+            revision,
+            value: Object::string(value.clone()),
+        }, None, Some(self.sequence));
 
         self.trim_element_history();
         self.changed(key);
         let event = Object::string(value.clone());
         self.feed_update(key, Some(&event));
         self.data.append(key.clone(), Some(event));
-        self.sequence = self.sequence.wrapping_add(1);
-        super::memory::Access::observe_present(&mut self.heat, key, self.sequence);
         true
     }
     pub fn run(&mut self, op: Op, a: &[Bytes], now: i64) -> Result<Reply> {

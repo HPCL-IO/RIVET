@@ -117,7 +117,7 @@ impl Db {
             } else {
                 self.store(
                     key,
-                    Object::List(
+                    Object::list(
                         result
                             .into_iter()
                             .map(|b| b.unwrap_or_default().into())

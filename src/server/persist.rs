@@ -104,7 +104,7 @@ pub(super) fn write_snapshot(
 }
 
 struct SnapshotDb {
-    entries: imbl::HashMap<Bytes, crate::Entry<Object>>,
+    entries: super::db::entries::Entries,
     deadlines: imbl::HashMap<Bytes, i64>,
 }
 

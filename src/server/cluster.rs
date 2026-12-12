@@ -197,7 +197,7 @@ impl Local {
         if dest != NONE {
             let missing = keys
                 .iter()
-                .filter(|k| !db.data.entries.contains_key(**k))
+                .filter(|k| !db.data.entries.contains_key(k))
                 .count();
             if missing == keys.len() {
                 return Some(self.moved(s, dest, true));

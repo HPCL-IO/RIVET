@@ -114,7 +114,7 @@ impl Db {
         } else if let (Some(Object::List(a)), Some(Object::List(b))) = (before, after) {
             candidates.extend(
                 a.iter()
-                    .zip(b)
+                    .zip(b.iter())
                     .enumerate()
                     .filter(|(_, (a, b))| !a.same(b))
                     .map(|(i, _)| Bytes::from(i.to_string())),

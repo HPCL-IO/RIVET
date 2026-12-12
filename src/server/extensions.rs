@@ -311,7 +311,7 @@ impl Engine {
         }
         for (key, value) in context.effects {
             match value {
-                Some(v) => context.db.store(&key, Object::Custom(v), None),
+                Some(v) => context.db.store(&key, Object::Custom(v.into()), None),
                 None => {
                     context.db.delete(&key);
                 }

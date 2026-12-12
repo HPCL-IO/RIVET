@@ -68,7 +68,7 @@ fn encode(out: &mut impl Write, key: &Bytes, value: &Object, full: bool) -> io::
         Object::Vector(s) => vector::encode(out, s),
         Object::List(list) => {
             write_len(out, list.len())?;
-            for item in list {
+            for item in list.iter() {
                 write_string(out, &item.read().map_err(io::Error::other)?)?;
             }
             Ok(())
@@ -154,7 +154,7 @@ impl<R: Read> Reader<R> {
                     1 => (0..n)
                         .map(|_| self.string().map(Into::into))
                         .collect::<io::Result<Vector<_>>>()
-                        .map(Object::List),
+                        .map(Object::list),
                     2 => {
                         let mut set = Members::new();
                         for _ in 0..n {
