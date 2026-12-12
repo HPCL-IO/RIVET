@@ -411,3 +411,34 @@ Two separate trials used the full P1/P16/P64 request counts and key spaces with 
 [P1 samples](results/ryzen-7945hx/reads-60b9a2b4-p1.json) · [P16 samples](results/ryzen-7945hx/reads-60b9a2b4-p16.json) · [P64 samples](results/ryzen-7945hx/reads-60b9a2b4-p64.json)
 
 The receive-buffer build improved both deep-pipeline medians relative to aa2058c1. At P1 it improved SET and reduced GET throughput in this short trial. At 65,536 keys and 256-byte values, the maximum RSS reached 184.84 MiB versus 180.52 MiB for aa2058c1 and 178.13 MiB for ef2121f3. For 60b9a2b4, RSS was 183.62–184.76 MiB just after warmup and 183.70–184.84 MiB after 200,000 additional SETs. Process high-water marks include the executable and all allocator-backed storage.
+
+## Direct SET acknowledgement
+
+The two reverse-order rounds compared a2605d8f and its parent 60b9a2b4 with stock Redis, Valkey, Dragonfly and one additional peer profile per depth.
+
+Both RIVET builds used the same 300 µs poll budget. Each fresh server held the full warmed key space before SET and GET. The tables show median throughput and p99. The raw files include every run, CPU usage and memory.
+
+| Depth | Server | SET/s | GET/s | p99 SET/GET (ms) |
+|---:|---|---:|---:|---:|
+| 1 | a2605d8f | 45,314 | 41,376 | 0.259 / 0.291 |
+| 1 | 60b9a2b4 | 43,689 | 43,390 | 0.275 / 0.271 |
+| 1 | Redis | 35,389 | 34,006 | 0.379 / 0.399 |
+| 1 | Valkey | 35,144 | 33,448 | 0.379 / 0.415 |
+| 1 | Dragonfly | 37,333 | 36,922 | 0.367 / 0.355 |
+| 1 | Dragonfly epoll 300 µs | 36,396 | 37,238 | 0.375 / 0.359 |
+| 16 | a2605d8f | 539,089 | 636,842 | 0.351 / 0.307 |
+| 16 | 60b9a2b4 | 544,221 | 642,087 | 0.347 / 0.295 |
+| 16 | Redis | 462,479 | 504,958 | 0.471 / 0.451 |
+| 16 | Valkey | 484,139 | 486,986 | 0.463 / 0.491 |
+| 16 | Dragonfly | 374,160 | 374,499 | 0.763 / 0.715 |
+| 16 | Redis 100 Hz | 491,725 | 518,048 | 0.443 / 0.455 |
+| 64 | a2605d8f | 1,460,473 | 1,587,898 | 0.475 / 0.435 |
+| 64 | 60b9a2b4 | 1,468,516 | 1,493,559 | 0.471 / 0.467 |
+| 64 | Redis | 1,214,128 | 1,305,758 | 0.763 / 0.663 |
+| 64 | Valkey | 1,159,619 | 1,230,763 | 0.863 / 0.735 |
+| 64 | Dragonfly | 658,898 | 845,353 | 1.499 / 1.115 |
+| 64 | Redis 100 Hz | 1,218,036 | 1,340,777 | 0.779 / 0.671 |
+
+[P1 samples](results/ryzen-7945hx/direct-a2605d8f-p1.json) · [P16 samples](results/ryzen-7945hx/direct-a2605d8f-p16.json) · [P64 samples](results/ryzen-7945hx/direct-a2605d8f-p64.json)
+
+Median SET/GET margins for a2605d8f against the fastest peer in each cell were P1 +21.4%/+11.1%, P16 +9.6%/+22.9%, P64 +19.9%/+18.4%.
