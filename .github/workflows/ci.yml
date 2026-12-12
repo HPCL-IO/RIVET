@@ -32,3 +32,8 @@ jobs:
         run: cargo clippy --locked --all-features --all-targets -- -D warnings
       - name: Test
         run: cargo test --locked --all-features
+      - name: TLS and certificate rotation
+        if: runner.os == 'Linux'
+        run: |
+          cargo build --locked --features server,client --bins
+          python3 tests/verify_tls.py --server target/debug/rivet-server --cli target/debug/rivet-cli

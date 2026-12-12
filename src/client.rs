@@ -89,23 +89,77 @@ fn decode(r: &mut impl Read, depth: usize, limit: &mut usize) -> io::Result<Repl
         _ => Err(invalid("invalid reply tag")),
     }
 }
-pub struct NativeClient {
-    io: BufReader<TcpStream>,
+pub struct NativeClient<S = TcpStream> {
+    io: BufReader<S>,
     scratch: Vec<u8>,
 }
 impl NativeClient {
     pub fn connect(addr: impl ToSocketAddrs) -> io::Result<Self> {
-        let mut socket = TcpStream::connect(addr)?;
+        let socket = TcpStream::connect(addr)?;
         socket.set_nodelay(true)?;
-        socket.write_all(protocol::MAGIC)?;
-        Ok(Self {
-            io: BufReader::with_capacity(32768, socket),
-            scratch: Vec::with_capacity(8192),
-        })
+        Self::open(socket)
     }
     pub fn set_timeout(&self, t: Option<Duration>) -> io::Result<()> {
         self.io.get_ref().set_read_timeout(t)?;
         self.io.get_ref().set_write_timeout(t)
+    }
+}
+
+impl NativeClient<rustls::StreamOwned<rustls::ClientConnection, TcpStream>> {
+    pub fn connect_tls(
+        addr: impl ToSocketAddrs,
+        server_name: &str,
+        ca: &std::path::Path,
+        identity: Option<&crate::tls::Identity>,
+    ) -> io::Result<Self> {
+        use crate::tls::{certificates, private_key, roots};
+        use rustls::{
+            ClientConfig, ClientConnection, StreamOwned, crypto::aws_lc_rs, pki_types::ServerName,
+        };
+        use std::{fs, sync::Arc};
+        use zeroize::Zeroizing;
+
+        let builder = ClientConfig::builder_with_provider(Arc::new(aws_lc_rs::default_provider()))
+            .with_safe_default_protocol_versions()
+            .map_err(io::Error::other)?
+            .with_root_certificates(roots(&fs::read(ca)?)?);
+        let config = if let Some(identity) = identity {
+            let key = Zeroizing::new(fs::read(&identity.private_key)?);
+            builder
+                .with_client_auth_cert(
+                    certificates(&fs::read(&identity.certificate)?)?,
+                    private_key(&key)?,
+                )
+                .map_err(io::Error::other)?
+        } else {
+            builder.with_no_client_auth()
+        };
+        let name = ServerName::try_from(server_name.to_owned()).map_err(io::Error::other)?;
+        let connection = ClientConnection::new(Arc::new(config), name).map_err(io::Error::other)?;
+        let socket = TcpStream::connect(addr)?;
+        socket.set_nodelay(true)?;
+        socket.set_read_timeout(Some(Duration::from_secs(5)))?;
+        socket.set_write_timeout(Some(Duration::from_secs(5)))?;
+        let client = Self::open(StreamOwned::new(connection, socket))?;
+        client.set_timeout(None)?;
+        Ok(client)
+    }
+
+    pub fn set_timeout(&self, t: Option<Duration>) -> io::Result<()> {
+        let socket = self.io.get_ref().get_ref();
+        socket.set_read_timeout(t)?;
+        socket.set_write_timeout(t)
+    }
+}
+
+impl<S: Read + Write> NativeClient<S> {
+    fn open(mut socket: S) -> io::Result<Self> {
+        socket.write_all(protocol::MAGIC)?;
+        socket.flush()?;
+        Ok(Self {
+            io: BufReader::with_capacity(32768, socket),
+            scratch: Vec::with_capacity(8192),
+        })
     }
     pub fn receive(&mut self) -> io::Result<Reply> {
         decode(&mut self.io, 0, &mut (64 * 1024 * 1024))
@@ -113,7 +167,8 @@ impl NativeClient {
     pub fn send(&mut self, op: Op, args: &[&[u8]]) -> io::Result<()> {
         self.scratch.clear();
         encode_request(op, args, &mut self.scratch)?;
-        self.io.get_mut().write_all(&self.scratch)
+        self.io.get_mut().write_all(&self.scratch)?;
+        self.io.get_mut().flush()
     }
     pub fn call(&mut self, op: Op, args: &[&[u8]]) -> io::Result<Reply> {
         self.send(op, args)?;
@@ -136,6 +191,7 @@ impl NativeClient {
             }
         }
         self.io.get_mut().write_all(&self.scratch)?;
+        self.io.get_mut().flush()?;
         (0..commands.len()).map(|_| self.receive()).collect()
     }
 }

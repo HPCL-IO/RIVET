@@ -1,4 +1,7 @@
-use rivet_kv::server::{Config, recover_journal, serve};
+use rivet_kv::{
+    server::{Config, ServerTls, recover_journal, serve, serve_with_tls},
+    tls::Identity,
+};
 use std::{env, io, path::PathBuf, time::Duration};
 
 fn config() -> io::Result<Config> {
@@ -58,14 +61,14 @@ async fn main() -> io::Result<()> {
         }
         Some("--help") => {
             println!(
-                "rivet-server\nRIVET_REDIS_BIND=127.0.0.1:6379\nRIVET_NATIVE_BIND=127.0.0.1:6380\nRIVET_PASSWORD or RIVET_PASSWORD_FILE\nRIVET_SNAPSHOT=<file> RIVET_SNAPSHOT_SECONDS=60\nRIVET_JOURNAL=<file> RIVET_FSYNC=always|everysec|no\nRIVET_RING_CAPACITY=4096 RIVET_MAX_CLIENTS=4096\nrivet-server --recover-journal <journal> <revision> <new-snapshot>"
+                "rivet-server\nRIVET_REDIS_BIND=127.0.0.1:6379\nRIVET_NATIVE_BIND=127.0.0.1:6380\nRIVET_PASSWORD or RIVET_PASSWORD_FILE\nRIVET_SNAPSHOT=<file> RIVET_SNAPSHOT_SECONDS=60\nRIVET_JOURNAL=<file> RIVET_FSYNC=always|everysec|no\nRIVET_RING_CAPACITY=4096 RIVET_MAX_CLIENTS=4096\nrivet-server --recover-journal <journal> <revision> <new-snapshot>\nTLS: RIVET_TLS_CERT=<chain.pem> RIVET_TLS_KEY=<key.pem> [RIVET_TLS_CLIENT_CA=<roots.pem>]"
             );
             return Ok(());
         }
         Some(_) => return Err(io::Error::other("unknown option; use --help")),
         None => {}
     }
-    serve(config()?, async {
+    let shutdown = async {
         #[cfg(unix)]
         {
             let mut term =
@@ -77,6 +80,26 @@ async fn main() -> io::Result<()> {
         {
             let _ = tokio::signal::ctrl_c().await;
         }
-    })
-    .await
+    };
+    let path = |name| env::var_os(name).map(PathBuf::from);
+    match (
+        path("RIVET_TLS_CERT"),
+        path("RIVET_TLS_KEY"),
+        path("RIVET_TLS_CLIENT_CA"),
+    ) {
+        (None, None, None) => serve(config()?, shutdown).await,
+        (Some(certificate), Some(private_key), client_ca) => {
+            let tls = ServerTls {
+                identity: Identity {
+                    certificate,
+                    private_key,
+                },
+                client_ca,
+            };
+            serve_with_tls(config()?, tls, shutdown).await
+        }
+        _ => Err(io::Error::other(
+            "TLS requires both RIVET_TLS_CERT and RIVET_TLS_KEY",
+        )),
+    }
 }

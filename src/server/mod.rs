@@ -8,6 +8,7 @@ mod persist;
 mod pubsub;
 mod scripts;
 use crate::protocol as wire;
+mod tls;
 mod transport;
 use self::{
     db::{ARITY, Db, SYNTAX, eq, integer},
@@ -25,7 +26,8 @@ use std::{
     },
     time::{Instant, SystemTime, UNIX_EPOCH},
 };
-pub use transport::{Config, serve};
+pub use tls::ServerTls;
+pub use transport::{Config, serve, serve_with_tls};
 struct Engine {
     dbs: Vec<Db>,
     scripts: HashMap<Bytes, Bytes>,

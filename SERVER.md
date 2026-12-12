@@ -24,8 +24,27 @@ On PowerShell use `.\rivet-server.exe` and `.\rivet-cli.exe`. Build from source 
 | RIVET_MAX_CLIENTS | 4096 | Concurrent connections across both ports |
 | RIVET_SNAPSHOT | unset | File for data, types and absolute TTLs. Its parent directory must exist and be writable. |
 | RIVET_SNAPSHOT_SECONDS | 60 | Snapshot interval when configured |
+| RIVET_TLS_CERT | unset | PEM server certificate followed by its intermediates |
+| RIVET_TLS_KEY | unset | PEM private key matching the server certificate |
+| RIVET_TLS_CLIENT_CA | unset | PEM trust anchors for mandatory client certificate authentication |
 
-To serve other machines, bind the listener to a private interface, set a password, and connect the hosts over a private network or an encrypted tunnel.
+To serve other machines, bind the listeners to a private interface and set a password. Enable TLS for encrypted connections across the network.
+
+### TLS and client certificates
+
+Set `RIVET_TLS_CERT` and `RIVET_TLS_KEY` together to enable TLS on both ports. Clients verify the server name against its certificate. To require every client to present a certificate, set `RIVET_TLS_CLIENT_CA` to its issuing CA bundle. The shared password still applies when configured.
+
+~~~sh
+RIVET_TLS_CERT=server-chain.pem RIVET_TLS_KEY=server-key.pem \
+  RIVET_TLS_CLIENT_CA=client-ca.pem ./rivet-server
+redis-cli --tls --cacert server-ca.pem --cert client-chain.pem --key client-key.pem -h localhost PING
+./rivet-cli --addr localhost:6380 --tls-ca server-ca.pem \
+  --tls-cert client-chain.pem --tls-key client-key.pem PING
+~~~
+
+For server authentication alone, omit the client CA on the server and the client certificate and key on the clients. The native CLI verifies the host from `--addr`. Use `--tls-name` to supply the certificate's DNS name when connecting by address. Rust clients can call `NativeClient::connect_tls` with a server name, a CA bundle path and an optional `tls::Identity`.
+
+To rotate certificates or trust anchors, replace the PEM files at the configured paths. The server checks the files every second and applies the replacement to new handshakes on both ports. An unreadable file, malformed PEM or mismatched key leaves the previous configuration active and logs the error. Existing TLS sessions continue until they disconnect. For a CA rollover, install a bundle containing both issuing CAs, rotate the clients, then remove the old CA.
 
 ### Podman Quadlet
 
