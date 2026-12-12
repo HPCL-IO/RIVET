@@ -148,6 +148,17 @@ The packaged Linux server at product revision `deee0a3e` has SHA-256 `bd5f8f18a7
 
 A separate loopback packet count used revision `36b63b3c`, the fully checked changing-value client and 75,776 commands per process. At P1 Linux recorded 151,622 and 151,632 outgoing segments in two runs, including connection setup and teardown. Both runs recorded zero retransmissions, zero auto-corking events, 24 pure ACK events and fewer than ten delayed ACKs. At P16 the corresponding segment counts were 13,384 and 13,386. These observations place the P1 data exchange close to one request segment and one reply segment per command on this host. [Linux TCP counters and client samples](results/profile-deee0a3e/tcp-segments-36b63b3c.json)
 
+## RC4 instruction counts
+
+The release server at `9f918891` and the independently linked symbolized executable have the same SHA-256 for their `.text` sections, `c705cc9a0459cc90af9487c86e340bf73fa2a0fc2a64f0cbb5c796671449c1ac`. The RC3 workload was repeated with polling disabled and the same eight connections, depth 16, 1,024 keys and 64-byte values. A 25,000-command warm-up preceded separate measurements of 20,000 commands each.
+
+| Command | RC4 instructions | RC4 per request | RC3 per request | RC2 per request |
+|---|---:|---:|---:|---:|
+| [SET](results/profile-9f918891/set.callgrind.gz) | 35,418,763 | 1,771 | 1,756 | 3,907 |
+| [GET](results/profile-9f918891/get.callgrind.gz) | 21,733,305 | 1,087 | 1,084 | 2,738 |
+
+Whole-server counts rose by 0.83% for SET and 0.21% for GET from RC3. These counts include socket handling and encoding. In the write sample the database and page update functions accounted for 22.30% and 19.23% of instructions in their own bodies. On reads, buffered dispatch and database lookup accounted for 32.59% and 27.66%. [Frozen compiler profile](../tools/pgo/README.md#frozen-rc4-profile)
+
 ## Short RESP headers
 
 A Windows x64 measurement compared the complete wire modules from `deee0a3e` and `a31d052` in one optimized process. The parser recognized already buffered requests and returned the exact byte ranges of keys and values. Each side computed the sum of the start and end offsets of every field and checked it against the offsets recorded while generating the workload. Each timed interval parsed 2,097,152 frames in groups of 128. The first pair was a warmup. The next 16 pairs alternated which implementation ran first in groups of four. The executable ran on CPU 4 of the i9-10900KF host. Across five cases the 160 measured intervals covered 335,544,320 frames.

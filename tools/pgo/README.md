@@ -28,6 +28,18 @@ Set `RIVET_PGO_CACHE` to choose the parent directory for the Cargo targets. The 
 
 For container builds, set `RIVET_PGO_TARGET_MOUNT` to a fixed absolute path on a fresh disposable target volume for each stage. A private copy or overlay of the standard static build cache at that path reuses dependencies. `CARGO_NET_OFFLINE=true` works with a populated registry. `LLVM_PROFDATA` selects a matching merger installed outside rustup. A fixed `RUSTC_WORKSPACE_WRAPPER` path may point to a copy of the supplied `rustc.sh` in an isolated release builder.
 
+## Frozen RC4 profile
+
+The Linux server at `9f918891` used the same Rust 1.96.1 training workload. The trainer checked 129,600 responses on three protocols. The merged profile contains 18,726 functions and 213,558 counter blocks. [Command counts](profiles/9f918891/training.json) · [Compiler profile](profiles/9f918891/training.profdata.xz)
+
+```sh
+work=$(mktemp -d)
+xz -dc tools/pgo/profiles/9f918891/training.profdata.xz > "$work/training.profdata"
+(cd "$work" && echo 'abd9ca8c4d3b3c7867d3e97a09660cdf0f303bf66ee072c84fab4f4fb16c5883  training.profdata' | sha256sum -c -)
+```
+
+Use this working directory in the container recipe below. Two profile-use builds on separate target overlays produced the identical server SHA-256 `05e7e573d0a1f917626800c13068445ff4534fa60e7d313de3f83bf4e2d08f70`. The release and the symbolized companion also matched in their executable code. [Instruction counts](../../benches/PROFILING.md#rc4-instruction-counts)
+
 ## Frozen RC3 profile
 
 RC3 uses product revision `deee0a3e` and the same compiler and training corpus as RC2. The training run verified 129,600 responses over RESP2, RESP3 and RVT/1 and recorded 18,729 functions and 213,491 counter blocks. To reproduce the release binary, substitute this profile in the profile-use recipe below. [Command counts](profiles/deee0a3e/training.json) · [Compressed compiler profile](profiles/deee0a3e/training.profdata.xz)
