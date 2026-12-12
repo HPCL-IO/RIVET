@@ -89,6 +89,7 @@ impl Vm {
                 Err(mlua::Error::runtime("attempt to modify a readonly global"))
             })?,
         )?;
+        meta.raw_set("__metatable", false)?;
         env.set_metatable(Some(meta))?;
         Ok(Self { lua, globals, env })
     }
@@ -153,11 +154,28 @@ impl Vm {
         }
         for name in [
             "tonumber", "tostring", "type", "pairs", "ipairs", "next", "unpack", "select",
-            "assert", "error", "table", "math", "string",
+            "assert", "error", "table", "math", "string", "rawget", "rawequal",
         ] {
             self.globals
                 .raw_set(name, self.lua.globals().raw_get::<Value>(name)?)?;
         }
+        let globals = self.globals.clone();
+        let change = self.lua.globals().raw_get::<Function>("setmetatable")?;
+        self.globals.raw_set(
+            "setmetatable",
+            self.lua
+                .create_function(move |_, (target, meta): (Table, Option<Table>)| {
+                    for name in ["redis", "table", "math", "string"] {
+                        if globals
+                            .raw_get::<Option<Table>>(name)?
+                            .is_some_and(|t| t == target)
+                        {
+                            return Err(mlua::Error::runtime("attempt to modify a readonly table"));
+                        }
+                    }
+                    change.call::<Table>((target, meta))
+                })?,
+        )?;
         let function = matches!(call.op, Op::Fcall | Op::FcallRo);
         let execution = call.running.start(call.op, call.argv);
         let api = self.load_api()?;

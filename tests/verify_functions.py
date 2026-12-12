@@ -54,6 +54,8 @@ def exercise(db):
     assert db.eval("return _G", 0) == []
     assert db.eval("return _G.redis.call('PING')", 0) == b"PONG"
     expect_error(lambda: db.eval("_G.intruder=1", 0))
+    assert db.eval("local t=setmetatable({}, {__index={answer=42}}); return {t.answer,rawget(t,'answer') or 0}", 0) == [42, 0]
+    expect_error(lambda: db.eval("setmetatable(_G, {})", 0))
     cmd("FUNCTION", "FLUSH", "SYNC")
     assert db.function_load(LIBRARY) == b"Shelf"
     assert db.fcall("STORE", 1, "fixture", b"\xff\0") == b"OK"

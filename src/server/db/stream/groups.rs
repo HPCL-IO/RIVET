@@ -40,10 +40,11 @@ impl Db {
         let reply = if eq(cmd, b"CREATE") || eq(cmd, b"SETID") {
             let create = eq(cmd, b"CREATE");
             let (raw, opts) = rest.split_first().ok_or(ARITY)?;
-            let id = if raw.as_ref() == b"$" {
-                s.last
-            } else {
-                Id::parse(raw, 0)?
+            let id = match raw.as_ref() {
+                b"$" => s.last,
+                b"-" if !create => Id(0, 0),
+                b"+" if !create => MAX,
+                _ => Id::parse(raw, 0)?,
             };
             let mut mk = false;
             let mut read = None;
