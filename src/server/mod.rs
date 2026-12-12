@@ -2,7 +2,7 @@ mod acl;
 mod admin;
 mod blocking;
 mod cluster;
-pub use cluster::serve_cluster;
+pub use cluster::{serve_cluster, serve_cluster_ready};
 mod db;
 mod encryption;
 pub use db::rdb::{export_file as export_rdb, import_file as import_rdb};
@@ -48,7 +48,7 @@ use std::{
     time::{Instant, SystemTime, UNIX_EPOCH},
 };
 pub use tls::ServerTls;
-pub use transport::{Config, serve, serve_with_tls};
+pub use transport::{Config, serve, serve_ready, serve_with_tls};
 struct Engine {
     cluster: Option<cluster::Local>,
     cluster_log: cluster::History,

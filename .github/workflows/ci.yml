@@ -32,6 +32,12 @@ jobs:
         run: cargo clippy --locked --all-features --all-targets -- -D warnings
       - name: Test
         run: cargo test --locked --all-features
+      - name: Windows Service Control Manager
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          cargo build --locked --features server --bin rivet-server
+          ./tests/verify_windows_service.ps1 -Server ./target/debug/rivet-server.exe
       - name: TLS and certificate rotation
         if: runner.os == 'Linux'
         run: |

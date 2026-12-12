@@ -194,6 +194,16 @@ pub async fn serve_cluster(
     manifest: &Path,
     shutdown: impl Future<Output = ()>,
 ) -> io::Result<()> {
+    serve_cluster_ready(cfg, tls, manifest, shutdown, || Ok(())).await
+}
+
+pub async fn serve_cluster_ready(
+    cfg: Config,
+    tls: Option<ServerTls>,
+    manifest: &Path,
+    shutdown: impl Future<Output = ()>,
+    ready: impl FnOnce() -> io::Result<()>,
+) -> io::Result<()> {
     let file: Manifest = serde_json::from_slice(&fs::read(manifest)?).map_err(io::Error::other)?;
     if !(1..=256).contains(&file.nodes.len()) {
         return Err(io::Error::other("cluster requires 1 to 256 shards"));
@@ -279,7 +289,10 @@ pub async fn serve_cluster(
     coordinate::recover(&state)?;
     let (stop, _) = watch::channel(false);
     let mut workers = JoinSet::new();
+    let expected = routers.len();
+    let (notify, mut notifications) = tokio::sync::mpsc::unbounded_channel();
     for (cfg, router) in routers {
+        let notify = notify.clone();
         let tls = tls.clone();
         let mut rx = stop.subscribe();
         workers.spawn(super::transport::listen_router(
@@ -289,11 +302,24 @@ pub async fn serve_cluster(
             async move {
                 let _ = rx.changed().await;
             },
+            move || notify.send(()).map_err(io::Error::other),
         ));
     }
+    drop(notify);
+    let all_ready = async {
+        for _ in 0..expected {
+            notifications
+                .recv()
+                .await
+                .ok_or_else(|| io::Error::other("shard startup failed"))?;
+        }
+        ready()?;
+        std::future::pending::<io::Result<()>>().await
+    };
     let result = tokio::select! {
-        _=shutdown=>Ok(()),
-        worker=workers.join_next()=>worker.unwrap().map_err(io::Error::other)?,
+        _ = shutdown => Ok(()),
+        result = all_ready => result,
+        worker = workers.join_next() => worker.unwrap().map_err(io::Error::other)?,
     };
     stop.send_replace(true);
     while let Some(worker) = workers.join_next().await {
