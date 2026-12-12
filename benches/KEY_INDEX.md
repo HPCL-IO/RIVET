@@ -1,0 +1,32 @@
+# Database key index
+
+The database probe compares successful GET and SET calls at the database boundary, including revision history, frequency and idle-time tracking. The baseline is `e650b17`. The candidate is `5bb1cd2`, which places keys, values and access statistics in the same copy-on-write hash page. Both builds use the same keyed standard-library hasher. Sharing list and module representations reduces the size of a database `Object` from 72 to 48 bytes on x86-64 MSVC.
+
+## Timings and memory
+
+Medians of four samples per revision on Windows 10 x64, Core i9-10900KF, logical processor 6, Rust 1.96.1, release with static CRT. Each cell lists the baseline followed by the candidate. Raw samples include working-set deltas from the Windows process API. Net heap reflects live allocations during database population and excludes the prebuilt input.
+
+| Keys | GET ns | SET ns | Net heap after fill, MiB | First write with snapshot, allocated KiB | Subsequent writes with snapshot, allocated MiB |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 83 / 80 | 197 / 161 | 0.004 / 0.001 | 3.78 / 0.60 | 0.00 / 0.00 |
+| 1,024 | 116 / 111 | 277 / 246 | 0.894 / 0.412 | 8.52 / 2.73 | 0.63 / 0.31 |
+| 65,536 | 918 / 554 | 1,167 / 960 | 50.170 / 21.541 | 13.25 / 5.84 | 9.97 / 8.51 |
+| 262,144 | 863 / 733 | 1,570 / 1,219 | 128.879 / 85.535 | 14.19 / 5.84 | 14.87 / 10.45 |
+
+The last column covers up to 4,096 scattered writes. At 65,536 keys the candidate requested 5,976 to 8,168 bytes on the first write with a retained snapshot. At 262,144 it requested 5,976 bytes in all four samples. Snapshot capture and the allocation sample of 4,096 ordinary hits or overwrites each allocated zero bytes in both versions at every size.
+
+A second four-pair run rebuilt both Git revisions using the included runner. Its median GET times fell at every size. SET medians fell at 1, 1,024 and 262,144 keys. At 65,536 keys SET rose from 1,733 to 2,122 ns, while the first run fell from 1,167 to 960 ns. The runs therefore disagree on the 65,536-key SET timing. Both runs recorded smaller live heaps and fewer requested copy-on-write bytes at 1,024, 65,536 and 262,144 keys. Local compilation was allowed during these CPU measurements. [Reproduction samples](results/key-index-5bb1cd2-repeat.json)
+
+## Method
+
+Each sample starts a fresh process with a 4,096-event ring and freshly seeded key hashes. A deterministic permutation generates distinct 16-byte binary keys. All entries begin with the same 64-byte string. The set and get loops visit keys in a permuted order. Each operation warms up for `min(keys, 131072)` commands, followed by 131,072 measured GETs and 131,072 measured SETs. Allocation counters are disabled during those timings. Separate samples count allocations, requested bytes and net retained bytes, including reallocations. A retained snapshot is followed by one write and then `min(keys, 4096)` writes with the counters enabled. The probe verifies both versions of the value after the writes. For keyspaces larger than 131,072 a timed loop covers the first 131,072 positions of the permutation.
+
+The run order is baseline, candidate, candidate, baseline, candidate, baseline, baseline, candidate. The operating system schedules other processes normally. Values are shared and prebuilt, so the heap result measures the index, history and bookkeeping for this workload. These timings exclude command decoding, network I/O and durability. The small-keyspace time differences are sensitive to system load. The raw record retains every sample. [Measurements](results/key-index-5bb1cd2.json)
+
+## Reproduction
+
+From a local Git checkout with Python 3.9 or newer and a native Rust toolchain, select an available logical CPU. The runner builds both revisions in a temporary local clone, injects the same private test module into each release build, pins the measurement process and writes the JSON output. On Windows MSVC it defaults to the static CRT. `CARGO_TARGET_DIR` can point to an existing dependency cache.
+
+```sh
+python benches/storage/compare.py --baseline e650b17 --candidate 5bb1cd2 --cpu 6 --output key-index.json
+```

@@ -1,0 +1,1593 @@
+{
+  "timestamp": "2026-12-12T07:50:34.811096+00:00",
+  "cpu_lp": 6,
+  "compiler": "rustc 1.96.1 (31fca3adb 2026-06-26)",
+  "machine": "Windows-10-10.0.19045-SP0",
+  "baseline": "e650b17",
+  "includes_network": false,
+  "warmup": "min(keyspace,131072) reads, then writes",
+  "timing": "Db::run ordinary successful GET/SET, 131072 uniform permutation hits; allocation counters disabled except separate windows. Snapshots retain old values.",
+  "alloc_tuple": [
+    "allocation_calls_including_realloc",
+    "alloc_bytes_requested",
+    "net_bytes"
+  ],
+  "rows": [
+    {
+      "variant": "control",
+      "run": 1,
+      "keys": 1,
+      "metrics": {
+        "n": 1,
+        "obj": 72,
+        "list": 64,
+        "sorted": 48,
+        "hash": 40,
+        "settype": 40,
+        "fill": [
+          4,
+          4620,
+          4620
+        ],
+        "rss_fill": 159744,
+        "get_ns": 83.05,
+        "set_ns": 196.8,
+        "get_alloc": [
+          0,
+          0,
+          0
+        ],
+        "set_alloc": [
+          0,
+          0,
+          0
+        ],
+        "clone": [
+          0,
+          0,
+          0
+        ],
+        "first": [
+          1,
+          3872,
+          3872
+        ],
+        "snap_write": [
+          0,
+          0,
+          0
+        ],
+        "snap_ns": 400.0,
+        "rss_cow": 16384
+      },
+      "raw": "PROBE n=1 obj=72 list=64 sorted=48 hash=40 settype=40 fill=(4, 4620, 4620) rss_fill=159744 get_ns=83.05 set_ns=196.80 get_alloc=(0, 0, 0) set_alloc=(0, 0, 0) clone=(0, 0, 0) first=(1, 3872, 3872) snap_write=(0, 0, 0) snap_ns=400.00 rss_cow=16384"
+    },
+    {
+      "variant": "control",
+      "run": 1,
+      "keys": 1024,
+      "metrics": {
+        "n": 1024,
+        "obj": 72,
+        "list": 64,
+        "sorted": 48,
+        "hash": 40,
+        "settype": 40,
+        "fill": [
+          1374,
+          1229116,
+          919408
+        ],
+        "rss_fill": 1347584,
+        "get_ns": 115.87,
+        "set_ns": 271.64,
+        "get_alloc": [
+          0,
+          0,
+          0
+        ],
+        "set_alloc": [
+          0,
+          0,
+          0
+        ],
+        "clone": [
+          0,
+          0,
+          0
+        ],
+        "first": [
+          3,
+          9696,
+          9696
+        ],
+        "snap_write": [
+          296,
+          637312,
+          637312
+        ],
+        "snap_ns": 555.27,
+        "rss_cow": 376832
+      },
+      "raw": "PROBE n=1024 obj=72 list=64 sorted=48 hash=40 settype=40 fill=(1374, 1229116, 919408) rss_fill=1347584 get_ns=115.87 set_ns=271.64 get_alloc=(0, 0, 0) set_alloc=(0, 0, 0) clone=(0, 0, 0) first=(3, 9696, 9696) snap_write=(296, 637312, 637312) snap_ns=555.27 rss_cow=376832"
+    },
+    {
+      "variant": "control",
+      "run": 1,
+      "keys": 65536,
+      "metrics": {
+        "n": 65536,
+        "obj": 72,
+        "list": 64,
+        "sorted": 48,
+        "hash": 40,
+        "settype": 40,
+        "fill": [
+          87180,
+          63770460,
+          52715568
+        ],
+        "rss_fill": 55234560,
+        "get_ns": 924.17,
+        "set_ns": 1093.15,
+        "get_alloc": [
+          0,
+          0,
+          0
+        ],
+        "set_alloc": [
+          0,
+          0,
+          0
+        ],
+        "clone": [
+          0,
+          0,
+          0
+        ],
+        "first": [
+          4,
+          13568,
+          13568
+        ],
+        "snap_write": [
+          4317,
+          10415904,
+          10415904
+        ],
+        "snap_ns": 2610.52,
+        "rss_cow": 10665984
+      },
+      "raw": "PROBE n=65536 obj=72 list=64 sorted=48 hash=40 settype=40 fill=(87180, 63770460, 52715568) rss_fill=55234560 get_ns=924.17 set_ns=1093.15 get_alloc=(0, 0, 0) set_alloc=(0, 0, 0) clone=(0, 0, 0) first=(4, 13568, 13568) snap_write=(4317, 10415904, 10415904) snap_ns=2610.52 rss_cow=10665984"
+    },
+    {
+      "variant": "control",
+      "run": 1,
+      "keys": 262144,
+      "metrics": {
+        "n": 262144,
+        "obj": 72,
+        "list": 64,
+        "sorted": 48,
+        "hash": 40,
+        "settype": 40,
+        "fill": [
+          310756,
+          197838396,
+          135204272
+        ],
+        "rss_fill": 164814848,
+        "get_ns": 1251.82,
+        "set_ns": 2581.06,
+        "get_alloc": [
+          0,
+          0,
+          0
+        ],
+        "set_alloc": [
+          0,
+          0,
+          0
+        ],
+        "clone": [
+          0,
+          0,
+          0
+        ],
+        "first": [
+          4,
+          13568,
+          13568
+        ],
+        "snap_write": [
+          4912,
+          15586304,
+          15586304
+        ],
+        "snap_ns": 8030.05,
+        "rss_cow": 12804096
+      },
+      "raw": "PROBE n=262144 obj=72 list=64 sorted=48 hash=40 settype=40 fill=(310756, 197838396, 135204272) rss_fill=164814848 get_ns=1251.82 set_ns=2581.06 get_alloc=(0, 0, 0) set_alloc=(0, 0, 0) clone=(0, 0, 0) first=(4, 13568, 13568) snap_write=(4912, 15586304, 15586304) snap_ns=8030.05 rss_cow=12804096"
+    },
+    {
+      "variant": "colocated",
+      "run": 2,
+      "keys": 1,
+      "metrics": {
+        "n": 1,
+        "obj": 48,
+        "list": 64,
+        "sorted": 48,
+        "hash": 40,
+        "settype": 40,
+        "fill": [
+          4,
+          988,
+          988
+        ],
+        "rss_fill": 143360,
+        "get_ns": 75.46,
+        "set_ns": 157.4,
+        "get_alloc": [
+          0,
+          0,
+          0
+        ],
+        "set_alloc": [
+          0,
+          0,
+          0
+        ],
+        "clone": [
+          0,
+          0,
+          0
+        ],
+        "first": [
+          2,
+          612,
+          612
+        ],
+        "snap_write": [
+          0,
+          0,
+          0
+        ],
+        "snap_ns": 300.0,
+        "rss_cow": 16384
+      },
+      "raw": "PROBE n=1 obj=48 list=64 sorted=48 hash=40 settype=40 fill=(4, 988, 988) rss_fill=143360 get_ns=75.46 set_ns=157.40 get_alloc=(0, 0, 0) set_alloc=(0, 0, 0) clone=(0, 0, 0) first=(2, 612, 612) snap_write=(0, 0, 0) snap_ns=300.00 rss_cow=16384"
+    },
+    {
+      "variant": "colocated",
+      "run": 2,
+      "keys": 1024,
+      "metrics": {
+        "n": 1024,
+        "obj": 48,
+        "list": 64,
+        "sorted": 48,
+        "hash": 40,
+        "settype": 40,
+        "fill": [
+          1415,
+          705060,
+          450060
+        ],
+        "rss_fill": 823296,
+        "get_ns": 96.72,
+        "set_ns": 206.54,
+        "get_alloc": [
+          0,
+          0,
+          0
+        ],
+        "set_alloc": [
+          0,
+          0,
+          0
+        ],
+        "clone": [
+          0,
+          0,
+          0
+        ],
+        "first": [
+          3,
+          2800,
+          2800
+        ],
+        "snap_write": [
+          255,
+          345144,
+          345144
+        ],
+        "snap_ns": 352.93,
+        "rss_cow": 167936
+      },
+      "raw": "PROBE n=1024 obj=48 list=64 sorted=48 hash=40 settype=40 fill=(1415, 705060, 450060) rss_fill=823296 get_ns=96.72 set_ns=206.54 get_alloc=(0, 0, 0) set_alloc=(0, 0, 0) clone=(0, 0, 0) first=(3, 2800, 2800) snap_write=(255, 345144, 345144) snap_ns=352.93 rss_cow=167936"
+    },
+    {
+      "variant": "colocated",
+      "run": 2,
+      "keys": 65536,
+      "metrics": {
+        "n": 65536,
+        "obj": 48,
+        "list": 64,
+        "sorted": 48,
+        "hash": 40,
+        "settype": 40,
+        "fill": [
+          89770,
+          33012324,
+          22589308
+        ],
+        "rss_fill": 25346048,
+        "get_ns": 526.63,
+        "set_ns": 1044.43,
+        "get_alloc": [
+          0,
+          0,
+          0
+        ],
+        "set_alloc": [
+          0,
+          0,
+          0
+        ],
+        "clone": [
+          0,
+          0,
+          0
+        ],
+        "first": [
+          6,
+          5976,
+          5976
+        ],
+        "snap_write": [
+          6562,
+          8876308,
+          8876308
+        ],
+        "snap_ns": 4035.6,
+        "rss_cow": 9154560
+      },
+      "raw": "PROBE n=65536 obj=48 list=64 sorted=48 hash=40 settype=40 fill=(89770, 33012324, 22589308) rss_fill=25346048 get_ns=526.63 set_ns=1044.43 get_alloc=(0, 0, 0) set_alloc=(0, 0, 0) clone=(0, 0, 0) first=(6, 5976, 5976) snap_write=(6562, 8876308, 8876308) snap_ns=4035.60 rss_cow=9154560"
+    },
+    {
+      "variant": "colocated",
+      "run": 2,
+      "keys": 262144,
+      "metrics": {
+        "n": 262144,
+        "obj": 48,
+        "list": 64,
+        "sorted": 48,
+        "hash": 40,
+        "settype": 40,
+        "fill": [
+          359138,
+          130698696,
+          89762096
+        ],
+        "rss_fill": 100851712,
+        "get_ns": 798.12,
+        "set_ns": 1423.4,
+        "get_alloc": [
+          0,
+          0,
+          0
+        ],
+        "set_alloc": [
+          0,
+          0,
+          0
+        ],
+        "clone": [
+          0,
+          0,
+          0
+        ],
+        "first": [
+          6,
+          5976,
+          5976
+        ],
+        "snap_write": [
+          8179,
+          10835452,
+          10835452
+        ],
+        "snap_ns": 4082.15,
+        "rss_cow": 10760192
+      },
+      "raw": "PROBE n=262144 obj=48 list=64 sorted=48 hash=40 settype=40 fill=(359138, 130698696, 89762096) rss_fill=100851712 get_ns=798.12 set_ns=1423.40 get_alloc=(0, 0, 0) set_alloc=(0, 0, 0) clone=(0, 0, 0) first=(6, 5976, 5976) snap_write=(8179, 10835452, 10835452) snap_ns=4082.15 rss_cow=10760192"
+    },
+    {
+      "variant": "colocated",
+      "run": 3,
+      "keys": 1,
+      "metrics": {
+        "n": 1,
+        "obj": 48,
+        "list": 64,
+        "sorted": 48,
+        "hash": 40,
+        "settype": 40,
+        "fill": [
+          4,
+          988,
+          988
+        ],
+        "rss_fill": 143360,
+        "get_ns": 75.21,
+        "set_ns": 156.31,
+        "get_alloc": [
+          0,
+          0,
+          0
+        ],
+        "set_alloc": [
+          0,
+          0,
+          0
+        ],
+        "clone": [
+          0,
+          0,
+          0
+        ],
+        "first": [
+          2,
+          612,
+          612
+        ],
+        "snap_write": [
+          0,
+          0,
+          0
+        ],
+        "snap_ns": 300.0,
+        "rss_cow": 16384
+      },
+      "raw": "PROBE n=1 obj=48 list=64 sorted=48 hash=40 settype=40 fill=(4, 988, 988) rss_fill=143360 get_ns=75.21 set_ns=156.31 get_alloc=(0, 0, 0) set_alloc=(0, 0, 0) clone=(0, 0, 0) first=(2, 612, 612) snap_write=(0, 0, 0) snap_ns=300.00 rss_cow=16384"
+    },
+    {
+      "variant": "colocated",
+      "run": 3,
+      "keys": 1024,
+      "metrics": {
+        "n": 1024,
+        "obj": 48,
+        "list": 64,
+        "sorted": 48,
+        "hash": 40,
+        "settype": 40,
+        "fill": [
+          1414,
+          684768,
+          438552
+        ],
+        "rss_fill": 688128,
+        "get_ns": 95.85,
+        "set_ns": 195.89,
+        "get_alloc": [
+          0,
+          0,
+          0
+        ],
+        "set_alloc": [
+          0,
+          0,
+          0
+        ],
+        "clone": [
+          0,
+          0,
+          0
+        ],
+        "first": [
+          3,
+          2800,
+          2800
+        ],
+        "snap_write": [
+          255,
+          337472,
+          337472
+        ],
+        "snap_ns": 336.72,
+        "rss_cow": 163840
+      },
+      "raw": "PROBE n=1024 obj=48 list=64 sorted=48 hash=40 settype=40 fill=(1414, 684768, 438552) rss_fill=688128 get_ns=95.85 set_ns=195.89 get_alloc=(0, 0, 0) set_alloc=(0, 0, 0) clone=(0, 0, 0) first=(3, 2800, 2800) snap_write=(255, 337472, 337472) snap_ns=336.72 rss_cow=163840"
+    },
+    {
+      "variant": "colocated",
+      "run": 3,
+      "keys": 65536,
+      "metrics": {
+        "n": 65536,
+        "obj": 48,
+        "list": 64,
+        "sorted": 48,
+        "hash": 40,
+        "settype": 40,
+        "fill": [
+          89751,
+          33002704,
+          22579992
+        ],
+        "rss_fill": 25100288,
+        "get_ns": 535.58,
+        "set_ns": 808.96,
+        "get_alloc": [
+          0,
+          0,
+          0
+        ],
+        "set_alloc": [
+          0,
+          0,
+          0
+        ],
+        "clone": [
+          0,
+          0,
+          0
+        ],
+        "first": [
+          6,
+          5976,
+          5976
+        ],
+        "snap_write": [
+          6562,
+          8962344,
+          8962344
+        ],
+        "snap_ns": 2825.39,
+        "rss_cow": 9461760
+      },
+      "raw": "PROBE n=65536 obj=48 list=64 sorted=48 hash=40 settype=40 fill=(89751, 33002704, 22579992) rss_fill=25100288 get_ns=535.58 set_ns=808.96 get_alloc=(0, 0, 0) set_alloc=(0, 0, 0) clone=(0, 0, 0) first=(6, 5976, 5976) snap_write=(6562, 8962344, 8962344) snap_ns=2825.39 rss_cow=9461760"
+    },
+    {
+      "variant": "colocated",
+      "run": 3,
+      "keys": 262144,
+      "metrics": {
+        "n": 262144,
+        "obj": 48,
+        "list": 64,
+        "sorted": 48,
+        "hash": 40,
+        "settype": 40,
+        "fill": [
+          359159,
+          130834388,
+          89801004
+        ],
+        "rss_fill": 101478400,
+        "get_ns": 668.36,
+        "set_ns": 1094.85,
+        "get_alloc": [
+          0,
+          0,
+          0
+        ],
+        "set_alloc": [
+          0,
+          0,
+          0
+        ],
+        "clone": [
+          0,
+          0,
+          0
+        ],
+        "first": [
+          6,
+          5976,
+          5976
+        ],
+        "snap_write": [
+          8186,
+          10970996,
+          10970996
+        ],
+        "snap_ns": 3464.09,
+        "rss_cow": 11563008
+      },
+      "raw": "PROBE n=262144 obj=48 list=64 sorted=48 hash=40 settype=40 fill=(359159, 130834388, 89801004) rss_fill=101478400 get_ns=668.36 set_ns=1094.85 get_alloc=(0, 0, 0) set_alloc=(0, 0, 0) clone=(0, 0, 0) first=(6, 5976, 5976) snap_write=(8186, 10970996, 10970996) snap_ns=3464.09 rss_cow=11563008"
+    },
+    {
+      "variant": "control",
+      "run": 4,
+      "keys": 1,
+      "metrics": {
+        "n": 1,
+        "obj": 72,
+        "list": 64,
+        "sorted": 48,
+        "hash": 40,
+        "settype": 40,
+        "fill": [
+          4,
+          4620,
+          4620
+        ],
+        "rss_fill": 163840,
+        "get_ns": 83.59,
+        "set_ns": 196.85,
+        "get_alloc": [
+          0,
+          0,
+          0
+        ],
+        "set_alloc": [
+          0,
+          0,
+          0
+        ],
+        "clone": [
+          0,
+          0,
+          0
+        ],
+        "first": [
+          1,
+          3872,
+          3872
+        ],
+        "snap_write": [
+          0,
+          0,
+          0
+        ],
+        "snap_ns": 300.0,
+        "rss_cow": 16384
+      },
+      "raw": "PROBE n=1 obj=72 list=64 sorted=48 hash=40 settype=40 fill=(4, 4620, 4620) rss_fill=163840 get_ns=83.59 set_ns=196.85 get_alloc=(0, 0, 0) set_alloc=(0, 0, 0) clone=(0, 0, 0) first=(1, 3872, 3872) snap_write=(0, 0, 0) snap_ns=300.00 rss_cow=16384"
+    },
+    {
+      "variant": "control",
+      "run": 4,
+      "keys": 1024,
+      "metrics": {
+        "n": 1024,
+        "obj": 72,
+        "list": 64,
+        "sorted": 48,
+        "hash": 40,
+        "settype": 40,
+        "fill": [
+          1384,
+          1248636,
+          938928
+        ],
+        "rss_fill": 1347584,
+        "get_ns": 119.09,
+        "set_ns": 279.45,
+        "get_alloc": [
+          0,
+          0,
+          0
+        ],
+        "set_alloc": [
+          0,
+          0,
+          0
+        ],
+        "clone": [
+          0,
+          0,
+          0
+        ],
+        "first": [
+          3,
+          9696,
+          9696
+        ],
+        "snap_write": [
+          306,
+          656832,
+          656832
+        ],
+        "snap_ns": 615.14,
+        "rss_cow": 376832
+      },
+      "raw": "PROBE n=1024 obj=72 list=64 sorted=48 hash=40 settype=40 fill=(1384, 1248636, 938928) rss_fill=1347584 get_ns=119.09 set_ns=279.45 get_alloc=(0, 0, 0) set_alloc=(0, 0, 0) clone=(0, 0, 0) first=(3, 9696, 9696) snap_write=(306, 656832, 656832) snap_ns=615.14 rss_cow=376832"
+    },
+    {
+      "variant": "control",
+      "run": 4,
+      "keys": 65536,
+      "metrics": {
+        "n": 65536,
+        "obj": 72,
+        "list": 64,
+        "sorted": 48,
+        "hash": 40,
+        "settype": 40,
+        "fill": [
+          87139,
+          63694268,
+          52635472
+        ],
+        "rss_fill": 54951936,
+        "get_ns": 912.07,
+        "set_ns": 1357.84,
+        "get_alloc": [
+          0,
+          0,
+          0
+        ],
+        "set_alloc": [
+          0,
+          0,
+          0
+        ],
+        "clone": [
+          0,
+          0,
+          0
+        ],
+        "first": [
+          4,
+          13568,
+          13568
+        ],
+        "snap_write": [
+          4354,
+          10488128,
+          10488128
+        ],
+        "snap_ns": 3408.89,
+        "rss_cow": 10940416
+      },
+      "raw": "PROBE n=65536 obj=72 list=64 sorted=48 hash=40 settype=40 fill=(87139, 63694268, 52635472) rss_fill=54951936 get_ns=912.07 set_ns=1357.84 get_alloc=(0, 0, 0) set_alloc=(0, 0, 0) clone=(0, 0, 0) first=(4, 13568, 13568) snap_write=(4354, 10488128, 10488128) snap_ns=3408.89 rss_cow=10940416"
+    },
+    {
+      "variant": "control",
+      "run": 4,
+      "keys": 262144,
+      "metrics": {
+        "n": 262144,
+        "obj": 72,
+        "list": 64,
+        "sorted": 48,
+        "hash": 40,
+        "settype": 40,
+        "fill": [
+          310745,
+          197778524,
+          135183440
+        ],
+        "rss_fill": 164323328,
+        "get_ns": 776.67,
+        "set_ns": 1711.16,
+        "get_alloc": [
+          0,
+          0,
+          0
+        ],
+        "set_alloc": [
+          0,
+          0,
+          0
+        ],
+        "clone": [
+          0,
+          0,
+          0
+        ],
+        "first": [
+          4,
+          15488,
+          15488
+        ],
+        "snap_write": [
+          4917,
+          15590304,
+          15590304
+        ],
+        "snap_ns": 4505.35,
+        "rss_cow": 12537856
+      },
+      "raw": "PROBE n=262144 obj=72 list=64 sorted=48 hash=40 settype=40 fill=(310745, 197778524, 135183440) rss_fill=164323328 get_ns=776.67 set_ns=1711.16 get_alloc=(0, 0, 0) set_alloc=(0, 0, 0) clone=(0, 0, 0) first=(4, 15488, 15488) snap_write=(4917, 15590304, 15590304) snap_ns=4505.35 rss_cow=12537856"
+    },
+    {
+      "variant": "colocated",
+      "run": 5,
+      "keys": 1,
+      "metrics": {
+        "n": 1,
+        "obj": 48,
+        "list": 64,
+        "sorted": 48,
+        "hash": 40,
+        "settype": 40,
+        "fill": [
+          4,
+          988,
+          988
+        ],
+        "rss_fill": 143360,
+        "get_ns": 83.76,
+        "set_ns": 164.18,
+        "get_alloc": [
+          0,
+          0,
+          0
+        ],
+        "set_alloc": [
+          0,
+          0,
+          0
+        ],
+        "clone": [
+          0,
+          0,
+          0
+        ],
+        "first": [
+          2,
+          612,
+          612
+        ],
+        "snap_write": [
+          0,
+          0,
+          0
+        ],
+        "snap_ns": 1500.0,
+        "rss_cow": 16384
+      },
+      "raw": "PROBE n=1 obj=48 list=64 sorted=48 hash=40 settype=40 fill=(4, 988, 988) rss_fill=143360 get_ns=83.76 set_ns=164.18 get_alloc=(0, 0, 0) set_alloc=(0, 0, 0) clone=(0, 0, 0) first=(2, 612, 612) snap_write=(0, 0, 0) snap_ns=1500.00 rss_cow=16384"
+    },
+    {
+      "variant": "colocated",
+      "run": 5,
+      "keys": 1024,
+      "metrics": {
+        "n": 1024,
+        "obj": 48,
+        "list": 64,
+        "sorted": 48,
+        "hash": 40,
+        "settype": 40,
+        "fill": [
+          1410,
+          663332,
+          425400
+        ],
+        "rss_fill": 696320,
+        "get_ns": 125.5,
+        "set_ns": 286.08,
+        "get_alloc": [
+          0,
+          0,
+          0
+        ],
+        "set_alloc": [
+          0,
+          0,
+          0
+        ],
+        "clone": [
+          0,
+          0,
+          0
+        ],
+        "first": [
+          3,
+          1704,
+          1704
+        ],
+        "snap_write": [
+          253,
+          318776,
+          318776
+        ],
+        "snap_ns": 399.12,
+        "rss_cow": 229376
+      },
+      "raw": "PROBE n=1024 obj=48 list=64 sorted=48 hash=40 settype=40 fill=(1410, 663332, 425400) rss_fill=696320 get_ns=125.50 set_ns=286.08 get_alloc=(0, 0, 0) set_alloc=(0, 0, 0) clone=(0, 0, 0) first=(3, 1704, 1704) snap_write=(253, 318776, 318776) snap_ns=399.12 rss_cow=229376"
+    },
+    {
+      "variant": "colocated",
+      "run": 5,
+      "keys": 65536,
+      "metrics": {
+        "n": 65536,
+        "obj": 48,
+        "list": 64,
+        "sorted": 48,
+        "hash": 40,
+        "settype": 40,
+        "fill": [
+          89753,
+          32997256,
+          22584924
+        ],
+        "rss_fill": 25284608,
+        "get_ns": 635.68,
+        "set_ns": 1567.83,
+        "get_alloc": [
+          0,
+          0,
+          0
+        ],
+        "set_alloc": [
+          0,
+          0,
+          0
+        ],
+        "clone": [
+          0,
+          0,
+          0
+        ],
+        "first": [
+          6,
+          8168,
+          8168
+        ],
+        "snap_write": [
+          6578,
+          8879560,
+          8879560
+        ],
+        "snap_ns": 3536.11,
+        "rss_cow": 8921088
+      },
+      "raw": "PROBE n=65536 obj=48 list=64 sorted=48 hash=40 settype=40 fill=(89753, 32997256, 22584924) rss_fill=25284608 get_ns=635.68 set_ns=1567.83 get_alloc=(0, 0, 0) set_alloc=(0, 0, 0) clone=(0, 0, 0) first=(6, 8168, 8168) snap_write=(6578, 8879560, 8879560) snap_ns=3536.11 rss_cow=8921088"
+    },
+    {
+      "variant": "colocated",
+      "run": 5,
+      "keys": 262144,
+      "metrics": {
+        "n": 262144,
+        "obj": 48,
+        "list": 64,
+        "sorted": 48,
+        "hash": 40,
+        "settype": 40,
+        "fill": [
+          359141,
+          130527220,
+          89618520
+        ],
+        "rss_fill": 101105664,
+        "get_ns": 596.01,
+        "set_ns": 882.67,
+        "get_alloc": [
+          0,
+          0,
+          0
+        ],
+        "set_alloc": [
+          0,
+          0,
+          0
+        ],
+        "clone": [
+          0,
+          0,
+          0
+        ],
+        "first": [
+          6,
+          5976,
+          5976
+        ],
+        "snap_write": [
+          8169,
+          10937060,
+          10937060
+        ],
+        "snap_ns": 3133.62,
+        "rss_cow": 11321344
+      },
+      "raw": "PROBE n=262144 obj=48 list=64 sorted=48 hash=40 settype=40 fill=(359141, 130527220, 89618520) rss_fill=101105664 get_ns=596.01 set_ns=882.67 get_alloc=(0, 0, 0) set_alloc=(0, 0, 0) clone=(0, 0, 0) first=(6, 5976, 5976) snap_write=(8169, 10937060, 10937060) snap_ns=3133.62 rss_cow=11321344"
+    },
+    {
+      "variant": "control",
+      "run": 6,
+      "keys": 1,
+      "metrics": {
+        "n": 1,
+        "obj": 72,
+        "list": 64,
+        "sorted": 48,
+        "hash": 40,
+        "settype": 40,
+        "fill": [
+          4,
+          4620,
+          4620
+        ],
+        "rss_fill": 163840,
+        "get_ns": 83.28,
+        "set_ns": 197.57,
+        "get_alloc": [
+          0,
+          0,
+          0
+        ],
+        "set_alloc": [
+          0,
+          0,
+          0
+        ],
+        "clone": [
+          0,
+          0,
+          0
+        ],
+        "first": [
+          1,
+          3872,
+          3872
+        ],
+        "snap_write": [
+          0,
+          0,
+          0
+        ],
+        "snap_ns": 700.0,
+        "rss_cow": 16384
+      },
+      "raw": "PROBE n=1 obj=72 list=64 sorted=48 hash=40 settype=40 fill=(4, 4620, 4620) rss_fill=163840 get_ns=83.28 set_ns=197.57 get_alloc=(0, 0, 0) set_alloc=(0, 0, 0) clone=(0, 0, 0) first=(1, 3872, 3872) snap_write=(0, 0, 0) snap_ns=700.00 rss_cow=16384"
+    },
+    {
+      "variant": "control",
+      "run": 6,
+      "keys": 1024,
+      "metrics": {
+        "n": 1024,
+        "obj": 72,
+        "list": 64,
+        "sorted": 48,
+        "hash": 40,
+        "settype": 40,
+        "fill": [
+          1382,
+          1244732,
+          935024
+        ],
+        "rss_fill": 1359872,
+        "get_ns": 113.49,
+        "set_ns": 273.59,
+        "get_alloc": [
+          0,
+          0,
+          0
+        ],
+        "set_alloc": [
+          0,
+          0,
+          0
+        ],
+        "clone": [
+          0,
+          0,
+          0
+        ],
+        "first": [
+          2,
+          7744,
+          7744
+        ],
+        "snap_write": [
+          305,
+          654880,
+          654880
+        ],
+        "snap_ns": 569.24,
+        "rss_cow": 376832
+      },
+      "raw": "PROBE n=1024 obj=72 list=64 sorted=48 hash=40 settype=40 fill=(1382, 1244732, 935024) rss_fill=1359872 get_ns=113.49 set_ns=273.59 get_alloc=(0, 0, 0) set_alloc=(0, 0, 0) clone=(0, 0, 0) first=(2, 7744, 7744) snap_write=(305, 654880, 654880) snap_ns=569.24 rss_cow=376832"
+    },
+    {
+      "variant": "control",
+      "run": 6,
+      "keys": 65536,
+      "metrics": {
+        "n": 65536,
+        "obj": 72,
+        "list": 64,
+        "sorted": 48,
+        "hash": 40,
+        "settype": 40,
+        "fill": [
+          87108,
+          63620316,
+          52575184
+        ],
+        "rss_fill": 55099392,
+        "get_ns": 951.6,
+        "set_ns": 1084.24,
+        "get_alloc": [
+          0,
+          0,
+          0
+        ],
+        "set_alloc": [
+          0,
+          0,
+          0
+        ],
+        "clone": [
+          0,
+          0,
+          0
+        ],
+        "first": [
+          3,
+          11616,
+          11616
+        ],
+        "snap_write": [
+          4324,
+          10419968,
+          10419968
+        ],
+        "snap_ns": 3337.6,
+        "rss_cow": 10932224
+      },
+      "raw": "PROBE n=65536 obj=72 list=64 sorted=48 hash=40 settype=40 fill=(87108, 63620316, 52575184) rss_fill=55099392 get_ns=951.60 set_ns=1084.24 get_alloc=(0, 0, 0) set_alloc=(0, 0, 0) clone=(0, 0, 0) first=(3, 11616, 11616) snap_write=(4324, 10419968, 10419968) snap_ns=3337.60 rss_cow=10932224"
+    },
+    {
+      "variant": "control",
+      "run": 6,
+      "keys": 262144,
+      "metrics": {
+        "n": 262144,
+        "obj": 72,
+        "list": 64,
+        "sorted": 48,
+        "hash": 40,
+        "settype": 40,
+        "fill": [
+          310701,
+          197809756,
+          135095600
+        ],
+        "rss_fill": 165015552,
+        "get_ns": 948.4,
+        "set_ns": 1429.08,
+        "get_alloc": [
+          0,
+          0,
+          0
+        ],
+        "set_alloc": [
+          0,
+          0,
+          0
+        ],
+        "clone": [
+          0,
+          0,
+          0
+        ],
+        "first": [
+          4,
+          13568,
+          13568
+        ],
+        "snap_write": [
+          4899,
+          15474528,
+          15474528
+        ],
+        "snap_ns": 6340.31,
+        "rss_cow": 12537856
+      },
+      "raw": "PROBE n=262144 obj=72 list=64 sorted=48 hash=40 settype=40 fill=(310701, 197809756, 135095600) rss_fill=165015552 get_ns=948.40 set_ns=1429.08 get_alloc=(0, 0, 0) set_alloc=(0, 0, 0) clone=(0, 0, 0) first=(4, 13568, 13568) snap_write=(4899, 15474528, 15474528) snap_ns=6340.31 rss_cow=12537856"
+    },
+    {
+      "variant": "control",
+      "run": 7,
+      "keys": 1,
+      "metrics": {
+        "n": 1,
+        "obj": 72,
+        "list": 64,
+        "sorted": 48,
+        "hash": 40,
+        "settype": 40,
+        "fill": [
+          4,
+          4620,
+          4620
+        ],
+        "rss_fill": 159744,
+        "get_ns": 83.22,
+        "set_ns": 229.69,
+        "get_alloc": [
+          0,
+          0,
+          0
+        ],
+        "set_alloc": [
+          0,
+          0,
+          0
+        ],
+        "clone": [
+          0,
+          0,
+          0
+        ],
+        "first": [
+          1,
+          3872,
+          3872
+        ],
+        "snap_write": [
+          0,
+          0,
+          0
+        ],
+        "snap_ns": 400.0,
+        "rss_cow": 16384
+      },
+      "raw": "PROBE n=1 obj=72 list=64 sorted=48 hash=40 settype=40 fill=(4, 4620, 4620) rss_fill=159744 get_ns=83.22 set_ns=229.69 get_alloc=(0, 0, 0) set_alloc=(0, 0, 0) clone=(0, 0, 0) first=(1, 3872, 3872) snap_write=(0, 0, 0) snap_ns=400.00 rss_cow=16384"
+    },
+    {
+      "variant": "control",
+      "run": 7,
+      "keys": 1024,
+      "metrics": {
+        "n": 1024,
+        "obj": 72,
+        "list": 64,
+        "sorted": 48,
+        "hash": 40,
+        "settype": 40,
+        "fill": [
+          1395,
+          1270108,
+          960400
+        ],
+        "rss_fill": 1421312,
+        "get_ns": 116.25,
+        "set_ns": 288.03,
+        "get_alloc": [
+          0,
+          0,
+          0
+        ],
+        "set_alloc": [
+          0,
+          0,
+          0
+        ],
+        "clone": [
+          0,
+          0,
+          0
+        ],
+        "first": [
+          2,
+          7744,
+          7744
+        ],
+        "snap_write": [
+          318,
+          680256,
+          680256
+        ],
+        "snap_ns": 501.37,
+        "rss_cow": 315392
+      },
+      "raw": "PROBE n=1024 obj=72 list=64 sorted=48 hash=40 settype=40 fill=(1395, 1270108, 960400) rss_fill=1421312 get_ns=116.25 set_ns=288.03 get_alloc=(0, 0, 0) set_alloc=(0, 0, 0) clone=(0, 0, 0) first=(2, 7744, 7744) snap_write=(318, 680256, 680256) snap_ns=501.37 rss_cow=315392"
+    },
+    {
+      "variant": "control",
+      "run": 7,
+      "keys": 65536,
+      "metrics": {
+        "n": 65536,
+        "obj": 72,
+        "list": 64,
+        "sorted": 48,
+        "hash": 40,
+        "settype": 40,
+        "fill": [
+          87110,
+          63629980,
+          52578992
+        ],
+        "rss_fill": 55021568,
+        "get_ns": 614.92,
+        "set_ns": 1241.67,
+        "get_alloc": [
+          0,
+          0,
+          0
+        ],
+        "set_alloc": [
+          0,
+          0,
+          0
+        ],
+        "clone": [
+          0,
+          0,
+          0
+        ],
+        "first": [
+          4,
+          13568,
+          13568
+        ],
+        "snap_write": [
+          4344,
+          10483968,
+          10483968
+        ],
+        "snap_ns": 4767.29,
+        "rss_cow": 10940416
+      },
+      "raw": "PROBE n=65536 obj=72 list=64 sorted=48 hash=40 settype=40 fill=(87110, 63629980, 52578992) rss_fill=55021568 get_ns=614.92 set_ns=1241.67 get_alloc=(0, 0, 0) set_alloc=(0, 0, 0) clone=(0, 0, 0) first=(4, 13568, 13568) snap_write=(4344, 10483968, 10483968) snap_ns=4767.29 rss_cow=10940416"
+    },
+    {
+      "variant": "control",
+      "run": 7,
+      "keys": 262144,
+      "metrics": {
+        "n": 262144,
+        "obj": 72,
+        "list": 64,
+        "sorted": 48,
+        "hash": 40,
+        "settype": 40,
+        "fill": [
+          310677,
+          197538268,
+          135052496
+        ],
+        "rss_fill": 164749312,
+        "get_ns": 702.86,
+        "set_ns": 1376.54,
+        "get_alloc": [
+          0,
+          0,
+          0
+        ],
+        "set_alloc": [
+          0,
+          0,
+          0
+        ],
+        "clone": [
+          0,
+          0,
+          0
+        ],
+        "first": [
+          4,
+          15488,
+          15488
+        ],
+        "snap_write": [
+          4912,
+          15592064,
+          15592064
+        ],
+        "snap_ns": 6269.85,
+        "rss_cow": 12804096
+      },
+      "raw": "PROBE n=262144 obj=72 list=64 sorted=48 hash=40 settype=40 fill=(310677, 197538268, 135052496) rss_fill=164749312 get_ns=702.86 set_ns=1376.54 get_alloc=(0, 0, 0) set_alloc=(0, 0, 0) clone=(0, 0, 0) first=(4, 15488, 15488) snap_write=(4912, 15592064, 15592064) snap_ns=6269.85 rss_cow=12804096"
+    },
+    {
+      "variant": "colocated",
+      "run": 8,
+      "keys": 1,
+      "metrics": {
+        "n": 1,
+        "obj": 48,
+        "list": 64,
+        "sorted": 48,
+        "hash": 40,
+        "settype": 40,
+        "fill": [
+          4,
+          988,
+          988
+        ],
+        "rss_fill": 143360,
+        "get_ns": 140.54,
+        "set_ns": 209.67,
+        "get_alloc": [
+          0,
+          0,
+          0
+        ],
+        "set_alloc": [
+          0,
+          0,
+          0
+        ],
+        "clone": [
+          0,
+          0,
+          0
+        ],
+        "first": [
+          2,
+          612,
+          612
+        ],
+        "snap_write": [
+          0,
+          0,
+          0
+        ],
+        "snap_ns": 200.0,
+        "rss_cow": 16384
+      },
+      "raw": "PROBE n=1 obj=48 list=64 sorted=48 hash=40 settype=40 fill=(4, 988, 988) rss_fill=143360 get_ns=140.54 set_ns=209.67 get_alloc=(0, 0, 0) set_alloc=(0, 0, 0) clone=(0, 0, 0) first=(2, 612, 612) snap_write=(0, 0, 0) snap_ns=200.00 rss_cow=16384"
+    },
+    {
+      "variant": "colocated",
+      "run": 8,
+      "keys": 1024,
+      "metrics": {
+        "n": 1024,
+        "obj": 48,
+        "list": 64,
+        "sorted": 48,
+        "hash": 40,
+        "settype": 40,
+        "fill": [
+          1411,
+          662252,
+          424852
+        ],
+        "rss_fill": 688128,
+        "get_ns": 136.43,
+        "set_ns": 375.77,
+        "get_alloc": [
+          0,
+          0,
+          0
+        ],
+        "set_alloc": [
+          0,
+          0,
+          0
+        ],
+        "clone": [
+          0,
+          0,
+          0
+        ],
+        "first": [
+          3,
+          4992,
+          4992
+        ],
+        "snap_write": [
+          255,
+          318292,
+          318292
+        ],
+        "snap_ns": 407.03,
+        "rss_cow": 237568
+      },
+      "raw": "PROBE n=1024 obj=48 list=64 sorted=48 hash=40 settype=40 fill=(1411, 662252, 424852) rss_fill=688128 get_ns=136.43 set_ns=375.77 get_alloc=(0, 0, 0) set_alloc=(0, 0, 0) clone=(0, 0, 0) first=(3, 4992, 4992) snap_write=(255, 318292, 318292) snap_ns=407.03 rss_cow=237568"
+    },
+    {
+      "variant": "colocated",
+      "run": 8,
+      "keys": 65536,
+      "metrics": {
+        "n": 65536,
+        "obj": 48,
+        "list": 64,
+        "sorted": 48,
+        "hash": 40,
+        "settype": 40,
+        "fill": [
+          89791,
+          33190760,
+          22686852
+        ],
+        "rss_fill": 25276416,
+        "get_ns": 572.42,
+        "set_ns": 875.01,
+        "get_alloc": [
+          0,
+          0,
+          0
+        ],
+        "set_alloc": [
+          0,
+          0,
+          0
+        ],
+        "clone": [
+          0,
+          0,
+          0
+        ],
+        "first": [
+          6,
+          5976,
+          5976
+        ],
+        "snap_write": [
+          6588,
+          9014140,
+          9014140
+        ],
+        "snap_ns": 3179.27,
+        "rss_cow": 9412608
+      },
+      "raw": "PROBE n=65536 obj=48 list=64 sorted=48 hash=40 settype=40 fill=(89791, 33190760, 22686852) rss_fill=25276416 get_ns=572.42 set_ns=875.01 get_alloc=(0, 0, 0) set_alloc=(0, 0, 0) clone=(0, 0, 0) first=(6, 5976, 5976) snap_write=(6588, 9014140, 9014140) snap_ns=3179.27 rss_cow=9412608"
+    },
+    {
+      "variant": "colocated",
+      "run": 8,
+      "keys": 262144,
+      "metrics": {
+        "n": 262144,
+        "obj": 48,
+        "list": 64,
+        "sorted": 48,
+        "hash": 40,
+        "settype": 40,
+        "fill": [
+          359018,
+          130279748,
+          89546184
+        ],
+        "rss_fill": 101216256,
+        "get_ns": 1028.7,
+        "set_ns": 1343.14,
+        "get_alloc": [
+          0,
+          0,
+          0
+        ],
+        "set_alloc": [
+          0,
+          0,
+          0
+        ],
+        "clone": [
+          0,
+          0,
+          0
+        ],
+        "first": [
+          6,
+          5976,
+          5976
+        ],
+        "snap_write": [
+          8266,
+          10974652,
+          10974652
+        ],
+        "snap_ns": 4626.51,
+        "rss_cow": 11304960
+      },
+      "raw": "PROBE n=262144 obj=48 list=64 sorted=48 hash=40 settype=40 fill=(359018, 130279748, 89546184) rss_fill=101216256 get_ns=1028.70 set_ns=1343.14 get_alloc=(0, 0, 0) set_alloc=(0, 0, 0) clone=(0, 0, 0) first=(6, 5976, 5976) snap_write=(8266, 10974652, 10974652) snap_ns=4626.51 rss_cow=11304960"
+    }
+  ],
+  "revisions": {
+    "control": "e650b178ab8ee9d0e2a1436e55cc634e00be81da",
+    "colocated": "5bb1cd2c6627221b727cf7367ed7cddc3f658069"
+  },
+  "target": "x86_64-pc-windows-msvc",
+  "rustflags": "-Ctarget-feature=+crt-static",
+  "cpu": "Intel Core i9-10900KF",
+  "allocation_sampling": "separate from GET/SET timing; enabled during snapshot writes"
+}
