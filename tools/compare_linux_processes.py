@@ -588,6 +588,7 @@ def main():
         "RIVET_SOCKET_GROUP": (0, 1),
         "RIVET_EXPERIMENTAL_EPOLL": (0, 1),
         "RIVET_POLL_GAP_NS": (0, 4000),
+        "RIVET_POLL_PAUSE": (0, 255),
         "RIVET_REACTOR_INTERVAL": (1, 256),
     }
     for spec in args.rivet_setting:
