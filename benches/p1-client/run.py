@@ -46,8 +46,11 @@ def launch(label, paths, port, native, poll_us):
                    RIVET_NATIVE_BIND=f"127.0.0.1:{native}", RIVET_NETWORK_POLL_US=str(poll_us))
         return [executable], env
     if base in {"Redis", "Valkey"}:
-        return [executable, "--bind", "127.0.0.1", "--port", str(port),
-                "--save", "", "--appendonly", "no"], env
+        command = [executable, "--bind", "127.0.0.1", "--port", str(port),
+                   "--save", "", "--appendonly", "no"]
+        if label == "Redis/100":
+            command += ["--hz", "100"]
+        return command, env
     command = [executable, "--bind=127.0.0.1", f"--port={port}",
                "--proactor_threads=1", "--maxmemory=256mb"]
     if "/uring" not in label:

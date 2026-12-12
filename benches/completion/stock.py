@@ -20,7 +20,7 @@ from run import binary, canary, drivers, pressure, save, server
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
 from linux_process_counters import ProcessCounters
-from compare_linux_processes import own_listener
+from compare_linux_processes import cpu_topology, own_listener
 
 LABELS = ("RIVET", "epoll", "defer", "Redis", "Valkey", "Dragonfly/uring")
 POSITION = (0, 1, 5, 2, 4, 3)
@@ -60,9 +60,12 @@ def check_state(port, keys, expected, marker=None):
 
 
 def bench(args, port, op, keys, size, count, depth):
-    cmd = ["taskset", "-c", str(args.client_cpu), args.benchmark, "-h", "127.0.0.1", "-p",
+    affinity = ",".join(str(cpu) for cpu in args.client_cpus)
+    cmd = ["taskset", "-c", affinity, args.benchmark, "-h", "127.0.0.1", "-p",
            str(port), "-c", str(args.connections), "-r", str(keys), "-d", str(size), "-n", str(count),
            "-P", str(depth), "-t", op.lower(), "--csv"]
+    if args.client_threads > 1:
+        cmd += ["--threads", str(args.client_threads)]
     run = subprocess.run(cmd, capture_output=True, text=True, check=True, timeout=180)
     rows = list(csv.DictReader(io.StringIO(run.stdout)))
     if len(rows) != 1 or rows[0].pop("test") != op:
@@ -114,18 +117,22 @@ def measure(args, label, paths, depth, rnd, size, keys, count):
         bench(args, port, "SET", keys, size, min(count, 100000), 64)
         for op in (("SET", "GET") if rnd % 2 == 0 else ("GET", "SET")):
             populate(port, keys, marker if op == "SET" else value)
-            available = canary([args.server_cpu, args.client_cpu])
+            measured_cpus = [args.server_cpu, *args.client_cpus]
+            available = canary(measured_cpus)
             load = pressure()
             cpu = process_cpu(child.pid)
             prior = resource.getrusage(resource.RUSAGE_CHILDREN)
-            event_counter = None if args.no_hardware_counters else ProcessCounters(child.pid)
+            monitor = ProcessCounters(child.pid)
+            switches = monitor.switches()
+            event_counter = None if args.no_hardware_counters else monitor
             with event_counter or nullcontext():
                 start = time.monotonic()
                 row = bench(args, port, op, keys, size, count, depth)
                 elapsed = time.monotonic() - start
             usage = resource.getrusage(resource.RUSAGE_CHILDREN)
             consumed = [x - y for x, y in zip(process_cpu(child.pid), cpu)]
-            available_after = canary([args.server_cpu, args.client_cpu])
+            switch_delta = {k: v - switches[k] for k, v in monitor.switches().items()}
+            available_after = canary(measured_cpus)
             load_after = pressure()
             matched = check_state(port, keys, value, marker if op == "SET" else None)
             minimum = .9 * keys * (1 - math.exp(-count / keys)) if op == "SET" else keys
@@ -148,6 +155,7 @@ def measure(args, label, paths, depth, rnd, size, keys, count):
                 "client_user": usage.ru_utime - prior.ru_utime,
                 "client_sys": usage.ru_stime - prior.ru_stime,
                 "client_switches": [usage.ru_nvcsw - prior.ru_nvcsw, usage.ru_nivcsw - prior.ru_nivcsw],
+                "server_switches": switch_delta,
                 "server_counters": event_counter.result if event_counter else None,
                 "kernel_drivers": actual_drivers,
                 "canary_before": available,
@@ -166,10 +174,15 @@ def main():
     parser.add_argument("--benchmark", default="redis-benchmark")
     parser.add_argument("--server-cpu", type=int, required=True)
     parser.add_argument("--client-cpu", type=int, required=True)
+    parser.add_argument("--client-cpus", help="comma-separated cores for the stock load client")
+    parser.add_argument("--client-threads", type=int, default=1)
+    parser.add_argument("--depths", type=int, choices=(1, 16, 64), nargs="+")
+    parser.add_argument("--ceiling-peer", choices=("Dragonfly/epoll300", "Redis/100"),
+                        default="Dragonfly/epoll300")
     parser.add_argument("--connections", type=int, default=8)
     parser.add_argument("--rounds", type=int, default=6)
     parser.add_argument("--poll-us", type=int, default=300)
-    parser.add_argument("--p1-ceiling", action="store_true",
+    parser.add_argument("--p1-ceiling", "--standalone-ceiling", action="store_true",
                         help="compare the epoll C ABI probe with standalone servers at depth one")
     parser.add_argument("--no-hardware-counters", action="store_true")
     parser.add_argument("--memory-gib", type=int)
@@ -186,6 +199,27 @@ def main():
         parser.error("Use --resume for an existing output, a positive round count and separate CPUs")
     if not 1 <= args.connections <= 256:
         parser.error("The completion probe supports 1 to 256 connections")
+    if args.client_cpus:
+        try:
+            args.client_cpus = [int(c) for c in args.client_cpus.split(",")]
+        except ValueError:
+            parser.error("Client CPUs must be comma-separated integers")
+    else:
+        args.client_cpus = [args.client_cpu]
+    if args.client_cpus[0] != args.client_cpu:
+        parser.error("The first client CPU must match --client-cpu")
+    cpus = [args.server_cpu, *args.client_cpus]
+    if len(set(cpus)) != len(cpus) or not set(cpus) <= os.sched_getaffinity(0):
+        parser.error("Server and client CPUs must be distinct and available")
+    topology = [cpu_topology(cpu) for cpu in cpus]
+    if len({(item["physical_package_id"], item["core_id"]) for item in topology}) != len(cpus):
+        parser.error("Select distinct guest physical cores")
+    if not 1 <= args.client_threads <= min(len(args.client_cpus), args.connections):
+        parser.error("Each load thread needs a client CPU and a connection")
+    if args.client_threads > 1 and args.connections % args.client_threads:
+        parser.error("Connections must divide evenly across the load threads")
+    if args.depths and len(set(args.depths)) != len(args.depths):
+        parser.error("Pipeline depths must be unique")
     if args.memory_gib is not None:
         if args.memory_gib < 1:
             parser.error("The memory limit must be positive")
@@ -210,6 +244,9 @@ def main():
     }
     if args.memory_gib is not None:
         data["memory_gib"] = args.memory_gib
+    if args.client_threads != 1 or len(args.client_cpus) != 1:
+        data["client_threads"] = args.client_threads
+        data["client_cpus"] = args.client_cpus
     if args.binary_file:
         data["elf_sha256"] = {}
         for item in args.binary_file:
@@ -224,10 +261,14 @@ def main():
              (64, 1024, 64, args.p64_requests)]
     labels = LABELS
     if args.p1_ceiling:
-        cases = cases[:1]
-        labels = ("RIVET", "epoll", "Redis", "Valkey", "Dragonfly", "Dragonfly/epoll300")
+        if not args.depths:
+            cases = cases[:1]
+        labels = ("RIVET", "epoll", "Redis", "Valkey", "Dragonfly", args.ceiling_peer)
         data["connections"] = args.connections
         data["participants"] = list(labels)
+    if args.depths:
+        cases = [case for case in cases if case[0] in args.depths]
+        data["depths"] = [case[0] for case in cases]
     previous = []
     if args.resume:
         checkpoint = json.loads(args.output.read_text())
