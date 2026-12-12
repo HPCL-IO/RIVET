@@ -47,7 +47,7 @@ cargo rustc --locked --release --target x86_64-unknown-linux-gnu -p rivet-c --li
 
 Use the two executables and `librivet_c.a` under `${CARGO_TARGET_DIR:-target}/x86_64-unknown-linux-gnu/release`. The Windows target directory must contain both executables and `rivet_c.lib`.
 
-The RC2 Linux archive and OCI image use a profile-guided server. Run the [profile-guided build](tools/pgo/README.md) with the same features and toolchain, then stage its `rivet-server-use` as `rivet-server` beside the regular Linux CLI and C archive. Compare the staged executable's SHA-256 with the recorded benchmark binary before packaging. Windows uses the regular MSVC release build.
+The RC2 Linux archive and OCI image use a profile-guided server. Build it with the same features and toolchain, then stage its `rivet-server-use` as `rivet-server` beside the regular Linux CLI and C archive. Compare the staged executable's SHA-256 with the recorded benchmark binary before packaging. Windows uses the regular MSVC release build. A separate Windows profile-feedback trial showed mixed latency and throughput in repeated deep-pipeline reads. [Linux build and frozen training profile](tools/pgo/README.md) · [Windows release measurements](SERVER.md#benchmarks)
 
 ## Assemble and run
 
