@@ -113,6 +113,7 @@ pub(super) struct Db {
     pub(super) key_events: Option<Vec<super::notifications::Event>>,
     pub(super) notice_cause: super::notifications::Cause,
     pub(super) script_reads: Option<std::collections::HashSet<Bytes>>,
+    pub(super) cluster_keys: Option<std::collections::HashSet<Bytes>>,
 }
 #[derive(Clone)]
 pub(super) struct JournalValue {
@@ -243,6 +244,7 @@ impl Db {
             key_events: None,
             notice_cause: Default::default(),
             script_reads: None,
+            cluster_keys: None,
             transaction: None,
         }
     }
@@ -252,6 +254,9 @@ impl Db {
             return;
         }
         self.blocked.mark_ready(k);
+        if let Some(keys) = &mut self.cluster_keys {
+            keys.insert(k.clone());
+        }
         if let Some(pending) = &mut self.invalidations {
             pending.push(Some(k.clone()));
         }

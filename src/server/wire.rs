@@ -329,7 +329,12 @@ commands!(
     Bfcard = "BF.CARD",
     Bfinfo = "BF.INFO",
     Bfscandump = "BF.SCANDUMP",
-    Bfloadchunk = "BF.LOADCHUNK"
+    Bfloadchunk = "BF.LOADCHUNK",
+    Cluster,
+    Asking,
+    Readonly,
+    Readwrite,
+    Rvcluster
 );
 #[derive(Clone, Debug)]
 pub struct Request {

@@ -451,3 +451,24 @@ The callback receives a `Context` with access to its declared keys. `get` return
 Clients call registered command names directly over RESP or named RVT/1 frames. `COMMAND INFO` reports each command's key positions. Grant individual commands with ACL rules such as `+rvext_ro|sample.count %R~ledger:*` or `+rvext|sample.add ~ledger:*`. The explicit form `RVEXT name numkeys keys... args...` or `RVEXT_RO` also works inside `RVCAS`. Native snapshots and the effect journal retain custom type names, versions and payloads even when opened by a server without the linked extension. `TYPE` returns the registered name. Redis RDB export reports unsupported custom types.
 
 `cargo run --features server --example extension-server` starts the counter example with `SAMPLE.ADD key increment`, `SAMPLE.COUNT key` and `SAMPLE.TRANSFER from to amount`.
+
+## Local worker cluster
+
+Set `RIVET_CLUSTER_CONFIG` to the path of a JSON manifest to run several independently locked primary engines in one process. Each worker serves RESP and RVT/1. A stock Redis Cluster client can connect to any advertised RESP address. Use a shared TLS configuration and ACL file when exposing the listeners. Node order and advertised addresses identify the persisted topology.
+
+```json
+{
+  "directory": "cluster-data",
+  "nodes": [
+    {"redis": "127.0.0.1:7100", "native": "127.0.0.1:8100"},
+    {"redis": "127.0.0.1:7101", "native": "127.0.0.1:8101"},
+    {"redis": "127.0.0.1:7102", "native": "127.0.0.1:8102"}
+  ]
+}
+```
+
+The 16,384 slots initially divide evenly among workers. Hash tags select a slot. An optional `announce` address overrides the RESP endpoint advertised by each node. `CLUSTER SLOTS`, `SHARDS`, `NODES` and `KEYSLOT` support discovery. On an incorrect node a single-key command returns `MOVED`. `CLUSTER SETSLOT` supports `MIGRATING`, `IMPORTING`, `STABLE` and `NODE`. An importing worker accepts `ASKING` for the next command. `RVCLUSTER MOVE slot destination-id` transfers the remaining data, expiration deadlines and slot ownership in one coordinated operation.
+
+Single-shard key operations take only their worker's engine lock. Cross-shard data transactions, Lua, Functions and SORT acquire the worker locks in manifest order. The coordinator creates a working database from shared values, records a decision on disk, synchronizes the participating journals and then publishes the result. A participant receipt in the same journal transaction makes recovery idempotent. The coordinator and its workers share one failure domain. Cross-shard coordination requires database zero and matching ACL rules across workers. Its working index scales with the total key count. Blocking operations require keys on the same shard.
+
+`RVCLUSTER SNAPSHOT` returns a coherent epoch, revision and key/value map. `RVCLUSTER CHANGES epoch revision count` resumes after that revision and returns ordered batches. A cross-shard transaction contributes a single batch. Slot transfers preserve the logical values. Each worker retains up to 8,192 batches or 32 MiB of history. An expired window or process restart returns `LAGGED`, requiring a new snapshot. `RVCLUSTER CURSOR` returns the current epoch and revision.

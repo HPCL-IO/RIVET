@@ -298,6 +298,8 @@ pub(super) fn name(op: Op, args: &[Bytes]) -> String {
     let container = matches!(
         op,
         Op::Acl
+            | Op::Cluster
+            | Op::Rvcluster
             | Op::Rvext
             | Op::RvextRo
             | Op::Rvtrigger
@@ -617,6 +619,14 @@ impl Registry {
             .read()
             .get(user)
             .is_some_and(|u| Self::permission(u, op, args).is_ok())
+    }
+    pub fn same_user(&self, other: &Self, user: &Bytes) -> bool {
+        if std::ptr::eq(self, other) {
+            return true;
+        }
+        let left = self.users.read().get(user).cloned();
+        left.as_ref()
+            .is_some_and(|rules| rules.on && other.users.read().get(user) == Some(rules))
     }
     pub fn client_reads_key(&self, id: u64, key: &Bytes) -> bool {
         let Some(name) = self.sessions.lock().get(&id).cloned() else {

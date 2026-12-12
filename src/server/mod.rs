@@ -1,6 +1,8 @@
 mod acl;
 mod admin;
 mod blocking;
+mod cluster;
+pub use cluster::serve_cluster;
 mod db;
 mod encryption;
 pub use db::rdb::{export_file as export_rdb, import_file as import_rdb};
@@ -48,6 +50,8 @@ use std::{
 pub use tls::ServerTls;
 pub use transport::{Config, serve, serve_with_tls};
 struct Engine {
+    cluster: Option<cluster::Local>,
+    cluster_log: cluster::History,
     dbs: Vec<Db>,
     functions: functions::Catalog,
     extensions: extensions::Extensions,
@@ -124,13 +128,15 @@ impl Engine {
         let mut nonce = [0u8; 16];
         getrandom::fill(&mut nonce).map_err(std::io::Error::other)?;
         let mut e = Self {
+            cluster: None,
+            cluster_log: Default::default(),
             functions: Default::default(),
             extensions: cfg.extensions.clone(),
             wasm: wasm::Runtime::new()?,
             trigger_heads: [0; 16],
             last_trigger: Bytes::new(),
             running: Default::default(),
-            dbs: (0..=triggers::TRIGGER_DB)
+            dbs: (0..=cluster::RECEIPT_DB)
                 .map(|i| {
                     Db::new(
                         if i >= functions::CATALOG_DB {
@@ -265,6 +271,19 @@ impl Engine {
         use Op::*;
         let a = &r.args;
         match r.op {
+            Cluster => self.cluster.as_ref().map_or_else(
+                || Reply::error("ERR This instance has cluster support disabled"),
+                |c| c.command(&self.dbs[0], a).unwrap_or_else(Reply::error),
+            ),
+            Readonly | Readwrite | Asking if self.cluster.is_some() => {
+                if r.op == Asking {
+                    s.asking = true;
+                }
+                Reply::ok()
+            }
+            Asking | Readonly | Readwrite | Rvcluster => {
+                Reply::error("ERR This instance has cluster support disabled")
+            }
             Ping if s.members.count() > 0 && s.format == Format::Resp2 => Reply::Array(vec![
                 Reply::text("pong"),
                 Reply::Bulk(a.first().cloned().unwrap_or_default()),
@@ -376,7 +395,14 @@ impl Engine {
                         Reply::Int(if new == Format::Resp2 { 2 } else { 3 }),
                     ),
                     (Reply::text("id"), Reply::Int(s.id as i64)),
-                    (Reply::text("mode"), Reply::text("standalone")),
+                    (
+                        Reply::text("mode"),
+                        Reply::text(if self.cluster.is_some() {
+                            "cluster"
+                        } else {
+                            "standalone"
+                        }),
+                    ),
                     (
                         Reply::text("role"),
                         Reply::text(if self.replication.upstream.is_some() {
@@ -444,6 +470,35 @@ impl Engine {
                             })
                             .collect()
                     });
+                }
+                if (eq(&a[0], b"GETKEYS") || eq(&a[0], b"GETKEYSANDFLAGS")) && a.len() >= 2 {
+                    let op = Op::parse(&a[1]);
+                    if op == Op::Unknown || !arity(op, a.len() - 2) {
+                        return Reply::error("ERR Invalid command or argument count");
+                    }
+                    let args = &a[2..];
+                    let Ok(targets) = acl::keys::targets(op, &acl::name(op, args), args) else {
+                        return Reply::error("ERR Invalid arguments specified for command");
+                    };
+                    return Reply::Array(
+                        targets
+                            .keys
+                            .into_iter()
+                            .map(|(key, access)| {
+                                let key = Reply::Bulk(key.clone());
+                                if eq(&a[0], b"GETKEYS") {
+                                    key
+                                } else {
+                                    let mode = match access {
+                                        acl::keys::Access::Read => "RO",
+                                        acl::keys::Access::Write => "OW",
+                                        acl::keys::Access::Both => "RW",
+                                    };
+                                    Reply::Array(vec![key, Reply::Array(vec![Reply::text(mode)])])
+                                }
+                            })
+                            .collect(),
+                    );
                 }
                 Reply::error("ERR unsupported COMMAND subcommand")
             }
@@ -578,6 +633,11 @@ impl Engine {
                 ARITY
             })];
         }
+        if let Some(c) = &self.cluster
+            && let Some(reply) = c.redirect(&self.dbs[s.db], s, &r)
+        {
+            return vec![reply];
+        }
         if s.format == Format::Resp2
             && s.members.count() > 0
             && !matches!(
@@ -679,6 +739,11 @@ impl Engine {
                         | Unwatch
                         | Save
                         | Bgsave
+                        | Cluster
+                        | Rvcluster
+                        | Asking
+                        | Readonly
+                        | Readwrite
                         | Rvtrigger
                         | Rvrepl
                 ) || q.len() >= 4096
@@ -853,6 +918,7 @@ impl Engine {
     }
 }
 struct Session {
+    asking: bool,
     addr: std::net::SocketAddr,
     last_journal: u64,
     last_replication: u64,
@@ -876,6 +942,8 @@ fn bounds(op: Op) -> (usize, usize) {
     use Op::*;
     let any = usize::MAX;
     match op {
+        Cluster | Rvcluster => (1, any),
+        Asking | Readonly | Readwrite => (0, 0),
         Ping => (0, 1),
         Multi => (0, 1),
         Rvget => (1, 1),
@@ -1149,14 +1217,30 @@ fn command_info(op: Op) -> Reply {
     }
     let (lo, hi) = bounds(op);
     let arity = (lo + 1) as i64;
+    let name = op.name().to_ascii_lowercase();
+    let (movable, first, last, step, categories) = acl::keys::legacy(op, &name);
+    let mut flags = Vec::new();
+    if read_only(op) {
+        flags.push(Reply::text("readonly"));
+    } else if categories.contains(&"write") {
+        flags.push(Reply::text("write"));
+    }
+    if movable {
+        flags.push(Reply::text("movablekeys"));
+    }
     Reply::Array(vec![
-        Reply::Bulk(op.name().to_ascii_lowercase().into()),
+        Reply::Bulk(name.into()),
         Reply::Int(if lo == hi { arity } else { -arity }),
-        Reply::Array(vec![]),
-        Reply::Int(0),
-        Reply::Int(0),
-        Reply::Int(0),
-        Reply::Array(vec![]),
+        Reply::Array(flags),
+        Reply::Int(first),
+        Reply::Int(last),
+        Reply::Int(step),
+        Reply::Array(
+            categories
+                .into_iter()
+                .map(|c| Reply::Bulk(format!("@{c}").into()))
+                .collect(),
+        ),
         Reply::Array(vec![]),
         Reply::Array(vec![]),
         Reply::Array(vec![]),

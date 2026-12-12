@@ -5,6 +5,7 @@ use tokio::{fs, sync::watch, task::JoinSet};
 use tokio_rustls::TlsAcceptor;
 use zeroize::Zeroizing;
 
+#[derive(Clone)]
 pub struct ServerTls {
     pub identity: Identity,
     pub client_ca: Option<PathBuf>,

@@ -100,13 +100,22 @@ async fn listen(
     shutdown: impl Future<Output = ()>,
 ) -> io::Result<()> {
     cfg.validate()?;
+    let router = Arc::new(Router::open(&cfg)?);
+    listen_router(cfg, tls, router, shutdown).await
+}
+
+pub(super) async fn listen_router(
+    cfg: Config,
+    tls: Option<ServerTls>,
+    router: Arc<Router>,
+    shutdown: impl Future<Output = ()>,
+) -> io::Result<()> {
     let (stop, _) = watch::channel(false);
     let mut tasks = JoinSet::new();
     let tls = match tls {
         Some(settings) => Some(settings.start(stop.subscribe(), &mut tasks).await?),
         None => None,
     };
-    let router = Arc::new(Router::open(&cfg)?);
     let mut redis = super::listener::Listener::bind(cfg.redis_bind, cfg.uring_network).await?;
     let mut native = super::listener::Listener::bind(cfg.native_bind, cfg.uring_network).await?;
     let mut replica = cfg.replica.clone();
@@ -365,6 +374,7 @@ async fn connection(
     };
     let db = endpoint.engine.clone();
     let control = (&endpoint.running, &endpoint.acl);
+    let cluster = endpoint.engine.lock().cluster.clone();
     let (tx, mut pushes) = mpsc::channel::<Delivery>(256);
     let (close, mut slow) = watch::channel(false);
     let peer = Peer {
@@ -394,6 +404,7 @@ async fn connection(
     let mut s = ConnectionSession {
         engine: db.clone(),
         session: Session {
+            asking: false,
             id,
             addr,
             rollback: false,
@@ -437,7 +448,6 @@ async fn connection(
                     }
                 };
                 if endpoint.name.is_some() && matches!(r.op, Op::Rvrepl | Op::Replicaof) {
-                    if s.queue.is_some(){s.dirty=true;}
                     if s.queue.is_some() {s.dirty=true;}
                     wire::encode(&Reply::error("NOPERM replication control is disabled in tenant namespaces"),s.format,&mut output);continue;
                 }
@@ -465,7 +475,8 @@ async fn connection(
                     };
                     (vec![reply],None)
                 } else { loop {
-                    let run_on_worker = (runs_lua(&r) && s.queue.is_none()) || (r.op == Op::Exec && s.queue.as_ref().is_some_and(|q| q.iter().any(runs_lua)));
+                    let coordinated=cluster.as_ref().filter(|c|c.coordinated(&s,&r)).cloned();
+                    let run_on_worker = coordinated.is_some() || (runs_lua(&r) && s.queue.is_none()) || (r.op == Op::Exec && s.queue.as_ref().is_some_and(|q| q.iter().any(runs_lua)));
                     let mut paused = {
                         let mut engine = acquire(&db).await;
                         match engine.pause_for(&s, &r) {
@@ -477,7 +488,7 @@ async fn connection(
                     let Some(mut paused) = paused.take() else {
                         let engine = db.clone();
                         let (session,result) = tokio::task::spawn_blocking(move || {
-                            let result = engine.lock().execute(&mut s,r);
+                            let result = if let Some(local)=coordinated{local.execute(&mut s,r)}else{engine.lock().execute(&mut s,r)};
                             (s,result)
                         }).await.map_err(io::Error::other)?;
                         s=session;

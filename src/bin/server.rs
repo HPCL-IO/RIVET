@@ -166,12 +166,12 @@ async fn main() -> io::Result<()> {
         }
     };
     let path = |name| env::var_os(name).map(PathBuf::from);
-    match (
+    let tls = match (
         path("RIVET_TLS_CERT"),
         path("RIVET_TLS_KEY"),
         path("RIVET_TLS_CLIENT_CA"),
     ) {
-        (None, None, None) => serve(config()?, shutdown).await,
+        (None, None, None) => None,
         (Some(certificate), Some(private_key), client_ca) => {
             let tls = ServerTls {
                 identity: Identity {
@@ -180,10 +180,20 @@ async fn main() -> io::Result<()> {
                 },
                 client_ca,
             };
-            serve_with_tls(config()?, tls, shutdown).await
+            Some(tls)
         }
-        _ => Err(io::Error::other(
-            "TLS requires both RIVET_TLS_CERT and RIVET_TLS_KEY",
-        )),
+        _ => {
+            return Err(io::Error::other(
+                "TLS requires both RIVET_TLS_CERT and RIVET_TLS_KEY",
+            ));
+        }
+    };
+    let cfg = config()?;
+    if let Some(file) = path("RIVET_CLUSTER_CONFIG") {
+        return rivet_kv::server::serve_cluster(cfg, tls, &file, shutdown).await;
+    }
+    match tls {
+        Some(tls) => serve_with_tls(cfg, tls, shutdown).await,
+        None => serve(cfg, shutdown).await,
     }
 }

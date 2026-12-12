@@ -27,6 +27,34 @@ pub(in crate::server) struct Targets<'a> {
     pub all_write: bool,
 }
 
+pub(in crate::server) fn legacy(op: Op, name: &str) -> (bool, i64, i64, i64, Vec<&'static str>) {
+    let categories = metadata::categories(name).to_vec();
+    match metadata::specs(name) {
+        [(Begin::Index(first), Find::Range(last, step, 0), _)] => {
+            let first = *first as i64;
+            (
+                false,
+                first,
+                if *last >= 0 {
+                    first + *last as i64
+                } else {
+                    *last as i64
+                },
+                *step as i64,
+                categories,
+            )
+        }
+        [] if !matches!(
+            op,
+            Op::Rvcas | Op::Xgroup | Op::Xinfo | Op::Rvext | Op::RvextRo
+        ) =>
+        {
+            (false, 0, 0, 0, categories)
+        }
+        _ => (true, 0, 0, 0, categories),
+    }
+}
+
 fn start(args: &[Bytes], begin: Begin) -> Option<usize> {
     match begin {
         Begin::Index(i) => i.checked_sub(1),
@@ -61,6 +89,31 @@ pub(in crate::server) fn targets<'a>(
         ..Default::default()
     };
     match op {
+        Op::Rvcluster
+            if args
+                .first()
+                .is_some_and(|s| s.eq_ignore_ascii_case(b"MOVE")) =>
+        {
+            out.all_write = true;
+            out.all_read = true;
+        }
+        Op::Rvcluster => out.all_read = true,
+        Op::Cluster
+            if args
+                .first()
+                .is_some_and(|s| s.eq_ignore_ascii_case(b"SETSLOT")) =>
+        {
+            out.all_read = true;
+            out.all_write = true;
+        }
+        Op::Cluster
+            if args.first().is_some_and(|s| {
+                s.eq_ignore_ascii_case(b"GETKEYSINSLOT")
+                    || s.eq_ignore_ascii_case(b"COUNTKEYSINSLOT")
+            }) =>
+        {
+            out.all_read = true
+        }
         Op::Tsqueryindex | Op::Tsmrange | Op::Tsmrevrange | Op::Tsmget => out.all_read = true,
         Op::Jsondebug
             if args

@@ -15,9 +15,9 @@ impl Engine {
         if include(b"server") {
             write!(
                 out,
-                "# Server\r\nrivet_version:{}\r\nrun_id:{}\r\nredis_mode:standalone\r\nuptime_in_seconds:{}\r\n",
+                "# Server\r\nrivet_version:{}\r\nrun_id:{}\r\nredis_mode:{}\r\nuptime_in_seconds:{}\r\n",
                 env!("CARGO_PKG_VERSION"),String::from_utf8_lossy(&self.replication.id),
-                self.started.elapsed().as_secs()
+                if self.cluster.is_some(){"cluster"}else{"standalone"}, self.started.elapsed().as_secs()
             )
             .unwrap();
         }
@@ -44,6 +44,14 @@ impl Engine {
                 out,
                 "# Stats\r\ntotal_connections_received:{}\r\ntotal_commands_processed:{}\r\nevicted_keys:{}\r\n",
                 self.total_connections, self.admin.commands, self.evicted_keys
+            )
+            .unwrap();
+        }
+        if include(b"cluster") {
+            write!(
+                out,
+                "# Cluster\r\ncluster_enabled:{}\r\n",
+                i32::from(self.cluster.is_some())
             )
             .unwrap();
         }

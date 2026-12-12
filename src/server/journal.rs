@@ -99,6 +99,7 @@ impl Engine {
         self.replication.wake();
         self.publish_invalidations(self.tracking_writer);
         self.publish_key_events();
+        self.record_cluster_batch();
         Ok(committed)
     }
 
