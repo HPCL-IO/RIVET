@@ -26,7 +26,10 @@ struct Reporter {
 }
 impl Reporter {
     fn update(&self, state: ServiceState, code: u32) -> io::Result<()> {
-        let mut status = self.state.lock().map_err(|_| io::Error::other("service status lock poisoned"))?;
+        let mut status = self
+            .state
+            .lock()
+            .map_err(|_| io::Error::other("service status lock poisoned"))?;
         let pending = matches!(
             state,
             ServiceState::StartPending | ServiceState::StopPending

@@ -1,0 +1,62 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: rivet-operator
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: rivet-operator
+rules:
+  - apiGroups: [rivet.hpcl.io]
+    resources: [rivetclusters]
+    verbs: [get, list]
+  - apiGroups: [rivet.hpcl.io]
+    resources: [rivetclusters/status]
+    verbs: [patch]
+  - apiGroups: [apps]
+    resources: [statefulsets]
+    verbs: [get, create, patch]
+  - apiGroups: [""]
+    resources: [services]
+    verbs: [get, create, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: rivet-operator
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: rivet-operator
+subjects:
+  - kind: ServiceAccount
+    name: rivet-operator
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: rivet-operator
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels: {app: rivet-operator}
+  template:
+    metadata:
+      labels: {app: rivet-operator}
+    spec:
+      serviceAccountName: rivet-operator
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: controller
+          image: rivet-operator:local
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
