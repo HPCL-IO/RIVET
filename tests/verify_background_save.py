@@ -35,7 +35,7 @@ def verify(server, root, rss_report=None):
         settings = dict(env, RIVET_REDIS_BIND=f"127.0.0.1:{redis_port}",
                         RIVET_NATIVE_BIND=f"127.0.0.1:{native_port}", RIVET_SNAPSHOT=str(path))
         return (process(server, [], settings, path.with_suffix(".log")),
-                redis.Redis(port=redis_port, protocol=2, socket_timeout=120))
+                redis.Redis(host="127.0.0.1", port=redis_port, protocol=2, socket_timeout=120))
 
     running, client = instance(snapshot)
     with running as child, client as c:
@@ -85,8 +85,11 @@ def verify(server, root, rss_report=None):
         assert c.info("persistence")["rdb_last_bgsave_status"] == "ok"
         assert c.info("persistence")["rdb_changes_since_last_save"] == 5
         shutil.copyfile(snapshot, copy)
-        with ThreadPoolExecutor(max_workers=1) as pool:
-            pending = pool.submit(c.save)
+        # Establish both connections before the timed overlap. A localhost
+        # address fallback can otherwise outlast a complete SAVE on Windows.
+        with c.client() as writer, ThreadPoolExecutor(max_workers=1) as pool:
+            assert writer.ping()
+            pending = pool.submit(writer.save)
             wait_for(lambda: c.info("persistence")["rdb_bgsave_in_progress"], [child], 15)
             assert c.get("version") == b"after"
             assert pending.result(120)
