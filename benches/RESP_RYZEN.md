@@ -604,3 +604,22 @@ Four rounds at each depth ran the same 16ee9810 executable with RIVET_SOCKET_GRO
 Changes in median SET/GET throughput with RIVET_SOCKET_GROUP=1 were P1 +0.9%/-0.1%, P16 -3.4%/-0.6%, P64 +2.3%/-5.0%.
 
 [P1 samples](results/ryzen-7945hx/sockets-16ee9810-p1.json) · [P16 samples](results/ryzen-7945hx/sockets-16ee9810-p16.json) · [P64 samples](results/ryzen-7945hx/sockets-16ee9810-p64.json)
+
+## Reusing short value buffers
+
+Four rounds compared value-buffer revision fbf3d884 with compact-key parent 2efcd96a under the canonical P1/P16/P64 workloads. Both ran first in two rounds and second in two. Process memory was sampled after warmup, after SET and after GET. The table reports the maximum Linux VmHWM across those four runs.
+
+The connection count was eight, and bounded polling was 300 µs in each arm. Throughput and p99 are medians.
+
+| Depth | Build | SET/s | GET/s | p99 SET/GET (ms) | Peak RSS (MiB) |
+|---:|---|---:|---:|---:|---:|
+| 1 | fbf3d884 | 42,810 | 42,914 | 0.287 / 0.279 | 51.72 |
+| 1 | 2efcd96a | 42,141 | 43,239 | 0.283 / 0.275 | 108.20 |
+| 16 | fbf3d884 | 539,905 | 659,633 | 0.343 / 0.283 | 10.62 |
+| 16 | 2efcd96a | 536,337 | 652,572 | 0.347 / 0.291 | 8.49 |
+| 64 | fbf3d884 | 1,524,488 | 1,615,617 | 0.443 / 0.467 | 10.66 |
+| 64 | 2efcd96a | 1,490,556 | 1,562,806 | 0.455 / 0.463 | 8.50 |
+
+[P1 samples](results/ryzen-7945hx/values-fbf3d884-p1.json) · [P16 samples](results/ryzen-7945hx/values-fbf3d884-p16.json) · [P64 samples](results/ryzen-7945hx/values-fbf3d884-p64.json)
+
+Peak RSS fell by 56.48 MiB (52.2%) in the 65,536-key P1 workload. At 1,024 keys the largest observed peak rose by 2.13 MiB at P16 and 2.16 MiB at P64.
