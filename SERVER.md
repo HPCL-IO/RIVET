@@ -380,18 +380,27 @@ On Linux, build with `cargo build --release --features uring-network,client` and
 
 ## Benchmarks
 
-Start a disposable password-free RIVET, then run `cargo run --locked --release --features client --example wire_bench -- 127.0.0.1:6379 127.0.0.1:6380`. It writes 1,024 benchmark keys on database 0. One TCP client alternates five runs per interface with pre-encoded requests, 64-byte payloads and response validation. It reports the median throughput and the median of the five p99 batch round-trip times at pipeline depths 1 and 64.
+### Windows wire protocols
 
-Release measurements on Windows x64, Intel Core i9-10900KF, loopback TCP, with snapshots and authentication disabled:
+A single pinned TCP client compared the RC1 and RC2 Windows x64 executables on an Intel Core i9-10900KF. Each server used one Tokio worker on logical CPU 0. The client ran on CPU 2, rotated RESP2 and RVT/1, and verified every reply. The 1,024 keys were warm and the values were 64 bytes. Each server ran twice, in release order RC1, RC2, RC2, RC1. The table gives the median of the two per-process medians, each based on five passes. Latency covers a complete batch round trip. [Windows measurements and binary hashes](benches/results/windows-wire-2d200d0.json)
 
-| Operation | Pipeline depth | RESP2 ops/s | RVT/1 ops/s | RESP2 p99 per batch | RVT/1 p99 per batch |
-|---|---:|---:|---:|---:|---:|
-| SET | 1 | 36,803 | 37,343 | 68.1 µs | 77.8 µs |
-| GET | 1 | 36,922 | 37,819 | 63.3 µs | 59.8 µs |
-| SET | 64 | 882,609 | 995,367 | 124.9 µs | 119.8 µs |
-| GET | 64 | 1,209,547 | 1,396,497 | 106.6 µs | 101.2 µs |
+| Operation | Depth | Protocol | RC1 ops/s | RC2 ops/s | RC1 p99, µs | RC2 p99, µs |
+| --- | ---: | --- | ---: | ---: | ---: | ---: |
+| SET | 1 | RESP2 | 18,196 | 19,604 | 125.5 | 119.8 |
+| SET | 1 | RVT/1 | 17,758 | 19,730 | 126.2 | 101.7 |
+| GET | 1 | RESP2 | 19,330 | 21,864 | 135.4 | 97.8 |
+| GET | 1 | RVT/1 | 20,952 | 20,616 | 87.0 | 92.0 |
+| SET | 64 | RESP2 | 236,960 | 318,096 | 855.3 | 1061.8 |
+| SET | 64 | RVT/1 | 291,160 | 350,738 | 505.6 | 892.1 |
+| GET | 64 | RESP2 | 397,578 | 411,670 | 318.8 | 394.4 |
+| GET | 64 | RVT/1 | 437,432 | 404,622 | 339.6 | 545.0 |
 
-Both listeners used the same RIVET release engine. Redis 7.2.11 served as the independent reference for compatibility and bidirectional migration.
+Build the client once with `cargo build --locked --release --features client --example wire_bench`. Run the comparison with the same client for both servers. The driver starts each server in a fresh temporary directory on ephemeral loopback ports.
+
+```powershell
+python tools/compare_windows_wire.py --baseline C:/rc1/rivet-server.exe --candidate C:/rc2/rivet-server.exe --client target/release/examples/wire_bench.exe --out windows-wire.json
+```
+
 ### Standalone server comparison
 
 On December 12, 2026, the Redis 8.10.5 benchmark client measured the packaged Linux server on WSL2. The server and client each had a separate pinned CPU. Each of three runs used eight connections, a pipeline depth of 16, one million requests per operation, 1,024 warm keys and 64-byte values. The table gives median requests per second for in-memory operations on container loopback.

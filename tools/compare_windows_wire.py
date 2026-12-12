@@ -60,7 +60,7 @@ def measure(server, client, server_cpu, directory):
             rows = list(csv.DictReader(io.StringIO(output)))
             expected = {(op, str(depth), protocol) for op in ("SET", "GET") for depth in (1, 64)
                         for protocol in ("RESP2", "RVT/1")}
-            if len(rows) != 8 or {(r["operation"], r["depth"], r["protocol"]) for r in rows} != expected:
+            if len(rows) != 8 or {(r["operation"].upper(), r["depth"], r["protocol"]) for r in rows} != expected:
                 raise ValueError("incomplete wire benchmark")
             return rows
         finally:
