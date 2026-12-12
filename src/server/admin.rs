@@ -132,6 +132,7 @@ impl Settings {
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(config),
             Err(e) => return Err(e),
         };
+        let mut schedules = None;
         for line in text.lines() {
             let line = line.split('#').next().unwrap_or("").trim();
             if line.is_empty() {
@@ -148,6 +149,12 @@ impl Settings {
                 config
                     .set(b"save", raw.as_bytes())
                     .map_err(io::Error::other)?;
+                let rules = schedules.get_or_insert_with(Vec::new);
+                if config.save.is_empty() {
+                    rules.clear();
+                } else {
+                    rules.append(&mut config.save);
+                }
                 continue;
             }
             let val = words
@@ -178,6 +185,9 @@ impl Settings {
                     if val == "\"\"" { b"" } else { val.as_bytes() },
                 )
                 .map_err(io::Error::other)?;
+        }
+        if let Some(rules) = schedules {
+            config.save = rules;
         }
         Ok(config)
     }

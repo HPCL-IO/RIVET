@@ -74,6 +74,10 @@ def verify(executable):
                     assert f.readline() == b""
             assert control.flushall()
             assert not control.exists("watched", "during-pause")
+        settings = root / "server.conf"
+        saved = settings.read_text()
+        assert "save 1 2 60 1" in saved
+        settings.write_text(saved.replace("save 1 2 60 1", 'save 3 4\nsave ""\nsave 1 2\nsave 60 1'))
         with process(executable, [], env, root / "second.log") as child:
             control = redis.Redis(port=rp, protocol=3)
             wait_for(control.ping, [child])
