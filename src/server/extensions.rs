@@ -139,6 +139,51 @@ impl Extensions {
             Reply::Array(vec![]),
         ])
     }
+    pub(super) fn command_list(&self, args: &[Bytes]) -> Reply {
+        let mut names = std::collections::BTreeSet::new();
+        for op in Op::ALL {
+            names.insert(op.name().to_ascii_lowercase());
+        }
+        names.extend(
+            super::acl::STAT_NAMES
+                .iter()
+                .filter(|n| n.contains('|') && super::acl::known(n))
+                .map(|n| n.to_string()),
+        );
+        names.extend(self.commands.keys().cloned());
+        match args {
+            [] => {}
+            [filter, kind, value] if filter.eq_ignore_ascii_case(b"FILTERBY") => {
+                let value = value.to_ascii_lowercase();
+                if kind.eq_ignore_ascii_case(b"PATTERN") {
+                    names.retain(|name| super::db::glob(&value, name.as_bytes()));
+                } else if kind.eq_ignore_ascii_case(b"ACLCAT") {
+                    names.retain(|name| {
+                        super::acl::categories(name)
+                            .iter()
+                            .any(|category| category.as_bytes() == value)
+                    });
+                } else if kind.eq_ignore_ascii_case(b"MODULE") {
+                    names.retain(|name| {
+                        self.commands.contains_key(name)
+                            && name
+                                .split_once('.')
+                                .is_some_and(|(module, _)| module.as_bytes() == value)
+                    });
+                } else {
+                    return Reply::error(super::db::SYNTAX);
+                }
+            }
+            _ => return Reply::error(super::db::SYNTAX),
+        }
+        Reply::Array(
+            names
+                .into_iter()
+                .map(|name| Reply::Bulk(name.into()))
+                .collect(),
+        )
+    }
+
     pub(super) fn all_info(&self) -> Vec<Reply> {
         Op::ALL
             .iter()

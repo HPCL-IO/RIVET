@@ -13,7 +13,10 @@ impl Engine {
         &'a mut self,
         session: &'a mut Session,
     ) -> Option<SimpleStrings<'a>> {
-        if !session.authed
+        if session.no_touch
+            || session.reply_off
+            || session.skip_next
+            || !session.authed
             || session.queue.is_some()
             || (session.format == Format::Resp2 && session.members.count() != 0)
             || self.journal_error.is_some()
@@ -179,6 +182,9 @@ pub(super) mod tests {
         Session {
             id: 1,
             addr,
+            no_touch: false,
+            reply_off: false,
+            skip_next: false,
             asking: false,
             db: 0,
             format: Format::Resp2,

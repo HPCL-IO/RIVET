@@ -170,6 +170,7 @@ pub(super) struct Db {
     feed: Option<cdc::History>,
     pub(in crate::server) private_floor: u64,
     pub(super) sequence: u64,
+    pub(super) no_touch: bool,
     pub(super) observation: Option<super::memory::Observation>,
     pub(super) memory_bytes: Option<u64>,
     pub data: State<Bytes, Object, entries::Entries>,
@@ -185,7 +186,8 @@ pub(super) struct Db {
     transaction: Option<transaction::Savepoint>,
     pub(super) journal_keys: Option<HashMap<Bytes, JournalValue>>,
     pub(super) replica_keys: Option<HashMap<Bytes, JournalValue>>,
-    pub(super) invalidations: Option<Vec<Option<Bytes>>>,
+    pub(super) invalidations_seen: usize,
+    pub(super) invalidations: Option<Vec<Option<(Bytes, bool)>>>,
     pub(super) key_events: Option<Vec<super::notifications::Event>>,
     pub(super) notice_cause: super::notifications::Cause,
     pub(super) script_reads: Option<std::collections::HashSet<Bytes>>,
@@ -312,6 +314,7 @@ impl Db {
                 revision: 0,
             },
             sequence: 0,
+            no_touch: false,
             observation: None,
             memory_bytes: None,
             deadlines: Fields::new(),
@@ -325,6 +328,7 @@ impl Db {
             blocked: Default::default(),
             journal_keys: None,
             replica_keys: None,
+            invalidations_seen: 0,
             invalidations: None,
             key_events: None,
             notice_cause: Default::default(),
@@ -343,7 +347,15 @@ impl Db {
             keys.insert(k.clone());
         }
         if let Some(pending) = &mut self.invalidations {
-            pending.push(Some(k.clone()));
+            pending.push(Some((
+                k.clone(),
+                matches!(
+                    self.notice_cause,
+                    super::notifications::Cause::Expired
+                        | super::notifications::Cause::FieldExpired
+                        | super::notifications::Cause::Evicted
+                ),
+            )));
         }
         if let Some(t) = self.watches.remove(k).and_then(|t| t.upgrade()) {
             t.store(true, Ordering::Relaxed);
@@ -628,7 +640,9 @@ impl Db {
             let Object::String(super::tier::Blob::Heap(value)) = &entry.value else {
                 return None;
             };
-            super::memory::Access::observe(&mut access.lock(), next, clock);
+            if !self.no_touch {
+                super::memory::Access::observe(&mut access.lock(), next, clock);
+            }
             Some(value)
         } else {
             None
@@ -642,7 +656,8 @@ impl Db {
         clock: impl FnOnce() -> Instant,
     ) -> std::result::Result<(), P> {
         let [key, value] = args.borrow();
-        if self.tier.is_some()
+        if self.no_touch
+            || self.tier.is_some()
             || self.transaction.is_some()
             || self.journal_keys.is_some()
             || self.replica_keys.is_some()
@@ -730,10 +745,23 @@ impl Db {
             return self.inspect_memory(op, a, now);
         }
         self.sequence = self.sequence.wrapping_add(1);
-        self.observation = (!matches!(
-            op,
-            Rvchanges | Rvsnapshot | Scan | Keys | Dbsize | Flushdb | Rvrev
-        ))
+        self.observation = ((!self.no_touch || op == Touch)
+            && !matches!(
+                op,
+                Rvchanges
+                    | Rvsnapshot
+                    | Scan
+                    | Keys
+                    | Dbsize
+                    | Flushdb
+                    | Rvrev
+                    | Exists
+                    | Type
+                    | Ttl
+                    | Pttl
+                    | Expiretime
+                    | Pexpiretime
+            ))
         .then_some(super::memory::Observation {
             sequence: self.sequence,
             started,
@@ -925,11 +953,11 @@ impl Db {
                     Reply::Int(1)
                 })
             }
-            Del | Unlink | Exists if !a.is_empty() => {
+            Del | Unlink | Exists | Touch if !a.is_empty() => {
                 let mut n = 0;
                 for k in a {
                     self.expire_key(k, now);
-                    n += i64::from(if op == Exists {
+                    n += i64::from(if matches!(op, Exists | Touch) {
                         self.get(k).is_some()
                     } else {
                         self.delete(k)

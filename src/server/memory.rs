@@ -107,6 +107,13 @@ impl Db {
         }
     }
 
+    pub(super) fn access_idle_seconds(&self, key: &[u8]) -> u64 {
+        self.data
+            .entries
+            .access(key)
+            .map_or(0, |v| v.last.elapsed().as_secs())
+    }
+
     fn key_usage(&self, key: &Bytes) -> Option<u64> {
         self.data.entries.get(key).map(|e| charge(key, &e.value))
     }
@@ -214,9 +221,7 @@ impl Db {
                     return Ok(Reply::Int(access.map_or(0, |v| v.count as i64)));
                 }
                 if eq(cmd, b"IDLETIME") {
-                    return Ok(Reply::Int(
-                        access.map_or(0, |v| v.last.elapsed().as_secs() as i64),
-                    ));
+                    return Ok(Reply::Int(self.access_idle_seconds(key) as i64));
                 }
                 Ok(Reply::text(entry.value.encoding()))
             }

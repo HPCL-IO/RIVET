@@ -42,12 +42,15 @@ class Wire:
             return [self.reply() for _ in range(int(line))]
         raise ValueError((tag, line))
 
-    def call(self, *words):
+    def send(self, *words):
         chunks = [f"*{len(words)}\r\n".encode()]
         for word in words:
             raw = str(word).encode() if not isinstance(word, bytes) else word
             chunks.extend((f"${len(raw)}\r\n".encode(), raw, b"\r\n"))
         self.sock.sendall(b"".join(chunks))
+
+    def call(self, *words):
+        self.send(*words)
         return self.reply()
 
     def quiet(self):
@@ -64,6 +67,18 @@ def exercise(p, extra):
 
         a, b, c = client(), client(), client()
         a.call("HELLO", 3)
+        a.send("CLIENT", "REPLY", "OFF")
+        a.send("SET", "reply-control", "saved")
+        a.send("PING")
+        assert a.call("CLIENT", "REPLY", "ON") == b"+OK"
+        a.send("CLIENT", "REPLY", "SKIP")
+        a.send("PING")
+        assert a.call("GET", "reply-control") == b"saved"
+        assert a.call("TOUCH", "reply-control", "absent-key", "reply-control") == 2
+        assert a.call("CLIENT", "TRACKING", "ON", "BCAST", "PREFIX", "aa:", "PREFIX", "bb:") == b"+OK"
+        b.call("MSET", "aa:1", "a", "bb:1", "b", "aa:2", "c")
+        assert sorted([sorted(a.reply()[1]), sorted(a.reply()[1])]) == [[b"aa:1", b"aa:2"], [b"bb:1"]]
+        a.call("CLIENT", "TRACKING", "OFF")
         assert a.call("CLIENT", "TRACKING", "ON", "NOLOOP") == b"+OK"
         assert a.call("GET", "cache:one") is None
         b.call("SET", "cache:one", "one")

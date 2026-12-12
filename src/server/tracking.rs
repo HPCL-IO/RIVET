@@ -7,7 +7,6 @@ use bytes::Bytes;
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 const CHANNEL: &[u8] = b"__redis__:invalidate";
-const MAX_READS: usize = 65536;
 
 #[derive(Default)]
 struct Options {
@@ -30,6 +29,17 @@ pub(super) struct Tracking {
 }
 
 impl Tracking {
+    pub(super) fn counts(&self) -> (usize, usize, usize, usize) {
+        let items = self.readers.values().map(HashSet::len).sum();
+        let prefixes = self
+            .clients
+            .values()
+            .flat_map(|o| &o.prefixes)
+            .collect::<HashSet<_>>()
+            .len();
+        (self.clients.len(), items, self.readers.len(), prefixes)
+    }
+
     pub fn enabled(&self) -> bool {
         !self.clients.is_empty()
     }
@@ -96,6 +106,7 @@ impl Engine {
         if !self.tracking.enabled() {
             for db in &mut self.dbs {
                 db.invalidations = None;
+                db.invalidations_seen = 0;
             }
         }
     }
@@ -169,6 +180,7 @@ impl Engine {
             return Err(SYNTAX);
         }
         let mut next = Options::default();
+        let mut prefixes = Vec::new();
         let mut words = a[1..].iter();
         while let Some(flag) = words.next() {
             if eq(flag, b"BCAST") {
@@ -180,7 +192,7 @@ impl Engine {
             } else if eq(flag, b"OPTOUT") {
                 next.optout = true;
             } else if eq(flag, b"PREFIX") {
-                next.prefixes.insert(words.next().ok_or(SYNTAX)?.clone());
+                prefixes.push(words.next().ok_or(SYNTAX)?.clone());
             } else if eq(flag, b"REDIRECT") && next.redirect.is_none() {
                 let target =
                     u64::try_from(integer(words.next().ok_or(SYNTAX)?)?).map_err(|_| SYNTAX)?;
@@ -192,7 +204,7 @@ impl Engine {
                 return Err(SYNTAX);
             }
         }
-        if !next.broadcast && !next.prefixes.is_empty() {
+        if !next.broadcast && !prefixes.is_empty() {
             return Err("ERR PREFIX option requires BCAST mode to be enabled");
         }
         if next.broadcast && (next.optin || next.optout) {
@@ -203,24 +215,31 @@ impl Engine {
         }
         if let Some(previous) = self.tracking.clients.get_mut(&id) {
             if previous.broadcast != next.broadcast
-                || previous.optin != next.optin
-                || previous.optout != next.optout
+                || previous.optin && next.optout
+                || previous.optout && next.optin
             {
                 return Err("ERR Disable tracking before switching tracking modes");
             }
             next.prefixes.extend(previous.prefixes.iter().cloned());
         }
-        if next.broadcast && next.prefixes.is_empty() {
-            next.prefixes.insert(Bytes::new());
+        if next.broadcast && prefixes.is_empty() && next.prefixes.is_empty() {
+            prefixes.push(Bytes::new());
         }
-        if next
-            .prefixes
-            .iter()
-            .zip(next.prefixes.iter().skip(1))
-            .any(|(a, b)| b.starts_with(a))
-        {
-            return Err("ERR Prefixes overlap");
+        for (position, prefix) in prefixes.iter().enumerate() {
+            if let Some(other) = next
+                .prefixes
+                .iter()
+                .chain(prefixes[position + 1..].iter())
+                .find(|other| other.starts_with(prefix) || prefix.starts_with(other))
+            {
+                return Ok(Reply::Error(format!(
+                    "ERR Prefix '{}' overlaps with '{}'",
+                    String::from_utf8_lossy(prefix),
+                    String::from_utf8_lossy(other)
+                )));
+            }
         }
+        next.prefixes.extend(prefixes);
         if let Some(prev) = self.tracking.clients.remove(&id) {
             next.keys = prev.keys;
         }
@@ -268,13 +287,35 @@ impl Engine {
                 .map(|(key, _)| key.clone())
                 .collect()
         };
-        if self.tracking.readers.len() + keys.len() > MAX_READS {
-            self.invalidate_all();
-        }
         let options = self.tracking.clients.get_mut(&s.id).unwrap();
         for key in keys {
             if options.keys.insert(key.clone()) {
                 self.tracking.readers.entry(key).or_default().insert(s.id);
+            }
+        }
+        self.limit_tracking_table();
+    }
+
+    pub(super) fn limit_tracking_table(&mut self) {
+        let limit = self.tracking_limit();
+        if limit == 0 || self.tracking.readers.len() <= limit {
+            return;
+        }
+        let victims: Vec<_> = self
+            .tracking
+            .readers
+            .keys()
+            .take(self.tracking.readers.len() - limit)
+            .cloned()
+            .collect();
+        for key in victims {
+            if let Some(readers) = self.tracking.readers.remove(&key) {
+                for id in readers {
+                    if let Some(options) = self.tracking.clients.get_mut(&id) {
+                        options.keys.remove(&key);
+                        self.send_invalidations(id, Some(vec![key.clone()]));
+                    }
+                }
             }
         }
     }
@@ -348,17 +389,67 @@ impl Engine {
         }
     }
 
+    pub(super) fn invalidate_reads(&mut self, writer: Option<u64>) {
+        let mut changed = std::collections::BTreeMap::new();
+        let mut flush = false;
+        for db in &mut self.dbs[..16] {
+            if db.in_transaction() {
+                continue;
+            }
+            if let Some(events) = &db.invalidations {
+                for event in &events[db.invalidations_seen..] {
+                    if let Some((key, autonomous)) = event {
+                        *changed.entry(key.clone()).or_insert(false) |= autonomous;
+                    } else {
+                        flush = true;
+                    }
+                }
+                db.invalidations_seen = events.len();
+            }
+        }
+        if flush {
+            self.tracking.readers.clear();
+            for options in self.tracking.clients.values_mut() {
+                options.keys.clear();
+            }
+            for (&id, options) in &self.tracking.clients {
+                if !options.broadcast {
+                    self.send_invalidations(id, None);
+                }
+            }
+            return;
+        }
+        let mut recipients: HashMap<u64, Vec<Bytes>> = HashMap::new();
+        for (key, autonomous) in changed {
+            if let Some(readers) = self.tracking.readers.remove(&key) {
+                for id in readers {
+                    if let Some(o) = self.tracking.clients.get_mut(&id) {
+                        o.keys.remove(&key);
+                        if autonomous || !o.noloop || Some(id) != writer {
+                            recipients.entry(id).or_default().push(key.clone());
+                        }
+                    }
+                }
+            }
+        }
+        for (id, keys) in recipients {
+            self.send_invalidations(id, Some(keys));
+        }
+    }
+
     pub(super) fn publish_invalidations(&mut self, writer: Option<u64>) {
         if !self.tracking.enabled() {
             return;
         }
-        let mut keys = BTreeSet::new();
+        self.invalidate_reads(writer);
+        let mut keys = std::collections::BTreeMap::new();
         let mut flush = false;
         for db in &mut self.dbs[..16] {
+            db.invalidations_seen = 0;
             if let Some(changed) = &mut db.invalidations {
                 for k in changed.drain(..) {
-                    if let Some(k) = k {
-                        keys.insert(k);
+                    if let Some((key, autonomous)) = k {
+                        *keys.entry(key).or_insert(false) |= autonomous;
                     } else {
                         flush = true;
                     }
@@ -366,31 +457,30 @@ impl Engine {
             }
         }
         if flush {
-            self.invalidate_all();
-            return;
-        }
-        let mut recipients: HashMap<u64, Vec<Bytes>> = HashMap::new();
-        for k in keys {
-            if let Some(ids) = self.tracking.readers.remove(&k) {
-                for id in ids {
-                    if let Some(options) = self.tracking.clients.get_mut(&id) {
-                        options.keys.remove(&k);
-                        if !options.noloop || writer != Some(id) {
-                            recipients.entry(id).or_default().push(k.clone());
-                        }
-                    }
+            for (&id, options) in &self.tracking.clients {
+                if options.broadcast {
+                    self.send_invalidations(id, None);
                 }
             }
+            return;
+        }
+        let mut recipients: std::collections::BTreeMap<(u64, Bytes), Vec<Bytes>> =
+            Default::default();
+        for (k, autonomous) in keys {
+            let writer = if autonomous { None } else { writer };
             for (&id, o) in &self.tracking.clients {
                 if o.broadcast
                     && (!o.noloop || writer != Some(id))
-                    && o.prefixes.iter().any(|p| k.starts_with(p))
+                    && let Some(prefix) = o.prefixes.iter().find(|p| k.starts_with(p))
                 {
-                    recipients.entry(id).or_default().push(k.clone());
+                    recipients
+                        .entry((id, prefix.clone()))
+                        .or_default()
+                        .push(k.clone());
                 }
             }
         }
-        for (id, keys) in recipients {
+        for ((id, _), keys) in recipients {
             self.send_invalidations(id, Some(keys));
         }
     }

@@ -82,8 +82,8 @@ pub(super) fn categories(name: &str) -> &'static [&'static str] {
         "client|kill" | "client|list" | "client|no-evict" | "client|pause" | "client|unblock"
         | "client|unpause" => &["admin", "connection", "dangerous", "slow"],
         "copy" | "del" | "rename" => &["keyspace", "slow", "write"],
-        "dbsize" | "exists" | "expiretime" | "pexpiretime" | "pttl" | "rvget" | "rvrev"
-        | "rvvalidate" | "ttl" | "type" => &["fast", "keyspace", "read"],
+        "dbsize" | "touch" | "exists" | "expiretime" | "pexpiretime" | "pttl" | "rvget"
+        | "rvrev" | "rvvalidate" | "ttl" | "type" => &["fast", "keyspace", "read"],
         "discard" | "multi" | "unwatch" | "watch" => &["fast", "transaction"],
         "eval" | "eval_ro" | "evalsha" | "evalsha_ro" | "fcall" | "fcall_ro" | "function|dump"
         | "function|help" | "function|kill" | "function|list" | "function|stats"
@@ -365,7 +365,7 @@ pub(super) fn specs(name: &str) -> &'static [(Begin, Find, Access)] {
         ],
         "del" | "unlink" => &[(Index(1), Range(-1, 1, 0), Write)],
         "eval_ro" | "evalsha_ro" | "fcall_ro" | "rvwcall_ro" => &[(Index(2), Count(0, 1, 1), Read)],
-        "exists" | "mget" | "pfcount" | "sdiff" | "sinter" | "sunion" | "watch" => {
+        "exists" | "touch" | "mget" | "pfcount" | "sdiff" | "sinter" | "sunion" | "watch" => {
             &[(Index(1), Range(-1, 1, 0), Read)]
         }
         "georadius" => &[
@@ -500,6 +500,7 @@ pub(super) const NAMES: &[&str] = &[
     "cluster",
     "cluster|countkeysinslot",
     "cluster|getkeysinslot",
+    "cluster|help",
     "cluster|info",
     "cluster|keyslot",
     "cluster|myid",
@@ -823,6 +824,7 @@ pub(super) const NAMES: &[&str] = &[
     "topk.list",
     "topk.query",
     "topk.reserve",
+    "touch",
     "ts.add",
     "ts.alter",
     "ts.create",

@@ -284,6 +284,9 @@ impl Engine {
         if capture {
             self.dbs[s.db].script_reads = Some(Default::default());
         }
+        let selected = s.db;
+        let previous_no_touch = self.dbs[selected].no_touch;
+        self.dbs[selected].no_touch = s.no_touch;
         let reply = if self.admin.memory_limit().0 > 0
             && !self.dbs[s.db].in_transaction()
             && transactions::data_command(r.op)
@@ -293,12 +296,14 @@ impl Engine {
         } else {
             self.command_inner(s, r, now)
         };
+        self.dbs[selected].no_touch = previous_no_touch;
         let reply = if matches!(&reply,Reply::Error(message) if message == ARITY) {
             arity_reply(r.op)
         } else {
             reply
         };
         if self.tracking.enabled() {
+            self.invalidate_reads(Some(s.id));
             let reads = if capture {
                 self.dbs[s.db].script_reads.take()
             } else {
@@ -312,6 +317,9 @@ impl Engine {
         use Op::*;
         let a = &r.args;
         match r.op {
+            Cluster if matches!(a.as_slice(), [cmd] if eq(cmd, b"HELP")) => {
+                subcommand_help("cluster")
+            }
             Cluster => self.cluster.as_ref().map_or_else(
                 || Reply::error("ERR This instance has cluster support disabled"),
                 |c| c.command(&self.dbs[0], a).unwrap_or_else(Reply::error),
@@ -341,7 +349,9 @@ impl Engine {
             ]),
             Auth => self.authenticate(s, a),
             Acl => self.acl_command(s, a).unwrap_or_else(Reply::Error),
-            Debug => self.debug_command(s.db, a, now).unwrap_or_else(Reply::error),
+            Debug => self
+                .debug_command(s.db, a, now)
+                .unwrap_or_else(Reply::error),
             Config => self.config_command(a).unwrap_or_else(Reply::error),
             Slowlog => self.admin.slowlog(a).unwrap_or_else(Reply::error),
             Latency => self.admin.latency(a).unwrap_or_else(Reply::error),
@@ -350,7 +360,7 @@ impl Engine {
                 Reply::ok()
             }
             Flushdb => {
-                if !a.is_empty() && !eq(&a[0], b"SYNC") {
+                if !a.is_empty() && !eq(&a[0], b"SYNC") && !eq(&a[0], b"ASYNC") {
                     return Reply::error(SYNTAX);
                 }
                 self.drop_searches(Some(s.db));
@@ -359,7 +369,7 @@ impl Engine {
                     .unwrap_or_else(Reply::error)
             }
             Flushall => {
-                if !a.is_empty() && !eq(&a[0], b"SYNC") {
+                if !a.is_empty() && !eq(&a[0], b"SYNC") && !eq(&a[0], b"ASYNC") {
                     return Reply::error(SYNTAX);
                 }
                 self.drop_searches(None);
@@ -510,6 +520,9 @@ impl Engine {
                 if a.is_empty() {
                     return Reply::Array(self.extensions.all_info());
                 }
+                if eq(&a[0], b"LIST") {
+                    return self.extensions.command_list(&a[1..]);
+                }
                 if eq(&a[0], b"COUNT") && a.len() == 1 {
                     return Reply::Int(self.extensions.count() as i64);
                 }
@@ -533,10 +546,15 @@ impl Engine {
                 if (eq(&a[0], b"GETKEYS") || eq(&a[0], b"GETKEYSANDFLAGS")) && a.len() >= 2 {
                     let op = Op::parse(&a[1]);
                     if op == Op::Unknown || !arity(op, a.len() - 2) {
-                        return Reply::error("ERR Invalid command or argument count");
+                        return Reply::error(if op == Op::Unknown {
+                            "ERR Invalid command specified"
+                        } else {
+                            "ERR Invalid arguments specified for command"
+                        });
                     }
                     let args = &a[2..];
-                    let Ok(targets) = acl::keys::targets(op, &acl::name(op, args), args) else {
+                    let name = acl::name(op, args);
+                    let Ok(targets) = acl::keys::targets(op, &name, args) else {
                         return Reply::error("ERR Invalid arguments specified for command");
                     };
                     return Reply::Array(
@@ -544,16 +562,17 @@ impl Engine {
                             .keys
                             .into_iter()
                             .map(|(key, access)| {
-                                let key = Reply::Bulk(key.clone());
                                 if eq(&a[0], b"GETKEYS") {
-                                    key
+                                    Reply::Bulk(key.clone())
                                 } else {
-                                    let mode = match access {
-                                        acl::keys::Access::Read => "RO",
-                                        acl::keys::Access::Write => "OW",
-                                        acl::keys::Access::Both => "RW",
-                                    };
-                                    Reply::Array(vec![key, Reply::Array(vec![Reply::text(mode)])])
+                                    let modes =
+                                        acl::keys::command_flags(op, &name, args, key, access);
+                                    Reply::Array(vec![
+                                        Reply::Bulk(key.clone()),
+                                        Reply::Array(
+                                            modes.iter().map(|mode| Reply::text(mode)).collect(),
+                                        ),
+                                    ])
                                 }
                             })
                             .collect(),
@@ -815,7 +834,7 @@ impl Engine {
                         | Sync
                         | Rvrepl
                 ) || (op == Debug && !matches!(a.as_slice(),[cmd,_] if eq(cmd,b"SLEEP")))
-                    || q.len() >= 4096
+                    || q.len() >= 16384
                     || s.queued_bytes > wire::MAX_FRAME
                 {
                     s.dirty = true;
@@ -1021,6 +1040,9 @@ impl Engine {
 type Replies = smallvec::SmallVec<[Reply; 1]>;
 
 struct Session {
+    no_touch: bool,
+    reply_off: bool,
+    skip_next: bool,
     asking: bool,
     addr: std::net::SocketAddr,
     last_journal: u64,
@@ -1188,7 +1210,7 @@ fn bounds(op: Op) -> (usize, usize) {
         Hdel | Hmget | Sadd | Srem | Eval | Evalsha | Hscan | Sscan => (2, any),
         Msetnx | Mset => (2, any),
         Getex => (1, 3),
-        Mget | Del | Unlink | Exists | Subscribe | Psubscribe | Watch | Script | Client
+        Mget | Del | Unlink | Exists | Touch | Subscribe | Psubscribe | Watch | Script | Client
         | Pubsub | Scan => (1, any),
         Auth => (1, 2),
         Hello | Command | Unsubscribe | Punsubscribe => (0, any),
@@ -1276,6 +1298,7 @@ fn read_only(op: Op) -> bool {
             | Expiretime
             | Pexpiretime
             | Exists
+            | Touch
             | Type
             | Keys
             | Scan
@@ -1423,6 +1446,17 @@ fn read_only(op: Op) -> bool {
             | Command
             | Lastsave
             | Pubsub
+    )
+}
+fn subcommand_help(parent: &str) -> Reply {
+    Reply::Array(
+        acl::STAT_NAMES
+            .iter()
+            .filter_map(|name| {
+                let (root, sub) = name.split_once('|')?;
+                (root == parent).then(|| Reply::Status(sub.to_ascii_uppercase()))
+            })
+            .collect(),
     )
 }
 fn command_info(op: Op) -> Reply {

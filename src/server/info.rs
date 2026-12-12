@@ -22,10 +22,11 @@ impl Engine {
             .unwrap();
         }
         if include(b"clients") {
+            let clients = self.tracking.counts().0;
             let blocked: usize = self.dbs.iter().map(|db| db.blocked.len()).sum();
             write!(
                 out,
-                "# Clients\r\nconnected_clients:{}\r\nmaxclients:{}\r\nblocked_clients:{}\r\n",
+                "# Clients\r\nconnected_clients:{}\r\nmaxclients:{}\r\nblocked_clients:{}\r\ntracking_clients:{clients}\r\n",
                 self.connections, self.max_clients, blocked
             )
             .unwrap();
@@ -40,9 +41,10 @@ impl Engine {
             .unwrap();
         }
         if include(b"stats") {
+            let (_, items, keys, prefixes) = self.tracking.counts();
             write!(
                 out,
-                "# Stats\r\ntotal_connections_received:{}\r\ntotal_commands_processed:{}\r\nevicted_keys:{}\r\n",
+                "# Stats\r\ntotal_connections_received:{}\r\ntotal_commands_processed:{}\r\nevicted_keys:{}\r\ntracking_total_items:{items}\r\ntracking_total_keys:{keys}\r\ntracking_total_prefixes:{prefixes}\r\n",
                 self.total_connections, self.admin.commands, self.evicted_keys
             )
             .unwrap();

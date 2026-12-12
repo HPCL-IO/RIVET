@@ -51,12 +51,16 @@ fn framed_lengths_and_binary_arguments_survive_every_fragment_boundary() {
         b"*2\r\n$1a\r\n",
         b"*2\r\n$3\r\nGET\n\r",
         b"*1\r\n$16777216\r\n",
-        b"*4097\r\n",
+        b"*1048577\r\n",
     ] {
         let mut input = BytesMut::from(frame);
         assert!(request(&mut input, false).is_err());
         assert_eq!(&input[..], frame);
     }
+    let mut partial = BytesMut::from(b"*4097\r\n".as_slice());
+    assert!(request(&mut partial, false).unwrap().is_none());
+    let mut skipped = BytesMut::from(b"*-16\r\nPING\r\n".as_slice());
+    assert_eq!(request(&mut skipped, false).unwrap().unwrap().op, Op::Ping);
     let mut input = BytesMut::from(b"*1\r\n$5\r\nx.y\xffZ\r\n".as_slice());
     let extension = request(&mut input, false).unwrap().unwrap();
     assert_eq!(extension.op, Op::Rvextension);

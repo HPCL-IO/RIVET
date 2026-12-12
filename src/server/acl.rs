@@ -1,4 +1,5 @@
 mod file;
+mod key_flags;
 pub(super) mod keys;
 mod metadata;
 mod rules;
@@ -23,7 +24,7 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-fn known(name: &str) -> bool {
+pub(super) fn known(name: &str) -> bool {
     let root = name.split('|').next().unwrap_or("");
     Op::parse(root.as_bytes()) != Op::Unknown
         && (!name.contains('|')
@@ -343,6 +344,10 @@ fn has_subcommand(op: Op) -> bool {
             | Op::Memory
             | Op::ObjectInfo
     )
+}
+
+pub(super) fn categories(name: &str) -> &'static [&'static str] {
+    metadata::categories(name)
 }
 
 pub(super) const STAT_NAMES: &[&str] = metadata::NAMES;

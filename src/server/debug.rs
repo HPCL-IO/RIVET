@@ -25,6 +25,7 @@ impl Engine {
             }
             [cmd] if eq(cmd, b"LOADAOF") => self.debug_loadaof(),
             [cmd, rest @ ..] if eq(cmd, b"RELOAD") => self.debug_reload(rest),
+            [cmd, kind] if eq(cmd, b"PROTOCOL") => protocol(kind),
             [cmd, state] if eq(cmd, b"SET-ACTIVE-EXPIRE") => {
                 self.active_expire = match state.as_ref() {
                     b"0" => false,
@@ -49,11 +50,7 @@ impl Engine {
                 // Keep identity comparisons possible without exposing addresses.
                 static MASK: LazyLock<RandomState> = LazyLock::new(RandomState::new);
                 let id = MASK.hash_one(std::ptr::from_ref(entry));
-                let idle = db
-                    .data
-                    .entries
-                    .access(key)
-                    .map_or(0, |a| a.last.elapsed().as_secs());
+                let idle = db.access_idle_seconds(key);
                 let lru = (now as u64 / 1000).wrapping_sub(idle) & 0xffffff;
                 Ok(Reply::Status(format!(
                     "Value at:0x{id:x} refcount:{} encoding:{} lru:{lru} lru_seconds_idle:{idle}",
@@ -64,4 +61,33 @@ impl Engine {
             _ => Err(SYNTAX),
         }
     }
+}
+
+fn protocol(kind: &[u8]) -> Result<Reply, &'static str> {
+    let sample = || (0..3).map(Reply::Int).collect();
+    Ok(match kind.to_ascii_lowercase().as_slice() {
+        b"string" => Reply::text("Hello World"),
+        b"integer" => Reply::Int(12345),
+        b"double" => Reply::Double(3141.0 / 1000.0),
+        b"bignum" => Reply::BigNumber(Bytes::from_static(b"1234567999999999999999999999999999999")),
+        b"null" => Reply::Null,
+        b"array" => Reply::Array(sample()),
+        b"set" => Reply::Set(sample()),
+        b"map" => Reply::Map(
+            (0..3)
+                .map(|n| (Reply::Int(n), Reply::Bool(n == 1)))
+                .collect(),
+        ),
+        b"attrib" => Reply::Attributed(
+            vec![(
+                Reply::text("key-popularity"),
+                Reply::Array(vec![Reply::text("key:123"), Reply::Int(90)]),
+            )],
+            Box::new(Reply::text("Some real reply following the attribute")),
+        ),
+        b"true" => Reply::Bool(true),
+        b"false" => Reply::Bool(false),
+        b"verbatim" => Reply::Verbatim(*b"txt", Bytes::from_static(b"This is a verbatim\nstring")),
+        _ => return Err("ERR unknown protocol type"),
+    })
 }

@@ -22,6 +22,7 @@ struct Settings {
     memory: u64,
     policy: &'static str,
     replica: Option<Option<(String, u16)>>,
+    tracking_limit: usize,
     slow_us: i64,
     slow_limit: usize,
     latency_ms: u64,
@@ -41,6 +42,7 @@ impl Default for Settings {
             memory: 0,
             policy: "noeviction",
             replica: None,
+            tracking_limit: 1_000_000,
             slow_us: 10000,
             slow_limit: 128,
             latency_ms: 0,
@@ -145,6 +147,8 @@ impl Settings {
             self.zset.value = usize::try_from(val).map_err(|_| SYNTAX)?;
         } else if eq(name, b"slowlog-log-slower-than") {
             self.slow_us = val;
+        } else if eq(name, b"tracking-table-max-keys") {
+            self.tracking_limit = usize::try_from(val).map_err(|_| SYNTAX)?;
         } else if eq(name, b"slowlog-max-len") {
             self.slow_limit = usize::try_from(val).map_err(|_| SYNTAX)?;
         } else if eq(name, b"latency-monitor-threshold") {
@@ -154,7 +158,7 @@ impl Settings {
         }
         Ok(())
     }
-    fn values(&self) -> [(&'static str, String); 20] {
+    fn values(&self) -> [(&'static str, String); 21] {
         [
             (
                 "save",
@@ -202,6 +206,7 @@ impl Settings {
             ("maxmemory", self.memory.to_string()),
             ("maxmemory-policy", self.policy.to_owned()),
             ("slowlog-log-slower-than", self.slow_us.to_string()),
+            ("tracking-table-max-keys", self.tracking_limit.to_string()),
             ("slowlog-max-len", self.slow_limit.to_string()),
             ("latency-monitor-threshold", self.latency_ms.to_string()),
         ]
@@ -662,6 +667,30 @@ impl Engine {
         a: &[Bytes],
     ) -> Result<Reply, &'static str> {
         match a {
+            [cmd, value] if eq(cmd, b"NO-TOUCH") => {
+                session.no_touch = if eq(value, b"ON") {
+                    true
+                } else if eq(value, b"OFF") {
+                    false
+                } else {
+                    return Err(SYNTAX);
+                };
+                Ok(Reply::ok())
+            }
+            [cmd, value] if eq(cmd, b"REPLY") => {
+                if eq(value, b"ON") {
+                    session.reply_off = false;
+                    session.skip_next = false;
+                } else if eq(value, b"OFF") {
+                    session.reply_off = true;
+                } else if eq(value, b"SKIP") {
+                    session.skip_next = !session.reply_off;
+                } else {
+                    return Err(SYNTAX);
+                }
+                Ok(Reply::ok())
+            }
+            [cmd] if eq(cmd, b"HELP") => Ok(super::subcommand_help("client")),
             [cmd] if eq(cmd, b"INFO") => self.client_list(session, &[], true),
             [cmd, args @ ..] if eq(cmd, b"LIST") => self.client_list(session, args, false),
             [cmd, duration, mode @ ..] if eq(cmd, b"PAUSE") && mode.len() <= 1 => {
@@ -763,6 +792,10 @@ impl Engine {
             db.collection_limits = self.admin.settings.collections;
         }
     }
+    pub(super) fn tracking_limit(&self) -> usize {
+        self.admin.settings.tracking_limit
+    }
+
     pub(super) fn config_command(&mut self, a: &[Bytes]) -> Result<Reply, &'static str> {
         match a {
             [cmd, patterns @ ..] if eq(cmd, b"GET") && !patterns.is_empty() => {
@@ -845,6 +878,7 @@ impl Engine {
                 self.admin.slow.truncate(next.slow_limit);
                 self.track_memory(next.memory > 0);
                 self.admin.settings = next;
+                self.limit_tracking_table();
                 self.apply_zset_limits();
                 self.update_notifications();
                 Ok(Reply::ok())

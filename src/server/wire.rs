@@ -413,7 +413,8 @@ commands!(
     Fttagvals = "FT.TAGVALS",
     Debug,
     Sync,
-    Substr
+    Substr,
+    Touch
 );
 #[derive(Clone, Debug)]
 pub struct Request {
@@ -472,6 +473,10 @@ pub enum Format {
     Native,
 }
 #[cold]
+fn invalid(reason: &'static str) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, reason)
+}
+
 fn bad() -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, "invalid or oversized request")
 }
@@ -481,7 +486,15 @@ fn decimal(buf: &[u8], pos: &mut usize, prefix: u8) -> io::Result<Option<usize>>
         return Ok(None);
     };
     if marker != prefix {
-        return Err(bad());
+        let got = char::from(marker);
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!(
+                "expected '{}', got '{}'",
+                char::from(prefix),
+                got.escape_default()
+            ),
+        ));
     }
     if let Some(&[a, b, c, d, e]) = body.first_chunk() {
         let x = a.wrapping_sub(b'0');
@@ -500,7 +513,13 @@ fn decimal(buf: &[u8], pos: &mut usize, prefix: u8) -> io::Result<Option<usize>>
             return Ok(Some(usize::from(x) * 100 + usize::from(y * 10 + z)));
         }
     }
-    long_decimal(body, pos)
+    long_decimal(body, pos).map_err(|_| {
+        invalid(if prefix == b'*' {
+            "invalid multibulk length"
+        } else {
+            "invalid bulk length"
+        })
+    })
 }
 
 #[cold]
@@ -546,7 +565,7 @@ fn field<const NATIVE: bool>(buf: &[u8], pos: &mut usize) -> io::Result<Option<R
     };
     let tail = if NATIVE { 0 } else { 2 };
     if *pos > MAX_FRAME - tail || n > MAX_FRAME - tail - *pos {
-        return Err(bad());
+        return Err(invalid("invalid bulk length"));
     }
     let end = *pos + n;
     let next = end + tail;
@@ -663,11 +682,13 @@ fn framed<const NATIVE: bool>(
     mut op: Op,
     named: bool,
 ) -> io::Result<Option<Request>> {
-    // Keep the native and inline bounds. RESP arrays can carry large batches
-    // (for example 20,000 GEOADD triples) within the same frame byte limit.
-    let max = if NATIVE { MAX_ARGS + usize::from(named) } else { 65536 };
-    if argc > max || named && argc == 0 {
-        return Err(bad());
+    let max_args = if NATIVE {
+        MAX_ARGS + usize::from(named)
+    } else {
+        1 << 20
+    };
+    if argc > max_args || named && argc == 0 {
+        return Err(invalid("invalid multibulk length"));
     }
     let command = if named {
         let Some(range) = field::<NATIVE>(buf, &mut pos)? else {
@@ -753,8 +774,24 @@ pub(crate) fn general_request(buf: &mut BytesMut, native: bool) -> io::Result<Op
             Some(b'*') => {
                 if buf.starts_with(b"*0\r\n") {
                     buf.advance(4);
-                } else if buf.starts_with(b"*-1\r\n") {
-                    buf.advance(5);
+                } else if buf.starts_with(b"*-") {
+                    let Some(end) = buf.iter().take(24).position(|b| *b == b'\n') else {
+                        return if buf.len() < 24 {
+                            Ok(None)
+                        } else {
+                            Err(invalid("invalid multibulk length"))
+                        };
+                    };
+                    if end < 4
+                        || buf[end - 1] != b'\r'
+                        || buf[2] == b'0'
+                        || std::str::from_utf8(&buf[1..end - 1])
+                            .ok()
+                            .is_none_or(|s| s.parse::<i64>().is_err())
+                    {
+                        return Err(invalid("invalid multibulk length"));
+                    }
+                    buf.advance(end + 1);
                 } else {
                     let mut pos = 0;
                     let Some(argc) = decimal(buf, &mut pos, b'*')? else {

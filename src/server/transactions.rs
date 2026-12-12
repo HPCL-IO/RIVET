@@ -20,6 +20,7 @@ pub(super) fn single_db_operation(op: Op) -> bool {
             | Del
             | Unlink
             | Exists
+            | Touch
             | Strlen
             | Append
             | Incr

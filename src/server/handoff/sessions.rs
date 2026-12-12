@@ -75,7 +75,12 @@ impl Links {
             }
             let mut bytes = vec![0; len];
             socket.read_exact(&mut bytes).await?;
-            let seed: Seed = bincode::deserialize(&bytes).map_err(io::Error::other)?;
+            let mut source = io::Cursor::new(bytes.as_slice());
+            let mut seed: Seed =
+                bincode::deserialize_from(&mut source).map_err(io::Error::other)?;
+            if let Some(flags) = bytes.get(source.position() as usize) {
+                seed.client_flags = *flags;
+            }
             if seed.id != id || seed.db >= 16 {
                 return Err(io::Error::other("invalid restored session"));
             }
@@ -93,6 +98,9 @@ impl Links {
             id: s.id,
             db: s.db,
             name: s.name.clone(),
+            client_flags: u8::from(s.no_touch)
+                | u8::from(s.reply_off) << 1
+                | u8::from(s.skip_next) << 2,
             addr: s.addr,
             user: s.user.clone(),
             format: s.format,
@@ -103,10 +111,11 @@ impl Links {
             last_replication: s.last_replication,
         };
         let prepare = || -> io::Result<Parked> {
-            if bincode::serialized_size(&seed).map_err(io::Error::other)? > LIMIT as u64 {
+            if bincode::serialized_size(&seed).map_err(io::Error::other)? >= LIMIT as u64 {
                 return Err(io::Error::other("session handoff state exceeds limit"));
             }
-            let bytes = bincode::serialize(&seed).map_err(io::Error::other)?;
+            let mut bytes = bincode::serialize(&seed).map_err(io::Error::other)?;
+            bytes.push(seed.client_flags);
             let path = path(&self.directory, std::process::id(), s.id);
             let listener = UnixListener::bind(&path)?;
             Ok(Parked {
@@ -212,6 +221,8 @@ pub(in crate::server) struct Seed {
     pub db: usize,
     pub authed: bool,
     pub user: Bytes,
+    #[serde(skip)]
+    client_flags: u8,
     pub name: Option<Bytes>,
     pub members: Membership,
     pub last_journal: u64,
@@ -225,6 +236,9 @@ impl Seed {
         session.user = self.user;
         session.db = self.db;
         session.name = self.name;
+        session.no_touch = self.client_flags & 1 != 0;
+        session.reply_off = self.client_flags & 2 != 0;
+        session.skip_next = self.client_flags & 4 != 0;
         session.format = self.format;
         session.last_journal = self.last_journal;
         session.last_replication = self.last_replication;

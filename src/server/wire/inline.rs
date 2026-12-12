@@ -40,11 +40,13 @@ pub(crate) fn split_arguments(line: Bytes) -> io::Result<Vec<Bytes>> {
         let quote = line[i];
         i += 1;
         loop {
-            let c = *line.get(i).ok_or_else(bad)?;
+            let c = *line
+                .get(i)
+                .ok_or_else(|| super::invalid("unbalanced quotes in request"))?;
             i += 1;
             if c == quote {
                 if line.get(i).is_some_and(|b| !b.is_ascii_whitespace()) {
-                    return Err(bad());
+                    return Err(super::invalid("unbalanced quotes in request"));
                 }
                 break;
             }
@@ -52,7 +54,9 @@ pub(crate) fn split_arguments(line: Bytes) -> io::Result<Vec<Bytes>> {
                 word.push(c);
                 continue;
             }
-            let next = *line.get(i).ok_or_else(bad)?;
+            let next = *line
+                .get(i)
+                .ok_or_else(|| super::invalid("unbalanced quotes in request"))?;
             if quote == b'\'' && next != b'\'' {
                 word.push(c);
                 continue;

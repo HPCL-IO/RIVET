@@ -29,7 +29,19 @@ pub(in crate::server) struct Targets<'a> {
 
 pub(in crate::server) fn legacy(op: Op, name: &str) -> (bool, i64, i64, i64, Vec<&'static str>) {
     let categories = metadata::categories(name).to_vec();
-    match metadata::specs(name) {
+    let specs = metadata::specs(name);
+    if matches!(op, Op::Sort | Op::SortRo) {
+        return (true, 1, 1, 1, categories);
+    }
+    if specs.len() > 1
+        && specs
+            .iter()
+            .enumerate()
+            .all(|(i, s)| matches!(s, (Begin::Index(n), Find::Range(0, 1, 0), _) if *n == i+1))
+    {
+        return (false, 1, specs.len() as i64, 1, categories);
+    }
+    match specs {
         [(Begin::Index(first), Find::Range(last, step, 0), _)] => {
             let first = *first as i64;
             (
@@ -55,6 +67,51 @@ pub(in crate::server) fn legacy(op: Op, name: &str) -> (bool, i64, i64, i64, Vec
     }
 }
 
+pub(in crate::server) fn command_flags(
+    op: Op,
+    name: &str,
+    args: &[Bytes],
+    key: &Bytes,
+    access: Access,
+) -> &'static [&'static str] {
+    if op == Op::Set {
+        return if access == Access::Write {
+            &["OW", "update"]
+        } else {
+            &["RW", "access", "update"]
+        };
+    }
+    if op == Op::Sort || op == Op::SortRo {
+        return if access == Access::Write {
+            &["OW", "update"]
+        } else {
+            &["RO", "access"]
+        };
+    }
+    let flags = super::key_flags::spec_flags(name);
+    if flags.len() == 1 {
+        return flags[0];
+    }
+    if flags.len() > 1 {
+        let at =
+            (std::ptr::from_ref(key).addr() - args.as_ptr().addr()) / std::mem::size_of::<Bytes>();
+        for ((begin, find, _), flags) in metadata::specs(name).iter().zip(flags) {
+            if let Some(first) = start(args, *begin)
+                && let Ok((from, to, step)) = key_range(args, first, *find)
+                && (from..to).contains(&at)
+                && (at - from).is_multiple_of(step)
+            {
+                return flags;
+            }
+        }
+    }
+    match access {
+        Access::Read => &["RO", "access"],
+        Access::Write => &["OW", "update"],
+        Access::Both => &["RW", "access", "update"],
+    }
+}
+
 fn start(args: &[Bytes], begin: Begin) -> Option<usize> {
     match begin {
         Begin::Index(i) => i.checked_sub(1),
@@ -77,6 +134,37 @@ fn start(args: &[Bytes], begin: Begin) -> Option<usize> {
             }
         }
     }
+}
+
+fn key_range(args: &[Bytes], first: usize, find: Find) -> Result<(usize, usize, usize), ()> {
+    Ok(match find {
+        Find::Range(last, step, limit) => {
+            let to = if last >= 0 {
+                first
+                    .checked_add(last as usize)
+                    .and_then(|v| v.checked_add(1))
+                    .ok_or(())?
+            } else if let Some(count) = args.len().saturating_sub(first).checked_div(limit) {
+                first + count
+            } else {
+                args.len().checked_add_signed(last + 1).ok_or(())?
+            };
+            (first, to, step)
+        }
+        Find::Count(index, offset, step) => {
+            let n = args
+                .get(first + index)
+                .and_then(|a| integer(a).ok())
+                .and_then(|v| usize::try_from(v).ok())
+                .ok_or(())?;
+            let from = first + offset;
+            let to = n
+                .checked_mul(step)
+                .and_then(|v| from.checked_add(v))
+                .ok_or(())?;
+            (from, to, step)
+        }
+    })
 }
 
 pub(in crate::server) fn targets<'a>(
@@ -161,34 +249,7 @@ pub(in crate::server) fn targets<'a>(
             Op::EvalRo | Op::EvalshaRo | Op::FcallRo => access = Access::Read,
             _ => {}
         }
-        let (from, to, step) = match find {
-            Find::Range(last, step, limit) => {
-                let to = if last >= 0 {
-                    first
-                        .checked_add(last as usize)
-                        .and_then(|v| v.checked_add(1))
-                        .ok_or(())?
-                } else if let Some(count) = args.len().saturating_sub(first).checked_div(limit) {
-                    first + count
-                } else {
-                    args.len().checked_add_signed(last + 1).ok_or(())?
-                };
-                (first, to, step)
-            }
-            Find::Count(index, offset, step) => {
-                let n = args
-                    .get(first + index)
-                    .and_then(|a| integer(a).ok())
-                    .and_then(|v| usize::try_from(v).ok())
-                    .ok_or(())?;
-                let from = first + offset;
-                let to = n
-                    .checked_mul(step)
-                    .and_then(|v| from.checked_add(v))
-                    .ok_or(())?;
-                (from, to, step)
-            }
-        };
+        let (from, to, step) = key_range(args, first, find)?;
         for key in args.get(from..to).ok_or(())?.iter().step_by(step) {
             out.keys.push((key, access));
         }

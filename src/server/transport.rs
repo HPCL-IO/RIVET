@@ -460,8 +460,12 @@ fn drain_buffered(
         let mut request = match wire::request(input, native) {
             Ok(Some(request)) => request,
             Ok(None) => return Buffered::Done,
-            Err(_) => {
-                wire::encode(&Reply::error("ERR Protocol error"), session.format, output);
+            Err(error) => {
+                wire::encode(
+                    &Reply::Error(format!("ERR Protocol error: {error}")),
+                    session.format,
+                    output,
+                );
                 session.quit = true;
                 return Buffered::Done;
             }
@@ -741,6 +745,9 @@ async fn connection(
     let mut s = ConnectionSession {
         engine: db.clone(),
         session: Session {
+            no_touch: false,
+            reply_off: false,
+            skip_next: false,
             asking: false,
             id,
             addr,
@@ -813,7 +820,7 @@ async fn connection(
                 break;
             }
             output.clear();
-            if first.is_none()
+            if first.is_none() && !s.reply_off && !s.skip_next
                 && !input.is_empty() && input.len() <= 65536
                 && cluster.is_none() && endpoint.name.is_none() && router.telemetry.is_none()
             {
@@ -854,24 +861,26 @@ async fn connection(
                 let mut r = match first.take().map(|r|Ok(Some(r))).unwrap_or_else(||wire::request(&mut input, native)) {
                     Ok(Some(r)) => r,
                     Ok(None) => break,
-                    Err(_) => {
-                        wire::encode(&Reply::error("ERR Protocol error"), s.format, &mut output);
+                    Err(error) => {
+                        wire::encode(&Reply::Error(format!("ERR Protocol error: {error}")), s.format, &mut output);
                         s.quit = true;
                         break;
                     }
                 };
+                let skip = std::mem::take(&mut s.skip_next);
+                let reply_on = r.op == Op::Client && matches!(&r.args[..], [cmd, mode] if cmd.eq_ignore_ascii_case(b"REPLY") && mode.eq_ignore_ascii_case(b"ON"));
                 let mut observation = router.telemetry.as_ref().map(|t| t.observe(r.op, s.format));
                 if endpoint.name.is_some() && matches!(r.op, Op::Rvrepl | Op::Replicaof | Op::Sync | Op::Debug) {
                     if s.queue.is_some() {s.dirty=true;}
-                    wire::encode(&Reply::error("NOPERM replication control is disabled in tenant namespaces"),s.format,&mut output);continue;
+                    if !s.reply_off && !skip {wire::encode(&Reply::error("NOPERM replication control is disabled in tenant namespaces"),s.format,&mut output);}continue;
                 }
                 if let Some(tenant)=&endpoint.name && let Err(error)=super::tenants::qualify(&mut r,tenant) {
-                    wire::encode(&Reply::error(error),s.format,&mut output);continue;
+                    if !s.reply_off && !skip {wire::encode(&Reply::error(error),s.format,&mut output);}continue;
                 }
                 if let Some(rate)=&endpoint.rate && !initial && r.op!=Op::Quit
                     && let Err(error)=rate.take() {
                     if s.queue.is_some() {s.dirty=true;}
-                    wire::encode(&Reply::error(error),s.format,&mut output);continue;
+                    if !s.reply_off && !skip {wire::encode(&Reply::error(error),s.format,&mut output);}continue;
                 }
                 let redis_sync = r.op == Op::Sync;
                 let immediate = s.authed && s.queue.is_none()
@@ -921,8 +930,9 @@ async fn connection(
                     }
                 }};
                 if let Some(obs) = &mut observation { obs.failed = replies.iter().any(super::observability::failed); }
+                let replies_enabled = !s.reply_off && !s.skip_next && (!skip || reply_on && matches!(replies.as_slice(), [Reply::Simple("OK")]));
                 for reply in replies {
-                    wire::encode(&reply, s.format, &mut output);
+                    if redis_sync || replies_enabled || matches!(reply, Reply::Push(_)) { wire::encode(&reply, s.format, &mut output); }
                     if redis_sync && matches!(reply, Reply::Bulk(_)) {
                         // Legacy SYNC uses a length-prefixed RDB without the RESP bulk terminator.
                         output.truncate(output.len() - 2);
@@ -968,7 +978,7 @@ async fn connection(
                                 let (reply, revision) = result.map_err(io::Error::other)?;
                                 s.last_journal = s.last_journal.max(revision);
                                 if let Some(obs) = &mut observation {obs.failed = super::observability::failed(&reply);}
-                                wire::encode(&reply, s.format, &mut output);
+                                if replies_enabled { wire::encode(&reply, s.format, &mut output); }
                                 break;
                             }
                             _ = &mut timer => {
@@ -982,7 +992,7 @@ async fn connection(
                                     engine.acknowledgements(s.last_journal,s.last_replication)
                                 };
                                 if let Some(obs) = &mut observation {obs.failed=super::observability::failed(&reply);}
-                                wire::encode(&reply, s.format, &mut output);
+                                if replies_enabled { wire::encode(&reply, s.format, &mut output); }
                                 break;
                             }
                             _ = stop.changed() => return Ok(()),
@@ -1030,6 +1040,7 @@ async fn connection(
                     continue;
                 }
             }
+            if s.quit { break; }
             if input.is_empty() {
                 input.reserve(previous_read);
             }
