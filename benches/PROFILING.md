@@ -106,3 +106,20 @@ The static Linux server at 0c7ae643760eefd05c7e166ce516e2f813d3a26e and its symb
 | GET | 31,863,112 | 1,593 | 2,738 | −41.8% |
 
 The database storage function accounted for 50.4% of SET instructions including callees and 37.9% inside the function. The guarded lookup, command timing and tracking of reads accounted together for 64.0% of GET instructions inside the string command handler and its callees. [SET profile](results/profile-0c7ae64/set.callgrind.gz) · [GET profile](results/profile-0c7ae64/get.callgrind.gz)
+
+## Paged storage and received arguments
+
+The profile-guided executable at aa2058c1 had SHA-256 `306b0f33ce9d6d8ede5cd4442839a95b6893c74f455483300e241f8d73bc0483`. Its stripped and symbolized executable text sections both had SHA-256 `c35ce7e79300aa9a0e6a2fccaab5fcc835abb6a42652a6314f02d7e32b8c8401`. With eight connections, depth 16, 1,024 keys, 64-byte values and bounded polling disabled, Callgrind 3.24 recorded 37,625,316 instructions for 20,000 SETs and 21,589,801 for 20,000 GETs. That gives 1,881 and 1,079 instructions per request, down from 3,907 and 2,738 in RC2. On SET, database dispatch and the page update accounted for 21.2% and 18.3% of the total inside their own functions. The buffered command loop accounted for 15.7%. On GET, the loop and the database lookup accounted for 33.0% and 28.1%. [SET](results/profile-aa2058c1/set.callgrind.gz) · [GET](results/profile-aa2058c1/get.callgrind.gz)
+
+## Socket read sizes
+
+An isolated Linux process recorded the byte counts of successful `recvfrom` calls under `strace -f -s 0`. Each run used the same redis-benchmark installation, eight connections, 1,024 keys and 12,288 SETs. The figures include connection setup. The candidate reserves space for the previous read when the parsed input is empty. This allows a new network read to span a full pipeline even when the previous requests still own part of the old buffer.
+
+| Depth | Value size | Bytes received per run | Reads at aa2058c1 | Reads at 60b9a2b4 |
+|---:|---:|---:|---:|---:|
+| 1 | 256 B | 3,686,478 | 12,738 | 12,290 |
+| 16 | 64 B | 1,314,894 | 930 | 770 |
+| 64 | 64 B | 1,314,894 | 354 | 194 |
+| 64 | 256 B | 3,686,478 | 642 | 578 |
+
+At 64-byte values the new build read all 768 depth-16 pipelines and all 192 depth-64 pipelines in one read each. At depth 1 it read each of the 12,288 ordinary 300-byte request frames in one call. The CPU-affinity throughput comparisons run separately without tracing. The JSON files include the client version, executable digest and full requested-capacity and returned-length histograms. [Original buffer](results/profile-aa2058c1/aa2058c1-reads.json) · [Reserved buffer](results/profile-aa2058c1/60b9a2b4-reads.json)

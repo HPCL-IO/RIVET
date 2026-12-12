@@ -1,0 +1,110 @@
+{
+  "revision": "60b9a2b4",
+  "server_sha256": "1c7adbf1f8c1613be1a85b1f14f69843cfc56c5990b3d54fb8e1a7f3841457cf",
+  "client": "redis-benchmark 8.10.5",
+  "keyspace": 1024,
+  "connections": 8,
+  "server_worker_threads": 1,
+  "positive_reads_only": true,
+  "samples": [
+    {
+      "pipeline": 1,
+      "value_bytes": 256,
+      "requested_operations": 12288,
+      "positive_reads": 12290,
+      "bytes_received": 3686478,
+      "read_capacity": {
+        "128": 1,
+        "392": 448,
+        "692": 448,
+        "992": 448,
+        "1292": 456,
+        "1592": 456,
+        "1892": 456,
+        "2192": 456,
+        "2492": 456,
+        "2792": 456,
+        "3092": 456,
+        "3392": 456,
+        "3692": 456,
+        "3992": 456,
+        "4292": 456,
+        "4592": 456,
+        "4892": 456,
+        "5192": 456,
+        "5492": 456,
+        "5792": 456,
+        "6092": 456,
+        "6392": 456,
+        "6692": 456,
+        "6992": 456,
+        "7292": 456,
+        "7592": 456,
+        "7892": 456,
+        "8192": 457
+      },
+      "read_size": {
+        "1": 1,
+        "77": 1,
+        "300": 12288
+      }
+    },
+    {
+      "pipeline": 16,
+      "value_bytes": 64,
+      "requested_operations": 12288,
+      "positive_reads": 770,
+      "bytes_received": 1314894,
+      "read_capacity": {
+        "128": 1,
+        "3056": 192,
+        "4768": 192,
+        "6480": 192,
+        "8192": 193
+      },
+      "read_size": {
+        "1": 1,
+        "77": 1,
+        "1712": 768
+      }
+    },
+    {
+      "pipeline": 64,
+      "value_bytes": 64,
+      "requested_operations": 12288,
+      "positive_reads": 194,
+      "bytes_received": 1314894,
+      "read_capacity": {
+        "128": 1,
+        "8192": 193
+      },
+      "read_size": {
+        "1": 1,
+        "77": 1,
+        "6848": 192
+      }
+    },
+    {
+      "pipeline": 64,
+      "value_bytes": 256,
+      "requested_operations": 12288,
+      "positive_reads": 578,
+      "bytes_received": 3686478,
+      "read_capacity": {
+        "128": 1,
+        "5192": 95,
+        "8100": 384,
+        "8192": 98
+      },
+      "read_size": {
+        "1": 1,
+        "77": 1,
+        "2908": 97,
+        "5192": 95,
+        "5908": 95,
+        "8100": 192,
+        "8192": 97
+      }
+    }
+  ]
+}
