@@ -46,6 +46,7 @@ struct Engine {
     snapshot_lock: Option<std::fs::File>,
     snapshot_job: Option<persist::SnapshotJob>,
     snapshot_ok: bool,
+    saved_changes: u128,
     lastsave: i64,
     epoch: i64,
     started: Instant,
@@ -106,6 +107,7 @@ impl Engine {
             snapshot_lock: cfg.snapshot.as_deref().map(persist::lock).transpose()?,
             snapshot_job: None,
             snapshot_ok: true,
+            saved_changes: 0,
             lastsave: epoch / 1000,
             epoch,
             started: Instant::now(),
@@ -129,6 +131,7 @@ impl Engine {
         e.functions = functions::Catalog::recover(&e.dbs[functions::CATALOG_DB])
             .map_err(std::io::Error::other)?;
         e.functions.publish_counts(&e.running);
+        e.saved_changes = e.total_changes();
         Ok(e)
     }
     fn now(&self) -> i64 {

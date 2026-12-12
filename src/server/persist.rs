@@ -96,7 +96,9 @@ pub(super) fn write_snapshot(
     now: i64,
     replace: bool,
 ) -> io::Result<()> {
-    Snapshot::capture(engine, now).write(path, replace)?;
+    let snapshot = Snapshot::capture(engine, now);
+    snapshot.write(path, replace)?;
+    engine.saved_changes = snapshot.changes;
     engine.lastsave = now / 1000;
     Ok(())
 }
@@ -110,6 +112,7 @@ struct Snapshot {
     dbs: Vec<SnapshotDb>,
     key: Option<Key>,
     now: i64,
+    changes: u128,
 }
 
 impl Snapshot {
@@ -126,6 +129,7 @@ impl Snapshot {
             dbs,
             key: engine.storage_key.clone(),
             now,
+            changes: engine.total_changes(),
         }
     }
 
@@ -182,9 +186,12 @@ impl Snapshot {
     }
 }
 
-pub(super) type SnapshotJob = tokio::sync::watch::Receiver<Option<Result<i64, String>>>;
+pub(super) type SnapshotJob = tokio::sync::watch::Receiver<Option<Result<(i64, u128), String>>>;
 
 impl Engine {
+    pub(super) fn total_changes(&self) -> u128 {
+        self.dbs.iter().map(|db| u128::from(db.data.revision)).sum()
+    }
     pub(super) fn reap_snapshot(&mut self) {
         if let Some(job) = &self.snapshot_job {
             if job.borrow().is_none() && job.has_changed().is_ok() {
@@ -192,8 +199,9 @@ impl Engine {
             }
             let outcome = job.borrow().clone();
             match outcome {
-                Some(Ok(time)) => {
+                Some(Ok((time, changes))) => {
                     self.lastsave = time;
+                    self.saved_changes = changes;
                     self.snapshot_ok = true;
                 }
                 Some(Err(_)) => self.snapshot_ok = false,
@@ -229,7 +237,10 @@ impl Engine {
                 let result = snapshot.write(&path, true);
                 drop(lock);
                 let (outcome, response) = match result {
-                    Ok(()) => (Ok(snapshot.now / 1000), super::Reply::ok()),
+                    Ok(()) => (
+                        Ok((snapshot.now / 1000, snapshot.changes)),
+                        super::Reply::ok(),
+                    ),
                     Err(error) => {
                         eprintln!("snapshot write failed: {error}");
                         (

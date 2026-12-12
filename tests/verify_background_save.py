@@ -45,6 +45,7 @@ def verify(server, root):
         c.select(3)
         c.set("db3", "before")
         c.select(0)
+        assert c.info("persistence")["rdb_changes_since_last_save"] > 0
         c.bgsave()
         assert c.info("persistence")["rdb_bgsave_in_progress"] == 1
         try:
@@ -63,6 +64,7 @@ def verify(server, root):
         assert c.info("persistence")["rdb_bgsave_in_progress"] == 1
         wait_for(lambda: not c.info("persistence")["rdb_bgsave_in_progress"], [child], 120)
         assert c.info("persistence")["rdb_last_bgsave_status"] == "ok"
+        assert c.info("persistence")["rdb_changes_since_last_save"] == 5
         shutil.copyfile(snapshot, copy)
         with ThreadPoolExecutor(max_workers=1) as pool:
             pending = pool.submit(c.save)
@@ -70,6 +72,7 @@ def verify(server, root):
             assert c.get("version") == b"after"
             assert pending.result(120)
         assert snapshot.stat().st_size < copy.stat().st_size
+        assert c.info("persistence")["rdb_changes_since_last_save"] == 0
         published = root / "published.rvt"
         snapshot.rename(published)
         snapshot.mkdir()

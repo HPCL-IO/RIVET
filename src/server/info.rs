@@ -46,6 +46,12 @@ impl Engine {
                 self.lastsave, i32::from(self.snapshot_job.is_some()), if self.snapshot_ok { "ok" } else { "err" }
             )
             .unwrap();
+            write!(
+                out,
+                "rdb_changes_since_last_save:{}\r\n",
+                self.total_changes().saturating_sub(self.saved_changes)
+            )
+            .unwrap();
             write!(out, "aof_enabled:{}\r\n", i32::from(self.journal.is_some())).unwrap();
             if let Some(log) = &self.journal {
                 write!(
