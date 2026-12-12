@@ -2,6 +2,8 @@
 
 The server used CPU 4. Four stock Redis Benchmark threads shared guest CPUs 6, 8, 10 and 12, each representing a different physical core ID in the guest. Each case used eight or 128 connections and a 300 µs bounded poll budget for both RC3 and the minimal epoll server. Six fresh server processes per participant covered all six positions per depth. Every tested key was read and checked in full after each SET and GET interval. SET and GET order alternated by round. The raw files contain separate user time, system time, voluntary context switches and involuntary context switches for server and client. Percentages refer to one logical CPU and may exceed 100% for the client.
 
+Redis Benchmark 8.10.5 allows a multithreaded event loop to exit from its 250 ms throughput callback after the request target has been reached. This affects the elapsed time in CSV throughput even when output is quiet. For the 144 short P16 and P64 intervals below, the elapsed duration inferred from the client's request count and rate was within 4.0 ms of a multiple of 250 ms. Short runs therefore lack the resolution to rank servers whose elapsed times fall on the same tick. The latency histograms and measured user/system CPU remain separate observations. [Redis Benchmark source](https://github.com/redis/redis/blob/8.10.5/src/redis-benchmark.c#L1592-L1606)
+
 ## P16, 8 connections, 1,000,000 requests per command
 
 Each load thread served 2 connections. Throughput and p99 are medians across six rounds. [Complete raw sample](../results/ryzen-7945hx/threaded-c8-deep.json)
@@ -65,3 +67,35 @@ Each load thread served 2 connections. Throughput and p99 are medians across six
 RC3 processed 998,068 SET/s. Its margin against Redis, the fastest peer at 998,068/s, was +0.0%. The minimal epoll loop differed from RC3 by +0.0%.
 
 RC3 processed 998,068 GET/s. Its margin against Valkey, the fastest peer at 998,068/s, was +0.0%. The minimal epoll loop differed from RC3 by +0.0%.
+
+## P1, 8 connections, 200,000 requests per command
+
+Each load thread served 2 connections. Throughput and p99 are medians across six rounds. [Complete raw sample](../results/ryzen-7945hx/threaded-c8-p1.json)
+
+| Server | SET/s [min–max] | SET p99 (ms) | GET/s [min–max] | GET p99 (ms) |
+|---|---:|---:|---:|---:|
+| RC3 | 44,425 [42,079–47,037] | 0.259 | 44,425 [44,425–47,037] | 0.255 |
+| Minimal epoll/C ABI | 44,425 [44,425–47,037] | 0.259 | 44,425 [44,415–47,037] | 0.255 |
+| Redis | 38,077 [38,073–39,984] | 0.323 | 38,073 [36,344–39,976] | 0.319 |
+| Valkey | 38,081 [38,073–38,081] | 0.327 | 38,081 [38,073–39,976] | 0.319 |
+| Dragonfly | 38,077 [38,073–39,976] | 0.319 | 38,073 [38,073–39,984] | 0.315 |
+| Dragonfly epoll 300 µs | 38,073 [36,344–39,976] | 0.323 | 38,081 [38,073–39,984] | 0.319 |
+
+| Server | Operation | Server user/system CPU | Client user/system CPU | Server voluntary/involuntary switches per 1k | Client voluntary/involuntary switches per 1k |
+|---|---|---:|---:|---:|---:|
+| RC3 | SET | 53%/44% | 15%/81% | 0.04/0.16 | 726.81/0.04 |
+| RC3 | GET | 52%/43% | 17%/83% | 0.04/0.15 | 737.70/0.03 |
+| Minimal epoll/C ABI | SET | 28%/69% | 16%/83% | 0.03/0.14 | 738.40/0.02 |
+| Minimal epoll/C ABI | GET | 27%/69% | 18%/84% | 0.03/0.15 | 728.71/0.02 |
+| Redis | SET | 16%/32% | 12%/67% | 286.45/0.04 | 725.86/0.02 |
+| Redis | GET | 15%/33% | 15%/68% | 290.54/0.04 | 730.90/0.02 |
+| Valkey | SET | 15%/32% | 12%/67% | 286.00/0.03 | 715.33/0.02 |
+| Valkey | GET | 14%/32% | 14%/66% | 281.97/0.02 | 734.03/0.01 |
+| Dragonfly | SET | 21%/35% | 14%/69% | 246.72/0.06 | 744.60/0.02 |
+| Dragonfly | GET | 19%/36% | 15%/72% | 252.98/0.05 | 749.32/0.02 |
+| Dragonfly epoll 300 µs | SET | 21%/35% | 14%/68% | 249.90/0.07 | 740.15/0.02 |
+| Dragonfly epoll 300 µs | GET | 20%/36% | 13%/66% | 252.63/0.05 | 742.13/0.01 |
+
+RC3 processed 44,425 SET/s. Its margin against Valkey, the fastest peer at 38,081/s, was +16.7%. The minimal epoll loop differed from RC3 by +0.0%.
+
+RC3 processed 44,425 GET/s. Its margin against Valkey, the fastest peer at 38,081/s, was +16.7%. The minimal epoll loop differed from RC3 by +0.0%.
