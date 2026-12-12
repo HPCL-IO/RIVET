@@ -49,8 +49,8 @@ def expect_error(action, word=None):
         raise AssertionError("expected an error")
 
 
-def client(rp, db=0):
-    return redis.Redis(port=rp, db=db, protocol=3, socket_timeout=4, single_connection_client=True)
+def client(rp, db=0, timeout=4):
+    return redis.Redis(port=rp, db=db, protocol=3, socket_timeout=timeout, single_connection_client=True)
 
 
 def exercise(db):
@@ -187,7 +187,10 @@ def check_sandbox(db):
 
 def kill_while_running(rp, control):
     control.function_load(("#!lua name=Timing\nredis.register_function('timed', function() " + LOOP + " end)").encode())
-    with client(rp) as worker, ThreadPoolExecutor(1) as pool:
+    # Once a script has written, only the server deadline can end the loop.
+    # Keep the socket open for that deadline in either admission profile.
+    timeout_ms = int(control.config_get("rivet-script-timeout-ms")["rivet-script-timeout-ms"])
+    with client(rp, timeout=timeout_ms / 1000 + 4) as worker, ThreadPoolExecutor(1) as pool:
         assert worker.ping()
         for family, command, wrote in [
             ("SCRIPT", ("EVAL", LOOP, 0), False),
