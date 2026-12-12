@@ -8,12 +8,12 @@ import tempfile
 import time
 
 
-def child(cmd, cpu, seed, output, gate, ready):
+def child(cmd, cpu, seed, output, errors, gate, ready):
     try:
         os.close(gate[1])
         os.close(ready[0])
         os.dup2(output.fileno(), 1)
-        os.dup2(output.fileno(), 2)
+        os.dup2(errors.fileno(), 2)
         os.sched_setaffinity(0, {cpu})
         os.write(ready[1], b"r")
         os.close(ready[1])
@@ -41,11 +41,12 @@ def run_clients(cmd, cpus, first_seed, timeout=180):
         try:
             for i, cpu in enumerate(cpus):
                 stream = stack.enter_context(tempfile.TemporaryFile())
+                errors = stack.enter_context(tempfile.TemporaryFile())
                 seed = first_seed + i
                 pid = os.fork()
                 if pid == 0:
-                    child(cmd, cpu, seed, stream, gate, ready)
-                children[pid] = (cpu, seed, stream)
+                    child(cmd, cpu, seed, stream, errors, gate, ready)
+                children[pid] = (cpu, seed, stream, errors)
                 fd = os.pidfd_open(pid)
                 stack.callback(os.close, fd)
                 poller.register(fd, selectors.EVENT_READ, pid)
@@ -71,14 +72,18 @@ def run_clients(cmd, cpus, first_seed, timeout=180):
                     pid = event.data
                     poller.unregister(event.fd)
                     _, status, usage = os.wait4(pid, 0)
-                    cpu, seed, stream = children.pop(pid)
+                    cpu, seed, stream, errors = children.pop(pid)
                     stream.seek(0)
                     stdout = stream.read().decode()
+                    errors.seek(0)
+                    stderr = errors.read().decode()
                     if status:
-                        raise RuntimeError(f"Client on CPU {cpu} exited with status {status}: {stdout}")
+                        raise RuntimeError(f"Client on CPU {cpu} exited with status {status}: {stderr}{stdout}")
                     results[cpu] = dict(cpu=cpu, seed=seed, wall_ns=end - start, stdout=stdout,
                                         user_s=usage.ru_utime, system_s=usage.ru_stime,
                                         voluntary_switches=usage.ru_nvcsw, involuntary_switches=usage.ru_nivcsw)
+                    if stderr:
+                        results[cpu]["stderr"] = stderr
             return [results[cpu] for cpu in cpus], end - start
         finally:
             for pid in children:
