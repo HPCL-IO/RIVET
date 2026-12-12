@@ -502,7 +502,6 @@ async fn write(stream: &mut (impl AsyncWrite + Unpin), b: &[u8]) -> io::Result<(
         stream.flush().await
     };
     tokio::pin!(send);
-    // A writable stream ordinarily accepts the reply in the first poll.
     let first = std::future::poll_fn(|cx| std::task::Poll::Ready(send.as_mut().poll(cx))).await;
     match first {
         std::task::Poll::Ready(result) => result,
@@ -543,8 +542,6 @@ impl NetworkActivity {
     }
 }
 
-// A deferred yield turns the single-threaded reactor without sleeping. Once
-// the socket burst ends, the next read wakes the task through a stored permit.
 async fn poll_after_io(activity: Arc<NetworkActivity>, mut stop: watch::Receiver<bool>) {
     loop {
         tokio::select! {
