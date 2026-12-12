@@ -171,11 +171,26 @@ impl Engine {
             db.memory_bytes = enabled.then(|| db.bytes_used());
         }
     }
+    pub(super) fn tenant_remaining(&self) -> Option<u64> {
+        self.tenant_rate.as_ref().map(|_| {
+            self.admin
+                .memory_limit()
+                .0
+                .saturating_sub(self.live_bytes())
+        })
+    }
     pub(super) fn live_bytes(&self) -> u64 {
+        let metadata = if self.tenant_rate.is_some() {
+            self.functions
+                .memory_bytes()
+                .saturating_add(self.script_bytes as u64)
+        } else {
+            0
+        };
         self.dbs[..16]
             .iter()
             .map(Db::bytes_used)
-            .fold(0, u64::saturating_add)
+            .fold(metadata, u64::saturating_add)
     }
     pub(super) fn enforce_memory(&mut self, before: u64) -> Result<(), &'static str> {
         let (limit, policy) = self.admin.memory_limit();

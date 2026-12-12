@@ -46,6 +46,7 @@ jobs:
           trap 'docker rm -f rivet-functions-reference' EXIT
           "$RUNNER_TEMP/rivet-functions/bin/python" tests/verify_functions.py --server target/debug/rivet-server --disposable-redis-port 16379
           "$RUNNER_TEMP/rivet-functions/bin/python" tests/verify_acl.py --server target/debug/rivet-server --disposable-redis-port 16379
+          "$RUNNER_TEMP/rivet-functions/bin/python" tests/verify_tenants.py --server target/debug/rivet-server
       - name: Embedded C ABI
         if: runner.os == 'Linux'
         run: |

@@ -340,12 +340,16 @@ struct Event {
     context: &'static str,
     addr: SocketAddr,
 }
+struct Audit {
+    file: Mutex<File>,
+    _lock: File,
+}
 pub(super) struct Registry {
     users: RwLock<BTreeMap<Bytes, Arc<User>>>,
     sessions: Mutex<BTreeMap<u64, Bytes>>,
     log: Mutex<(i64, VecDeque<Event>)>,
     path: Option<PathBuf>,
-    audit: Option<Mutex<File>>,
+    audit: Option<Audit>,
 }
 impl Registry {
     pub fn new(cfg: &super::Config) -> io::Result<Self> {
@@ -377,7 +381,11 @@ impl Registry {
                     use std::os::unix::fs::OpenOptionsExt;
                     opts.mode(0o600);
                 }
-                opts.open(path).map(Mutex::new)
+                let lock = super::persist::lock(path)?;
+                Ok::<_, io::Error>(Audit {
+                    file: Mutex::new(opts.open(path)?),
+                    _lock: lock,
+                })
             })
             .transpose()?;
         Ok(Self {
@@ -390,6 +398,26 @@ impl Registry {
     }
     fn valid_name(name: &[u8]) -> bool {
         !name.is_empty() && name.len() <= 512 && name.iter().all(u8::is_ascii_graphic)
+    }
+    pub fn credentials(&self, user: &Bytes, password: &[u8], addr: SocketAddr) -> bool {
+        if self
+            .users
+            .read()
+            .get(user)
+            .is_some_and(|u| u.accepts(password))
+        {
+            return true;
+        }
+        self.denied(
+            user,
+            "toplevel",
+            addr,
+            Denial {
+                reason: "auth",
+                object: Bytes::from_static(b"AUTH"),
+            },
+        );
+        false
     }
     pub fn default_open(&self) -> bool {
         self.users
@@ -480,6 +508,13 @@ impl Registry {
                 .keys
                 .iter()
                 .any(|(m, p)| *m == keys::Access::Both && p.as_ref() == b"*");
+            if cmd == "rvbackup" && !unrestricted {
+                denial = Denial {
+                    reason: "key",
+                    object: Bytes::from_static(b"*"),
+                };
+                continue;
+            }
             if (!unrestricted || !sel.channels.iter().any(|p| p.as_ref() == b"*"))
                 && metadata::NAMES.binary_search(&cmd.as_str()).is_err()
             {
@@ -589,12 +624,12 @@ impl Registry {
         {
             return Ok(());
         }
-        let mut output = file.lock();
+        let mut output = file.file.lock();
         serde_json::to_writer(
             &mut *output,
             &serde_json::json!({"timestamp_ms":millis(),"user":String::from_utf8_lossy(&s.user),"command":cmd,"client_id":s.id,"address":s.addr.to_string(),"outcome":outcome}),
         )?;
         output.write_all(b"\n")?;
-        output.flush()
+        output.sync_data()
     }
 }

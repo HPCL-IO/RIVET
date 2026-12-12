@@ -1,7 +1,7 @@
 use super::{
     Engine, ServerTls, Session,
     pubsub::{Delivery, Peer},
-    scripts::Running,
+    tenants::Router,
     wire::{self, Format, Op, Reply, Request},
 };
 use bytes::{BufMut, Bytes, BytesMut};
@@ -15,7 +15,9 @@ use tokio::{
     task::JoinSet,
     time::{self, timeout},
 };
+#[derive(Clone)]
 pub struct Config {
+    pub tenants_file: Option<PathBuf>,
     pub redis_bind: SocketAddr,
     pub native_bind: SocketAddr,
     pub password: Option<Bytes>,
@@ -33,6 +35,7 @@ pub struct Config {
 impl Default for Config {
     fn default() -> Self {
         Self {
+            tenants_file: None,
             redis_bind: ([127, 0, 0, 1], 6379).into(),
             native_bind: ([127, 0, 0, 1], 6380).into(),
             password: None,
@@ -91,11 +94,7 @@ async fn listen(
         Some(settings) => Some(settings.start(stop.subscribe(), &mut tasks).await?),
         None => None,
     };
-    let db = Arc::new(Mutex::new(Engine::new(&cfg)?));
-    let control = {
-        let engine = db.lock();
-        (engine.running.clone(), engine.acl.clone())
-    };
+    let router = Arc::new(Router::open(&cfg)?);
     let redis = TcpListener::bind(cfg.redis_bind).await?;
     let native = TcpListener::bind(cfg.native_bind).await?;
     eprintln!(
@@ -118,27 +117,33 @@ async fn listen(
         let (conn, native) = tokio::select! {
             _ = &mut shutdown => break,
             _ = expire.tick() => {
-                let Some(mut engine) = db.try_lock() else {continue;};
-                let now = engine.now();
-                for space in &mut engine.dbs {
-                    space.expire_due(now, 128);
-                }
-                let completed = engine.wake_waiters(true,0,now);
-                let rev = engine.commit_journal()?.unwrap_or(0);
-                for (tx, reply) in completed {
-                    let _ = tx.send((reply, rev));
+                for endpoint in router.endpoints() {
+                    let Some(mut engine) = endpoint.engine.try_lock() else { continue };
+                    let now = engine.now();
+                    for space in &mut engine.dbs {
+                        space.expire_due(now, 128);
+                    }
+                    let completed = engine.wake_waiters(true, 0, now);
+                    let revision = engine.commit_journal()?.unwrap_or(0);
+                    for (tx, reply) in completed {
+                        let _ = tx.send((reply, revision));
+                    }
                 }
                 continue;
             }
-            _ = sync.tick(), if cfg.journal.is_some() && cfg.journal_fsync == super::Fsync::Everysec => {
-                acquire(&db).await.sync_journal()?;
+            _ = sync.tick(), if router.endpoints().any(|e| e.sync) => {
+                for endpoint in router.endpoints().filter(|e| e.sync) {
+                    acquire(&endpoint.engine).await.sync_journal()?;
+                }
                 continue;
             }
-            _ = save.tick(), if cfg.snapshot.is_some() => {
-                let mut engine = acquire(&db).await;
-                engine.reap_snapshot();
-                if engine.snapshot_job.is_none() && let Err(error) = engine.start_snapshot() {
-                    eprintln!("cannot start snapshot: {error}");
+            _ = save.tick(), if router.endpoints().any(|e|e.save) => {
+                for endpoint in router.endpoints().filter(|e| e.save) {
+                    let mut engine = acquire(&endpoint.engine).await;
+                    engine.reap_snapshot();
+                    if engine.snapshot_job.is_none() && let Err(error) = engine.start_snapshot() {
+                        eprintln!("cannot start snapshot: {error}");
+                    }
                 }
                 continue;
             }
@@ -150,8 +155,7 @@ async fn listen(
             drop(conn);
             continue;
         };
-        let db = db.clone();
-        let control = control.clone();
+        let router = router.clone();
         let mut shutdown = stop.subscribe();
         let tls = tls.as_ref().map(|receiver| receiver.borrow().clone());
         id += 1;
@@ -167,25 +171,28 @@ async fn listen(
                     _ = shutdown.changed() => {}
                     result = handshake => {
                         if let Ok(Ok(stream)) = result {
-                            let _ = connection(stream, db, control, native, id, conn.1, shutdown).await;
+                            let _ = connection(stream, router, native, id, conn.1, shutdown).await;
                         }
                     }
                 }
             } else {
-                let _ = connection(stream, db, control, native, id, conn.1, shutdown).await;
+                let _ = connection(stream, router, native, id, conn.1, shutdown).await;
             }
         });
     }
     stop.send_replace(true);
     while tasks.join_next().await.is_some() {}
-    if cfg.snapshot.is_some() {
-        let pending = db.lock().snapshot_job.clone();
-        if let Some(mut job) = pending {
-            let _ = job.wait_for(Option::is_some).await;
+    for endpoint in router.endpoints() {
+        let db = &endpoint.engine;
+        if endpoint.save {
+            let pending = db.lock().snapshot_job.clone();
+            if let Some(mut job) = pending {
+                let _ = job.wait_for(Option::is_some).await;
+            }
+            db.lock().save()?;
         }
-        db.lock().save()?;
+        db.lock().sync_journal()?;
     }
-    db.lock().sync_journal()?;
     Ok(())
 }
 async fn acquire(db: &Mutex<Engine>) -> parking_lot::MutexGuard<'_, Engine> {
@@ -249,6 +256,23 @@ fn runs_lua(r: &Request) -> bool {
             .is_some_and(|s| s.eq_ignore_ascii_case(b"LOAD") || s.eq_ignore_ascii_case(b"RESTORE"))
 }
 
+async fn reject(
+    stream: &mut (impl AsyncWrite + Unpin),
+    native: bool,
+    message: &str,
+) -> io::Result<()> {
+    let mut bytes = Vec::new();
+    wire::encode(
+        &Reply::error(message),
+        if native {
+            Format::Native
+        } else {
+            Format::Resp2
+        },
+        &mut bytes,
+    );
+    write(stream, &bytes).await
+}
 async fn write(stream: &mut (impl AsyncWrite + Unpin), b: &[u8]) -> io::Result<()> {
     timeout(Duration::from_secs(5), async {
         stream.write_all(b).await?;
@@ -259,8 +283,7 @@ async fn write(stream: &mut (impl AsyncWrite + Unpin), b: &[u8]) -> io::Result<(
 }
 async fn connection(
     mut stream: impl AsyncRead + AsyncWrite + Unpin,
-    db: Arc<Mutex<Engine>>,
-    control: (Arc<Running>, Arc<super::acl::Registry>),
+    router: Arc<Router>,
     native: bool,
     id: u64,
     addr: SocketAddr,
@@ -275,6 +298,51 @@ async fn connection(
             return Err(io::Error::other("invalid native protocol version"));
         }
     }
+    let mut input = BytesMut::with_capacity(8192);
+    let mut first = None;
+    let endpoint = if router.shared() {
+        let read = async {
+            loop {
+                if let Some(request) = wire::request(&mut input, native)? {
+                    return Ok::<_, io::Error>(request);
+                }
+                let mut buffer = (&mut input).limit(8192);
+                if stream.read_buf(&mut buffer).await? == 0 {
+                    return Err(io::Error::new(
+                        io::ErrorKind::UnexpectedEof,
+                        "incomplete first command",
+                    ));
+                }
+            }
+        };
+        let mut request = tokio::select! {
+            _=stop.changed()=>return Ok(()),
+            v=timeout(Duration::from_secs(5),read)=>v.map_err(io::Error::other)??,
+        };
+        let selected = match router.select(&mut request, addr) {
+            Ok(endpoint) => endpoint,
+            Err(error) => {
+                reject(&mut stream, native, error).await?;
+                return Ok(());
+            }
+        };
+        first = Some(request);
+        selected
+    } else {
+        router.root.clone()
+    };
+    let _tenant_connection = match &endpoint.slots {
+        Some(slots) => match slots.clone().try_acquire_owned() {
+            Ok(permit) => Some(permit),
+            Err(_) => {
+                reject(&mut stream, native, "ERR tenant connection quota reached").await?;
+                return Ok(());
+            }
+        },
+        None => None,
+    };
+    let db = endpoint.engine.clone();
+    let control = (&endpoint.running, &endpoint.acl);
     let (tx, mut pushes) = mpsc::channel::<Delivery>(256);
     let (close, mut slow) = watch::channel(false);
     let peer = Peer {
@@ -319,7 +387,6 @@ async fn connection(
         },
     };
     let result = async {
-        let mut input = BytesMut::with_capacity(8192);
         let mut output = Vec::with_capacity(8192);
         loop {
             if *stop.borrow() || *slow.borrow() {
@@ -327,7 +394,8 @@ async fn connection(
             }
             output.clear();
             for _ in 0..128 {
-                let r = match wire::request(&mut input, native) {
+                let initial=first.is_some();
+                let mut r = match first.take().map(|r|Ok(Some(r))).unwrap_or_else(||wire::request(&mut input, native)) {
                     Ok(Some(r)) => r,
                     Ok(None) => break,
                     Err(_) => {
@@ -336,6 +404,18 @@ async fn connection(
                         break;
                     }
                 };
+                if endpoint.name.is_some() && (r.op.name().eq_ignore_ascii_case("rvrepl") || r.op.name().eq_ignore_ascii_case("replicaof")) {
+                    if s.queue.is_some(){s.dirty=true;}
+                    wire::encode(&Reply::error("NOPERM replication control is disabled in tenant namespaces"),s.format,&mut output);continue;
+                }
+                if let Some(tenant)=&endpoint.name && let Err(error)=super::tenants::qualify(&mut r,tenant) {
+                    wire::encode(&Reply::error(error),s.format,&mut output);continue;
+                }
+                if let Some(rate)=&endpoint.rate && !initial && r.op!=Op::Quit
+                    && let Err(error)=rate.take() {
+                    if s.queue.is_some() {s.dirty=true;}
+                    wire::encode(&Reply::error(error),s.format,&mut output);continue;
+                }
                 let immediate = s.authed && s.queue.is_none()
                     && (s.format != Format::Resp2 || s.members.count() == 0)
                     && matches!(r.op, Op::Script | Op::Function) && r.args.len() == 1;

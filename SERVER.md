@@ -22,6 +22,7 @@ On PowerShell use `.\rivet-server.exe` and `.\rivet-cli.exe`. Build from source 
 | RIVET_PASSWORD | unset | Shared default-user password, also supported by the native CLI |
 | RIVET_ACL_FILE | unset | Existing Redis-style user rules file. It supplies the default and named accounts when configured. |
 | RIVET_AUDIT_LOG | unset | Append-only JSON Lines file for administrator requests and permission denials on those operations. |
+| RIVET_TENANTS_FILE | unset | JSON manifest for tenant namespaces, storage and quotas on the two shared listeners. |
 | RIVET_RING_CAPACITY | 4096 | Retained mutations per logical database |
 | RIVET_MAX_CLIENTS | 4096 | Concurrent connections across both ports |
 | RIVET_SNAPSHOT | unset | File for data, types and absolute TTLs. Its parent directory must exist and be writable. |
@@ -47,6 +48,31 @@ Include a `default` account in the file. Apply live changes with `ACL SETUSER` a
 Command rules accept categories such as `+@read`, explicit commands, and subcommands such as `+client|id`. Prefix a key pattern with `%R~` or `%W~` for read or write access. Each parenthesized selector can specify an independent combination of commands, keys and channels. Pattern subscriptions require an explicitly permitted pattern or `&*`. Whole-database scans and change feeds require access to the whole keyspace. Transactions recheck queued commands before execution. Scripts and function callbacks use the caller's permissions for each data command.
 
 `ACL LOG` retains the 128 latest permission denials and authentication failures. `ACL LOG RESET` clears them. `RIVET_AUDIT_LOG` records admission decisions for administrator requests with a timestamp, user, client address, client ID and command name. The recorded fields omit arguments and credentials. A log write failure rejects the administrator request.
+
+### Tenant namespaces
+
+The first `AUTH tenant/user password` or `HELLO 3 AUTH tenant/user password` on a new RESP or RVT/1 connection selects a tenant. Connections using unqualified names enter the primary namespace. Open a new connection to switch tenants. Each tenant has 16 logical databases and its own ACL, keyspace, revision feeds, Pub/Sub channels, functions, script cache, runtime settings, audit trail, snapshot and journal.
+
+Set `RIVET_TENANTS_FILE` to a JSON file. Relative paths resolve from the manifest directory. Create the tenant ACL file before startup and define its `default` account and named users. The server creates each tenant's storage directory and checks that mutable files are distinct across namespaces.
+
+~~~json
+{
+  "tenants": [
+    {
+      "name": "inventory",
+      "directory": "data/inventory",
+      "acl_file": "accounts/inventory.acl",
+      "memory_bytes": 67108864,
+      "ops_per_second": 5000,
+      "max_connections": 80
+    }
+  ]
+}
+~~~
+
+`max_connections` covers both protocols. The process-wide `RIVET_MAX_CLIENTS` also applies. `ops_per_second` sets the refill rate and one-second burst capacity of a bucket shared by the tenant's clients. Each client command consumes one token after initial authentication, as does each command issued through Lua. `QUIT` always works. A depleted bucket returns `BUSY`.
+
+`memory_bytes` caps the accounted dataset, script source cache and persistent Lua library heaps. Tenant scripts receive a Lua allocation limit based on the remaining quota. The memory ceiling follows the server's object accounting. Network buffers, retained revision history, allocator overhead and snapshot I/O also consume process memory. `CONFIG SET maxmemory` can lower the effective limit within the tenant ceiling. Each namespace inherits the server's fsync policy, snapshot interval and optional storage encryption key. Primary/replica synchronization covers the primary namespace. Tenant endpoints support local snapshots, effect journals and backups.
 
 ### TLS and client certificates
 
@@ -259,6 +285,7 @@ python tests/verify_field_expiry.py --server target/release/rivet-server --refer
 python tests/verify_functions.py --server target/release/rivet-server --disposable-redis-port 16379
 python tests/verify_elements.py --server target/release/rivet-server --cli target/release/rivet-cli
 python tests/verify_acl.py --server target/release/rivet-server --disposable-redis-port 16379
+python tests/verify_tenants.py --server target/release/rivet-server
 ~~~
 
 The migration test requires a **disposable** Redis 7+ on loopback, with empty databases 13 and 14. The network test runs two LiveKit nodes, a RIVET instance and clients on temporary local ports, and verifies the room lifecycle through both nodes.
@@ -283,10 +310,10 @@ Release measurements on Windows x64, Intel Core i9-10900KF, loopback TCP, with s
 
 | Operation | Pipeline depth | RESP2 ops/s | RVT/1 ops/s | RESP2 p99 per batch | RVT/1 p99 per batch |
 |---|---:|---:|---:|---:|---:|
-| SET | 1 | 36,803 | 37,343 | 68.1 ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Âµs | 77.8 ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Âµs |
-| GET | 1 | 36,922 | 37,819 | 63.3 ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Âµs | 59.8 ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Âµs |
-| SET | 64 | 882,609 | 995,367 | 124.9 ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Âµs | 119.8 ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Âµs |
-| GET | 64 | 1,209,547 | 1,396,497 | 106.6 ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Âµs | 101.2 ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Âµs |
+| SET | 1 | 36,803 | 37,343 | 68.1 ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Âµs | 77.8 ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Âµs |
+| GET | 1 | 36,922 | 37,819 | 63.3 ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Âµs | 59.8 ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Âµs |
+| SET | 64 | 882,609 | 995,367 | 124.9 ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Âµs | 119.8 ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Âµs |
+| GET | 64 | 1,209,547 | 1,396,497 | 106.6 ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Âµs | 101.2 ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Âµs |
 
 Both listeners used the same RIVET release engine. Redis 7.2.11 served as the independent reference for compatibility and bidirectional migration.
 ### Standalone server comparison

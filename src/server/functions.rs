@@ -194,6 +194,12 @@ impl Library {
 #[derive(Default, Clone)]
 pub(super) struct Catalog(BTreeMap<String, Arc<Library>>);
 impl Catalog {
+    pub fn memory_bytes(&self) -> u64 {
+        self.0
+            .values()
+            .map(|lib| (lib.vm.lua.used_memory() as u64).saturating_add(lib.source.len() as u64))
+            .fold(0, u64::saturating_add)
+    }
     pub fn publish_counts(&self, running: &super::scripts::Running) {
         running.catalog(
             self.0.len(),
@@ -262,7 +268,12 @@ impl Catalog {
 }
 
 impl Engine {
-    fn install_catalog(&mut self, next: Catalog) {
+    fn install_catalog(&mut self, next: Catalog) -> Result<(), String> {
+        if let Some(free) = self.tenant_remaining()
+            && next.memory_bytes() > free.saturating_add(self.functions.memory_bytes())
+        {
+            return Err("OOM function catalog exceeds the tenant memory quota".into());
+        }
         let db = &mut self.dbs[CATALOG_DB];
         for name in self.functions.0.keys().filter(|k| !next.0.contains_key(*k)) {
             db.delete(&Bytes::copy_from_slice(name.as_bytes()));
@@ -283,6 +294,7 @@ impl Engine {
         }
         next.publish_counts(&self.running);
         self.functions = next;
+        Ok(())
     }
     pub(super) fn function_command(&mut self, a: &[Bytes]) -> Result<Reply, String> {
         match a {
@@ -296,14 +308,14 @@ impl Engine {
                 let reply = Reply::Bulk(lib.name.clone().into());
                 let mut next = self.functions.clone();
                 next.insert(Arc::new(lib), replace)?;
-                self.install_catalog(next);
+                self.install_catalog(next)?;
                 Ok(reply)
             }
             [cmd, n] if eq(cmd, b"DELETE") => {
                 let key = name(n).map_err(|_| "ERR Library not found")?;
                 let mut next = self.functions.clone();
                 next.0.remove(&key).ok_or("ERR Library not found")?;
-                self.install_catalog(next);
+                self.install_catalog(next)?;
                 Ok(Reply::ok())
             }
             [cmd, opts @ ..]
@@ -312,7 +324,7 @@ impl Engine {
                         || opts.len() == 1
                             && (eq(&opts[0], b"SYNC") || eq(&opts[0], b"ASYNC"))) =>
             {
-                self.install_catalog(Catalog::default());
+                self.install_catalog(Catalog::default())?;
                 Ok(Reply::ok())
             }
             [cmd] if eq(cmd, b"DUMP") => Ok(Reply::Bulk(dump::encode(
@@ -344,7 +356,7 @@ impl Engine {
                 for (_, lib) in incoming.0 {
                     next.insert(lib, false)?;
                 }
-                self.install_catalog(next);
+                self.install_catalog(next)?;
                 Ok(Reply::ok())
             }
             [cmd, opts @ ..] if eq(cmd, b"LIST") => {

@@ -16,6 +16,7 @@ mod scripts;
 #[cfg(test)]
 mod simulation;
 use crate::protocol as wire;
+mod tenants;
 mod tls;
 mod transactions;
 mod transport;
@@ -46,6 +47,7 @@ struct Engine {
     script_bytes: usize,
     hub: Hub,
     acl: Arc<acl::Registry>,
+    tenant_rate: Option<Arc<tenants::Rate>>,
     snapshot: Option<PathBuf>,
     snapshot_lock: Option<std::fs::File>,
     snapshot_job: Option<persist::SnapshotJob>,
@@ -124,6 +126,7 @@ impl Engine {
             script_bytes: 0,
             hub: Hub::default(),
             acl: Arc::new(acl::Registry::new(cfg)?),
+            tenant_rate: None,
             snapshot: cfg.snapshot.clone(),
             snapshot_lock: cfg.snapshot.as_deref().map(persist::lock).transpose()?,
             snapshot_job: None,
@@ -173,6 +176,12 @@ impl Engine {
     fn cache_script(&mut self, s: &Bytes) -> Result<Bytes, &'static str> {
         let sha = scripts::digest(s);
         if !self.scripts.contains_key(&sha) {
+            if self
+                .tenant_remaining()
+                .is_some_and(|free| s.len() as u64 > free)
+            {
+                return Err("OOM script source exceeds the tenant memory quota");
+            }
             if self.script_bytes + s.len() > 8 * 1024 * 1024 || self.scripts.len() >= 4096 {
                 return Err("ERR script cache full");
             }
@@ -390,10 +399,13 @@ impl Engine {
                 if n > a.len() - 2 {
                     return Reply::error("ERR number of keys exceeds arguments");
                 }
+                let free = self.tenant_remaining();
                 let make_call = |db| scripts::Call {
+                    free,
                     db,
                     running: &self.running,
                     acl: self.acl.clone(),
+                    rate: self.tenant_rate.clone(),
                     user: s.user.clone(),
                     addr: s.addr,
                     op: r.op,
@@ -421,10 +433,13 @@ impl Engine {
                         }
                     }
                 };
+                let free = self.tenant_remaining();
                 let call = scripts::Call {
+                    free,
                     db: &mut self.dbs[s.db],
                     running: &self.running,
                     acl: self.acl.clone(),
+                    rate: self.tenant_rate.clone(),
                     user: s.user.clone(),
                     addr: s.addr,
                     op: r.op,

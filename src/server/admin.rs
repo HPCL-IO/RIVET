@@ -114,6 +114,7 @@ pub(super) struct Sample {
     name: Bytes,
 }
 pub(super) struct Admin {
+    memory_ceiling: Option<u64>,
     settings: Settings,
     path: Option<PathBuf>,
     port: u16,
@@ -127,11 +128,18 @@ pub(super) struct Admin {
     pub pause: tokio::sync::watch::Sender<Option<(Instant, bool)>>,
 }
 impl Admin {
+    pub(super) fn set_memory_ceiling(&mut self, limit: u64) {
+        self.memory_ceiling = Some(limit);
+        if self.settings.memory == 0 || self.settings.memory > limit {
+            self.settings.memory = limit;
+        }
+    }
     pub(super) fn memory_limit(&self) -> (u64, &'static str) {
         (self.settings.memory, self.settings.policy)
     }
     pub fn new(cfg: &Config) -> io::Result<Self> {
         Ok(Self {
+            memory_ceiling: None,
             settings: cfg
                 .config_file
                 .as_deref()
@@ -440,6 +448,13 @@ impl Engine {
                 let mut next = self.admin.settings.clone();
                 for pair in args.chunks_exact(2) {
                     next.set(&pair[0], &pair[1])?;
+                }
+                if self
+                    .admin
+                    .memory_ceiling
+                    .is_some_and(|limit| next.memory == 0 || next.memory > limit)
+                {
+                    return Err("ERR maxmemory exceeds the tenant memory quota");
                 }
                 self.admin.slow.truncate(next.slow_limit);
                 self.track_memory(next.memory > 0);

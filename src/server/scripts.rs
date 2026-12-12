@@ -29,6 +29,8 @@ pub(super) struct Call<'a> {
     pub db: &'a mut Db,
     pub running: &'a Running,
     pub acl: Arc<super::acl::Registry>,
+    pub rate: Option<Arc<super::tenants::Rate>>,
+    pub free: Option<u64>,
     pub user: Bytes,
     pub addr: std::net::SocketAddr,
     pub op: Op,
@@ -131,6 +133,21 @@ impl Vm {
         Ok(api)
     }
     pub fn invoke(&self, call: Call<'_>, callback: &Function) -> mlua::Result<Reply> {
+        if let Some(free) = call.free {
+            let used = self.lua.used_memory() as u64;
+            let limit = if matches!(call.op, Op::Fcall | Op::FcallRo) {
+                free.saturating_add(used)
+            } else {
+                free
+            };
+            if used > limit {
+                return Err(mlua::Error::runtime(
+                    "OOM Lua exceeds the tenant memory quota",
+                ));
+            }
+            self.lua
+                .set_memory_limit(limit.min(16 * 1024 * 1024) as usize)?;
+        }
         for name in [
             "tonumber", "tostring", "type", "pairs", "ipairs", "next", "unpack", "select",
             "assert", "error", "table", "math", "string",
@@ -231,6 +248,7 @@ impl Vm {
                 let propagation = &propagation;
                 let resp3 = &resp3;
                 let acl = &call.acl;
+                let rate = &call.rate;
                 let user = &call.user;
                 let addr = call.addr;
                 api.set(
@@ -246,6 +264,15 @@ impl Vm {
                                 Err(mlua::Error::runtime(e))
                             } else {
                                 to_lua(lua, Reply::Error(e), resp3.get())
+                            };
+                        }
+                        if let Some(rate) = rate
+                            && let Err(e) = rate.take()
+                        {
+                            return if raise {
+                                Err(mlua::Error::runtime(e))
+                            } else {
+                                to_lua(lua, Reply::error(e), resp3.get())
                             };
                         }
                         let write = !super::read_only(op);
