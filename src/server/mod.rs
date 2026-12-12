@@ -559,6 +559,7 @@ impl Engine {
             }
             Replicaof => self.replicaof(a),
             Role => self.role(),
+            Sync => self.redis_sync(s, now).unwrap_or_else(Reply::error),
             Rvrepl => self.replication_request(s, a),
             Rvreplrev => self.replrev(),
             Wait | Rvwaitrev => Self::wait_condition(s, r.op, a)
@@ -803,6 +804,8 @@ impl Engine {
                         | Readonly
                         | Readwrite
                         | Rvtrigger
+                        | Debug
+                        | Sync
                         | Rvrepl
                 ) || q.len() >= 4096
                     || s.queued_bytes > wire::MAX_FRAME
@@ -1157,7 +1160,7 @@ fn bounds(op: Op) -> (usize, usize) {
         Rvext | RvextRo => (2, any),
         Fcall | FcallRo | EvalRo | EvalshaRo | Rvwcall | RvwcallRo => (2, any),
         Bgsave => (0, 1),
-        Role | Rvreplrev => (0, 0),
+        Sync | Role | Rvreplrev => (0, 0),
         Wait | Replicaof => (2, 2),
         Rvwaitrev => (3, 3),
         Rvrepl => (1, 131),

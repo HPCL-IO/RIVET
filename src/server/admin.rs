@@ -27,6 +27,7 @@ struct Settings {
     latency_ms: u64,
     latency_tracking: bool,
     notifications: String,
+    ping_period: u32,
     list: super::db::list::Limits,
     zset: super::db::sorted::Limits,
 }
@@ -42,6 +43,7 @@ impl Default for Settings {
             latency_ms: 0,
             latency_tracking: true,
             notifications: String::new(),
+            ping_period: 10,
             list: Default::default(),
             zset: Default::default(),
         }
@@ -97,6 +99,10 @@ impl Settings {
             return Ok(());
         }
         let val = integer(raw)?;
+        if eq(name, b"repl-ping-replica-period") || eq(name, b"repl-ping-slave-period") {
+            self.ping_period = u32::try_from(val).ok().filter(|n| *n > 0).ok_or(SYNTAX)?;
+            return Ok(());
+        }
         if eq(name, b"list-max-listpack-size") || eq(name, b"list-max-ziplist-size") {
             self.list.fill = i32::try_from(val).map_err(|_| SYNTAX)?;
             return Ok(());
@@ -120,7 +126,7 @@ impl Settings {
         }
         Ok(())
     }
-    fn values(&self) -> [(&'static str, String); 12] {
+    fn values(&self) -> [(&'static str, String); 13] {
         [
             (
                 "save",
@@ -135,6 +141,7 @@ impl Settings {
                 if self.latency_tracking { "yes" } else { "no" }.to_owned(),
             ),
             ("notify-keyspace-events", self.notifications.clone()),
+            ("repl-ping-replica-period", self.ping_period.to_string()),
             ("list-max-listpack-size", self.list.fill.to_string()),
             ("list-compress-depth", self.list.depth.to_string()),
             ("zset-max-listpack-entries", self.zset.entries.to_string()),
@@ -693,6 +700,7 @@ impl Engine {
         }
     }
     pub(super) fn apply_zset_limits(&mut self) {
+        self.replication.ping_period = self.admin.settings.ping_period;
         for db in &mut self.dbs {
             db.list_limits.fill = self.admin.settings.list.fill;
             db.list_limits.depth = self.admin.settings.list.depth;
@@ -714,6 +722,10 @@ impl Engine {
                     (
                         "list-max-ziplist-size",
                         self.admin.settings.list.fill.to_string(),
+                    ),
+                    (
+                        "repl-ping-slave-period",
+                        self.admin.settings.ping_period.to_string(),
                     ),
                     ("databases", "16".into()),
                     ("port", self.admin.port.to_string()),

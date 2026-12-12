@@ -231,6 +231,7 @@ pub(super) async fn listen_router(
             _ = expire.tick() => {
                 for endpoint in router.endpoints() {
                     let Some(mut engine) = endpoint.engine.try_lock() else { continue };
+                    engine.replication.redis_heartbeat();
                     engine.run_trigger()?;
                     let now = engine.now();
                     if engine.active_expire {
@@ -860,7 +861,7 @@ async fn connection(
                     }
                 };
                 let mut observation = router.telemetry.as_ref().map(|t| t.observe(r.op, s.format));
-                if endpoint.name.is_some() && matches!(r.op, Op::Rvrepl | Op::Replicaof) {
+                if endpoint.name.is_some() && matches!(r.op, Op::Rvrepl | Op::Replicaof | Op::Sync | Op::Debug) {
                     if s.queue.is_some() {s.dirty=true;}
                     wire::encode(&Reply::error("NOPERM replication control is disabled in tenant namespaces"),s.format,&mut output);continue;
                 }
@@ -872,6 +873,7 @@ async fn connection(
                     if s.queue.is_some() {s.dirty=true;}
                     wire::encode(&Reply::error(error),s.format,&mut output);continue;
                 }
+                let redis_sync = r.op == Op::Sync;
                 let immediate = s.authed && s.queue.is_none()
                     && (s.format != Format::Resp2 || s.members.count() == 0)
                     && matches!(r.op, Op::Script | Op::Function) && r.args.len() == 1;
@@ -921,6 +923,24 @@ async fn connection(
                 if let Some(obs) = &mut observation { obs.failed = replies.iter().any(super::observability::failed); }
                 for reply in replies {
                     wire::encode(&reply, s.format, &mut output);
+                    if redis_sync && matches!(reply, Reply::Bulk(_)) {
+                        // Legacy SYNC uses a length-prefixed RDB without the RESP bulk terminator.
+                        output.truncate(output.len() - 2);
+                        write(&mut stream, &output).await?;
+                        loop {
+                            output.clear();
+                            tokio::select! {
+                                _ = stop.changed() => return Ok(()),
+                                _ = slow.changed() => return Ok(()),
+                                _ = stream.read_u8() => return Ok(()),
+                                delivery = pushes.recv() => {
+                                    let Some(delivery) = delivery else {return Ok(())};
+                                    wire::encode(&delivery.value, s.format, &mut output);
+                                    write(&mut stream, &output).await?;
+                                }
+                            }
+                        }
+                    }
                 }
                 if let Some(mut wait) = waiting {
                     if let Some(obs) = &mut observation { obs.failed = true; }

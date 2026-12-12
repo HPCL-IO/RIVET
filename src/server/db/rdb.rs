@@ -215,6 +215,22 @@ impl Write for Payload {
     }
 }
 
+pub(in crate::server) fn sync_image(engine: &Engine, now: i64) -> io::Result<Bytes> {
+    let mut buf = Payload(Vec::new());
+    write_dataset(&mut buf, engine, now)?;
+    Ok(buf.0.into())
+}
+
+pub(in crate::server) fn payload(key: &Bytes, obj: &Object) -> CommandResult<Bytes> {
+    let mut out = Payload(vec![
+        object_type(obj).map_err(|_| "ERR unsupported DUMP type")?,
+    ]);
+    encode(&mut out, key, obj, false).map_err(|_| "ERR object exceeds DUMP limit")?;
+    out.0.extend_from_slice(&version_for(obj).to_le_bytes());
+    out.0.extend_from_slice(&crc64(0, &out.0).to_le_bytes());
+    Ok(out.0.into())
+}
+
 impl Db {
     pub(super) fn dump_restore(&mut self, op: Op, a: &[Bytes], now: i64) -> CommandResult<Reply> {
         if op == Op::Dump {
@@ -224,13 +240,7 @@ impl Db {
             let Some(obj) = self.get(key) else {
                 return Ok(Reply::Null);
             };
-            let mut out = Payload(vec![
-                object_type(obj).map_err(|_| "ERR unsupported DUMP type")?,
-            ]);
-            encode(&mut out, key, obj, false).map_err(|_| "ERR object exceeds DUMP limit")?;
-            out.0.extend_from_slice(&version_for(obj).to_le_bytes());
-            out.0.extend_from_slice(&crc64(0, &out.0).to_le_bytes());
-            return Ok(Reply::Bulk(out.0.into()));
+            return payload(key, obj).map(Reply::Bulk);
         }
         let [key, ttl, value, options @ ..] = a else {
             return Err(ARITY);
@@ -406,7 +416,11 @@ pub fn export_file(source: &Path, output: &Path, cfg: Config) -> io::Result<()> 
     persist::sync_directory(parent)
 }
 
-pub(in crate::server) fn write_dataset(output: impl Write, engine: &Engine, now: i64) -> io::Result<()> {
+pub(in crate::server) fn write_dataset(
+    output: impl Write,
+    engine: &Engine,
+    now: i64,
+) -> io::Result<()> {
     let mut out = CheckedIo::new(output);
     let private = crate::server::functions::CATALOG_DB;
     let definitions =
@@ -449,7 +463,9 @@ pub(in crate::server) fn write_dataset(output: impl Write, engine: &Engine, now:
         write_len(&mut out, index)?;
         for (key, entry) in &db.data.entries {
             if let Some(at) = db.deadlines.get(key) {
-                if *at <= now { continue; }
+                if *at <= now {
+                    continue;
+                }
                 out.write_all(&[252])?;
                 out.write_all(&at.to_le_bytes())?;
             }

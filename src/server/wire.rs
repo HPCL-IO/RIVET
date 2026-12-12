@@ -411,7 +411,8 @@ commands!(
     Ftinfo = "FT.INFO",
     Ftlist = "FT._LIST",
     Fttagvals = "FT.TAGVALS",
-    Debug
+    Debug,
+    Sync
 );
 #[derive(Clone, Debug)]
 pub struct Request {

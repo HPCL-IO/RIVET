@@ -345,7 +345,8 @@ impl Vm {
                         let write = !super::read_only(op) && !matches!(op, Op::Select | Op::Wait | Op::Waitaof);
                         let result = if matches!(
                             op,
-                            Op::Debug
+                            Op::Sync
+                                | Op::Debug
                                 | Op::Flushdb
                                 | Op::Rvchanges
                                 | Op::Rvsnapshot

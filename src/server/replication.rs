@@ -21,6 +21,7 @@ mod lineage;
 pub use embedded::{EmbeddedReplica, ReplicaState, ReplicationCursor};
 mod peer;
 mod quorum;
+mod redis;
 mod transfer;
 use lineage::Lineage;
 use transfer::{Part, Transfer};
@@ -105,6 +106,8 @@ pub(super) struct Replication {
     history: VecDeque<Arc<Batch>>,
     history_bytes: usize,
     lineage: Lineage,
+    pub(super) ping_period: u32,
+    redis_peers: HashMap<u64, redis::Stream>,
     peers: HashMap<u64, Downstream>,
     waits: Vec<Waiter>,
 }
@@ -148,6 +151,8 @@ impl Replication {
             history: VecDeque::new(),
             history_bytes: 0,
             lineage: Lineage::default(),
+            redis_peers: HashMap::new(),
+            ping_period: 10,
             peers: HashMap::new(),
             waits: Vec::new(),
         }
@@ -212,6 +217,9 @@ impl Replication {
                 windows.push(db.public_window(i as u8, previous));
             }
         }
+        if !self.redis_peers.is_empty() {
+            self.redis_publish(&changes);
+        }
         self.retain_batch(self.epoch.clone(), changes, windows);
     }
 
@@ -252,9 +260,10 @@ impl Replication {
         }
     }
     pub(super) fn downstream(&self, id: u64) -> bool {
-        self.peers.contains_key(&id)
+        self.peers.contains_key(&id) || self.redis_peers.contains_key(&id)
     }
     pub fn disconnect(&mut self, id: u64) {
+        self.redis_peers.remove(&id);
         self.peers.remove(&id);
         if self.quorum_owner == Some(id) {
             self.quorum_owner = None;
@@ -610,6 +619,7 @@ impl Engine {
             {
                 return Reply::ok();
             }
+            self.replication.redis_disconnect_all();
             if let Some(link) = &mut self.replication.upstream {
                 link.host = host.into();
                 link.port = port;

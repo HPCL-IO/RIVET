@@ -69,7 +69,7 @@ impl Engine {
             .collect();
         for id in ids {
             let subscribed = self.hub.has_client(id);
-            let monitored = self.admin.monitors.contains_key(&id);
+            let monitored = self.admin.monitors.contains_key(&id) || self.replication.downstream(id);
             let waiting = self.dbs.iter().any(|d| d.blocked.contains(id));
             if !(deleted || subscribed || monitored || waiting || self.tracking.active(id)) {
                 continue;
@@ -576,7 +576,7 @@ impl Registry {
                 .any(|(m, p)| *m == keys::Access::Both && p.as_ref() == b"*");
             if matches!(
                 op,
-                Op::Rvbackup | Op::Rvrepl | Op::Replicaof | Op::Rvtrigger
+                Op::Rvbackup | Op::Rvrepl | Op::Replicaof | Op::Rvtrigger | Op::Sync | Op::Debug
             ) && !unrestricted
             {
                 denial = Denial {
