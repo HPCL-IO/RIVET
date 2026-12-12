@@ -25,6 +25,8 @@ pub(super) struct Access {
 }
 
 impl Access {
+    pub(in crate::server) fn moved_to(&mut self, sequence: u64) { self.seen = sequence; }
+
     pub(in crate::server) fn observe(
         slot: &mut Option<Self>,
         sequence: u64,

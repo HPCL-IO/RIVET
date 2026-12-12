@@ -28,6 +28,7 @@ mod sketch;
 mod sort;
 pub(super) mod sorted;
 pub(super) mod stream;
+mod swap;
 mod transaction;
 mod vector;
 use crate::State;

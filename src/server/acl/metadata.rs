@@ -154,6 +154,7 @@ pub(super) fn categories(name: &str) -> &'static [&'static str] {
         "sort" => &["dangerous", "list", "set", "slow", "sortedset", "write"],
         "sort_ro" => &["dangerous", "list", "read", "set", "slow", "sortedset"],
         "time" => &["fast"],
+        "swapdb" => &["dangerous", "keyspace", "slow", "write"],
         "rvreplrev" => &["fast", "read"],
         "rvwaitrev" | "wait" | "waitaof" => &["blocking", "connection", "slow"],
         "xack" | "xadd" | "xautoclaim" | "xclaim" | "xdel" | "xsetid" => {
@@ -801,6 +802,7 @@ pub(super) const NAMES: &[&str] = &[
     "sunion",
     "sunionstore",
     "sunsubscribe",
+    "swapdb",
     "sync",
     "tdigest.add",
     "tdigest.byrank",

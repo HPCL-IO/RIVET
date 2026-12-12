@@ -740,7 +740,7 @@ impl Registry {
         let cmd = name(op, args);
         let categories = metadata::categories(&cmd);
         if !(categories.contains(&"admin")
-            || matches!(op, Op::Flushdb | Op::Flushall | Op::Rvbackup)
+            || matches!(op, Op::Flushdb | Op::Flushall | Op::Swapdb | Op::Rvbackup)
             || op == Op::Script
                 && args
                     .first()

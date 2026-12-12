@@ -785,7 +785,7 @@ impl Engine {
                         .iter()
                         .any(|n| eq(v, n))
                 }),
-                Flushall | Flushdb | Rvcas | Rvlease | Eval | Evalsha | Fcall => true,
+                Swapdb | Flushall | Flushdb | Rvcas | Rvlease | Eval | Evalsha | Fcall => true,
                 _ => super::transactions::data_command(op) && !super::read_only(op),
             }
     }

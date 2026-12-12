@@ -360,6 +360,7 @@ impl Engine {
                 self.admin.monitors.insert(s.id, s.peer.clone());
                 Reply::ok()
             }
+            Swapdb => self.swap_databases(&a[0], &a[1], now).unwrap_or_else(Reply::error),
             Flushdb => {
                 if !a.is_empty() && !eq(&a[0], b"SYNC") && !eq(&a[0], b"ASYNC") {
                     return Reply::error(SYNTAX);
@@ -939,7 +940,7 @@ impl Engine {
         );
         let now = self.epoch + finished.duration_since(self.started).as_millis() as i64;
         let completed =
-            self.wake_waiters(matches!(op, Op::Exec | Op::Copy | Op::Rvcas | Op::Fcall | Op::FcallRo | Op::Eval | Op::EvalRo | Op::Evalsha | Op::EvalshaRo), initial, now);
+            self.wake_waiters(matches!(op, Op::Exec | Op::Copy | Op::Rvcas | Op::Swapdb | Op::Fcall | Op::FcallRo | Op::Eval | Op::EvalRo | Op::Evalsha | Op::EvalshaRo), initial, now);
         let committed = match self.commit_request(op, initial) {
             Ok(revision) => revision,
             Err(error) => {
@@ -1070,6 +1071,7 @@ fn bounds(op: Op) -> (usize, usize) {
     match op {
         Cluster | Rvcluster => (1, any),
         Asking | Readonly | Readwrite => (0, 0),
+        Swapdb => (2, 2),
         Ping => (0, 1),
         Spop | Srandmember => (1, 2),
         Hrandfield => (1, 3),

@@ -414,7 +414,8 @@ commands!(
     Debug,
     Sync,
     Substr,
-    Touch
+    Touch,
+    Swapdb
 );
 #[derive(Clone, Debug)]
 pub struct Request {
