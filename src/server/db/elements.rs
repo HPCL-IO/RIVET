@@ -27,6 +27,7 @@ impl Object {
             Self::Stream(s) => s.element_names(None, names),
             Self::Json(d) => d.element_names(names),
             Self::Series(s) => names.extend(s.samples.keys().map(|n| Bytes::from(n.to_string()))),
+            Self::Vector(v) => names.extend(v.names.keys().cloned()),
             Self::Sketch(_) | Self::Crdt(_) => {}
         }
     }
@@ -49,6 +50,7 @@ impl Object {
             Self::Stream(s) => s.element(name)?,
             Self::Json(d) => d.element(name)?,
             Self::Series(s) => Reply::Double(*s.samples.get(&integer(name).ok()?)?),
+            Self::Vector(v) => v.element(name)?,
             Self::Sketch(_) | Self::Crdt(_) => return None,
         };
         Some((value, -1))
@@ -56,6 +58,7 @@ impl Object {
     fn same_elements(&self, other: &Object) -> bool {
         match (self, other) {
             (Self::String(_), Self::String(_)) => true,
+            (Self::Vector(a), Self::Vector(b)) => a.nodes.ptr_eq(&b.nodes),
             (Self::Json(a), Self::Json(b)) => Arc::ptr_eq(&a.0, &b.0),
             (Self::Series(a), Self::Series(b)) => a.samples.ptr_eq(&b.samples),
             (Self::Hash(a), Self::Hash(b)) => a.ptr_eq(b),

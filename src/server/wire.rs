@@ -386,7 +386,20 @@ commands!(
     Spop,
     Srandmember,
     Hrandfield,
-    Randomkey
+    Randomkey,
+    Vadd = "VADD",
+    Vrem = "VREM",
+    Vsetattr = "VSETATTR",
+    Vgetattr = "VGETATTR",
+    Vcard = "VCARD",
+    Vdim = "VDIM",
+    Vinfo = "VINFO",
+    Vemb = "VEMB",
+    Vsim = "VSIM",
+    Vlinks = "VLINKS",
+    Vismember = "VISMEMBER",
+    Vrandmember = "VRANDMEMBER",
+    Vrange = "VRANGE"
 );
 #[derive(Clone, Debug)]
 pub struct Request {

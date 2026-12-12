@@ -22,6 +22,7 @@ mod sort;
 pub(super) mod sorted;
 pub(super) mod stream;
 mod transaction;
+mod vector;
 use crate::State;
 use bytes::Bytes;
 use imbl::HashMap as Fields;
@@ -46,6 +47,7 @@ pub(super) enum Object {
     Custom(super::extensions::Stored),
     Sketch(Box<sketch::Sketch>),
     Crdt(Box<crdt::Document>),
+    Vector(Box<vector::VectorSet>),
 }
 impl Object {
     pub(super) fn encoding(&self) -> &'static str {
@@ -60,6 +62,7 @@ impl Object {
             Self::Custom(_) => "module",
             Self::Json(_) => "json",
             Self::Series(_) => "time-index",
+            Self::Vector(_) => "hnsw",
             Self::Sketch(s) => s.name(),
         }
     }
@@ -75,6 +78,7 @@ impl Object {
             Self::Crdt(_) => "crdt",
             Self::Json(_) => "ReJSON-RL",
             Self::Series(_) => "TSDB-TYPE",
+            Self::Vector(_) => "vectorset",
             Self::Sketch(s) => s.name(),
         }
     }
@@ -95,6 +99,7 @@ impl Object {
             Self::Json(d) => d.reply(),
             Self::Series(s) => s.reply(),
             Self::Sketch(s) => s.reply(),
+            Self::Vector(s) => s.info(),
             Self::HashWithExpiry(h) => Self::Hash(h.values.clone()).reply(),
         }
     }
@@ -510,6 +515,8 @@ impl Db {
             Tdigestcreate | Tdigestreset | Tdigestadd | Tdigestmerge | Tdigestmin | Tdigestmax
             | Tdigestinfo | Tdigestrank | Tdigestrevrank | Tdigestbyrank | Tdigestbyrevrank
             | Tdigestquantile | Tdigestcdf | Tdigesttrimmedmean => self.digest_command(op, a, now),
+            Vadd | Vrem | Vsetattr | Vgetattr | Vcard | Vdim | Vinfo | Vemb | Vsim | Vlinks
+            | Vismember | Vrandmember | Vrange => self.vector_command(op, a),
             Topkreserve | Topkadd | Topkincrby | Topkcount | Topkquery | Topklist | Topkinfo => {
                 self.topk_command(op, a)
             }

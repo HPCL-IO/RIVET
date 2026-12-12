@@ -18,6 +18,7 @@ mod module;
 mod packed;
 mod series;
 mod sketch;
+mod vector;
 use encoding::{CheckedIo, crc64};
 pub(in crate::server::db) use encoding::{Reader, write_len, write_number, write_string};
 
@@ -49,7 +50,7 @@ fn object_type(object: &Object) -> io::Result<u8> {
         Object::HashWithExpiry(_) => Ok(24),
         Object::Stream(s) => Ok(s.rdb_kind()),
         Object::Sorted(_) => Ok(5),
-        Object::Json(_) | Object::Series(_) | Object::Sketch(_) => Ok(7),
+        Object::Json(_) | Object::Series(_) | Object::Sketch(_) | Object::Vector(_) => Ok(7),
         _ => Err(invalid("unsupported object type in RDB export")),
     }
 }
@@ -63,6 +64,7 @@ fn encode(out: &mut impl Write, key: &Bytes, value: &Object, full: bool) -> io::
         Object::HashWithExpiry(hash) => hash_fields::encode(out, hash),
         Object::Series(s) => series::encode(out, key, s, full),
         Object::Sketch(s) => sketch::encode(out, s),
+        Object::Vector(s) => vector::encode(out, s),
         Object::List(list) => {
             write_len(out, list.len())?;
             for item in list {
@@ -119,6 +121,9 @@ impl<R: Read> Reader<R> {
             return Err(invalid("unknown module encoding"));
         }
         let id = u64::from_be_bytes(self.fixed()?);
+        if id == vector::TYPE {
+            return vector::decode(self);
+        }
         if matches!(
             id,
             sketch::BLOOM | sketch::CMS | sketch::CF | sketch::TOPK | sketch::DIGEST

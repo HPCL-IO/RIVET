@@ -302,6 +302,10 @@ Use `TS.ADD`, `TS.MADD`, `TS.INCRBY` and `TS.DECRBY` to record timestamped sampl
 
 The live index is an ordered persistent tree. Native snapshots and journals retain labels, rule links and pending samples. `TS.INFO` reports logical chunk partitions and serialized memory size. Redis object transfer supports raw chunks and Gorilla delta-of-delta and XOR compression in module encodings 8 and 9. Object dumps omit rule links according to Redis DUMP semantics. Whole-database RDB conversion and live migration require standalone time series; use the native snapshot to preserve linked series.
 
+### Vector sets
+
+`VADD` accepts little-endian FP32 blobs and component lists, optional Hadamard projection and FP32, int8 or binary quantization. `VSIM` supports element and vector queries, the HNSW exploration factor, exact search, attribute expressions, distance cutoffs, scores and attributes. The graph and lexicographic member index use persistent collections. `VCARD`, `VDIM`, `VINFO`, `VEMB`, `VLINKS`, `VGETATTR`, `VSETATTR`, `VISMEMBER`, `VRANDMEMBER`, `VRANGE` and `VREM` expose graph and member operations. Vector operations execute on the database owner. Native recovery, Redis vector module dumps and live migration preserve quantized bytes, projection weights, attributes and graph edges.
+
 ### RDB files and serialized values
 
 Use the offline file converters to transfer a Redis dump or a RIVET snapshot. Both commands publish the destination atomically and require a new output path.
@@ -380,10 +384,10 @@ Release measurements on Windows x64, Intel Core i9-10900KF, loopback TCP, with s
 
 | Operation | Pipeline depth | RESP2 ops/s | RVT/1 ops/s | RESP2 p99 per batch | RVT/1 p99 per batch |
 |---|---:|---:|---:|---:|---:|
-| SET | 1 | 36,803 | 37,343 | 68.1 Ã‚Âµs | 77.8 Ã‚Âµs |
-| GET | 1 | 36,922 | 37,819 | 63.3 Ã‚Âµs | 59.8 Ã‚Âµs |
-| SET | 64 | 882,609 | 995,367 | 124.9 Ã‚Âµs | 119.8 Ã‚Âµs |
-| GET | 64 | 1,209,547 | 1,396,497 | 106.6 Ã‚Âµs | 101.2 Ã‚Âµs |
+| SET | 1 | 36,803 | 37,343 | 68.1 µs | 77.8 µs |
+| GET | 1 | 36,922 | 37,819 | 63.3 µs | 59.8 µs |
+| SET | 64 | 882,609 | 995,367 | 124.9 µs | 119.8 µs |
+| GET | 64 | 1,209,547 | 1,396,497 | 106.6 µs | 101.2 µs |
 
 Both listeners used the same RIVET release engine. Redis 7.2.11 served as the independent reference for compatibility and bidirectional migration.
 ### Standalone server comparison

@@ -1005,6 +1005,19 @@ fn bounds(op: Op) -> (usize, usize) {
         Tdigestquantile => (2, any),
         Tdigestcdf => (2, any),
         Tdigesttrimmedmean => (3, 3),
+        Vadd => (4, any),
+        Vrem => (2, 2),
+        Vsetattr => (3, 3),
+        Vgetattr => (2, 2),
+        Vcard => (1, 1),
+        Vdim => (1, 1),
+        Vinfo => (1, 1),
+        Vemb => (2, 3),
+        Vsim => (3, any),
+        Vlinks => (2, 3),
+        Vismember => (2, 2),
+        Vrandmember => (1, 2),
+        Vrange => (3, 4),
         Topkadd => (2, any),
         Topkincrby => (3, any),
         Topkcount => (2, any),
@@ -1241,6 +1254,16 @@ fn read_only(op: Op) -> bool {
             | Tdigestquantile
             | Tdigestcdf
             | Tdigesttrimmedmean
+            | Vgetattr
+            | Vcard
+            | Vdim
+            | Vinfo
+            | Vemb
+            | Vsim
+            | Vlinks
+            | Vismember
+            | Vrandmember
+            | Vrange
             | Topkinfo
             | Topklist
             | Cmsquery
