@@ -19,6 +19,25 @@ struct Row {
     access: Mutex<Option<Access>>,
 }
 
+impl Row {
+    fn new(
+        key: &Bytes,
+        hash: u64,
+        value: Entry<Object>,
+        mut access: Option<Access>,
+        sequence: Option<u64>,
+    ) -> Self {
+        if let Some(n) = sequence {
+            Access::observe(&mut access, n);
+        }
+        Self {
+            hash,
+            key: key.clone(),
+            value,
+            access: Mutex::new(access),
+        }
+    }
+}
 impl Clone for Row {
     fn clone(&self) -> Self {
         Self {
@@ -106,6 +125,54 @@ impl Entries {
         let hash = self.hash(&key);
         self.put(&key, hash, value, None, None);
     }
+    fn occupied_or_vacant(&mut self, key: &Bytes, hash: u64) -> hash_table::Entry<'_, Row> {
+        if self.pages.is_empty() {
+            self.pages.push_back(Arc::new(Page::new()));
+        }
+        let idx = self.page_index(hash);
+        Arc::make_mut(&mut self.pages[idx]).entry(hash, |r| r.key == *key, |r| r.hash)
+    }
+    fn added(&mut self) {
+        self.len += 1;
+        if self.len > self.pages.len().saturating_mul(PAGE_LOAD) {
+            self.split();
+        }
+    }
+    pub(super) fn set_heap_string(
+        &mut self,
+        key: &Bytes,
+        value: &Bytes,
+        revision: u64,
+        sequence: u64,
+    ) -> bool {
+        let hash = self.hash(key);
+        match self.occupied_or_vacant(key, hash) {
+            hash_table::Entry::Occupied(mut entry) => {
+                let row = entry.get_mut();
+                let Object::String(crate::server::tier::Blob::Heap(stored)) = &mut row.value.value
+                else {
+                    return false;
+                };
+                *stored = value.clone();
+                row.value.revision = revision;
+                Access::observe(row.access.get_mut(), sequence);
+            }
+            hash_table::Entry::Vacant(entry) => {
+                entry.insert(Row::new(
+                    key,
+                    hash,
+                    Entry {
+                        revision,
+                        value: Object::string(value.clone()),
+                    },
+                    None,
+                    Some(sequence),
+                ));
+                self.added();
+            }
+        }
+        true
+    }
     pub(super) fn put(
         &mut self,
         key: &Bytes,
@@ -114,12 +181,7 @@ impl Entries {
         prior: Option<Access>,
         sequence: Option<u64>,
     ) {
-        if self.pages.is_empty() {
-            self.pages.push_back(Arc::new(Page::new()));
-        }
-        let index = self.page_index(hash);
-        let page = Arc::make_mut(&mut self.pages[index]);
-        match page.entry(hash, |r| r.key == *key, |r| r.hash) {
+        match self.occupied_or_vacant(key, hash) {
             hash_table::Entry::Occupied(mut entry) => {
                 let row = entry.get_mut();
                 row.value = value;
@@ -128,20 +190,8 @@ impl Entries {
                 }
             }
             hash_table::Entry::Vacant(entry) => {
-                let mut access = prior;
-                if let Some(n) = sequence {
-                    Access::observe(&mut access, n);
-                }
-                entry.insert(Row {
-                    access: Mutex::new(access),
-                    hash,
-                    key: key.clone(),
-                    value,
-                });
-                self.len += 1;
-                if self.len > self.pages.len().saturating_mul(PAGE_LOAD) {
-                    self.split();
-                }
+                entry.insert(Row::new(key, hash, value, prior, sequence));
+                self.added();
             }
         }
     }

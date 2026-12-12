@@ -539,6 +539,10 @@ impl Db {
         self.deadlines.get(k).map(|v| v - now).unwrap_or(-1)
     }
     pub(super) fn get_borrowed(&mut self, key: &[u8], now: i64) -> Option<Reply> {
+        self.get_heap_string(key, now)
+            .map(|value| value.map_or(Reply::Null, |bytes| Reply::Bulk(bytes.clone())))
+    }
+    pub(super) fn get_heap_string(&mut self, key: &[u8], now: i64) -> Option<Option<&Bytes>> {
         if self.transaction.is_some()
             || self.script_reads.is_some()
             || self.key_events.is_some()
@@ -552,9 +556,9 @@ impl Db {
                 return None;
             };
             super::memory::Access::observe(&mut access.lock(), next);
-            Reply::Bulk(value.clone())
+            Some(value)
         } else {
-            Reply::Null
+            None
         };
         self.sequence = next;
         Some(result)
@@ -576,24 +580,21 @@ impl Db {
             .revision
             .checked_add(1)
             .expect("revision exhausted");
-        let entries = &mut self.data.entries;
-        let hash = entries.hash(key);
-        if entries.get_hashed(key, hash).is_some_and(|entry| {
-            !matches!(entry.value, Object::String(super::tier::Blob::Heap(_)))
-        }) {
+        let sequence = self.sequence.wrapping_add(1);
+        if !self
+            .data
+            .entries
+            .set_heap_string(key, value, revision, sequence)
+        {
             return false;
         }
-        self.sequence = self.sequence.wrapping_add(1);
-        entries.put(key, hash, crate::Entry {
-            revision,
-            value: Object::string(value.clone()),
-        }, None, Some(self.sequence));
 
         self.trim_element_history();
         self.changed(key);
         let event = Object::string(value.clone());
         self.feed_update(key, Some(&event));
         self.data.append(key.clone(), Some(event));
+        self.sequence = sequence;
         true
     }
     pub fn run(&mut self, op: Op, a: &[Bytes], now: i64) -> Result<Reply> {

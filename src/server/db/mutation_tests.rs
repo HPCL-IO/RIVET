@@ -118,6 +118,34 @@ fn borrowed_reads_preserve_heat_and_defer_expiration_before_touching_the_session
 }
 
 #[test]
+fn key_recreation_preserves_transaction_heat_until_commit_or_rollback() {
+    use Op::*;
+    for commit in [true, false] {
+        let mut db = Db::new(16, "epoch".into());
+        call(&mut db, Set, &["source", "a"], 1);
+        db.begin_transaction();
+        call(&mut db, Del, &["source"], 2);
+        call(&mut db, Set, &["other", "b"], 3);
+        call(&mut db, Get, &["source"], 4);
+        call(&mut db, Set, &["source", "c"], 5);
+        call(&mut db, Get, &["source"], 6);
+        db.end_transaction(commit);
+        assert_eq!(
+            call(&mut db, ObjectInfo, &["FREQ", "source"], 7),
+            Reply::Int(4)
+        );
+        assert_eq!(
+            call(&mut db, ObjectInfo, &["FREQ", "other"], 8),
+            if commit { Reply::Int(1) } else { Reply::Null }
+        );
+        assert_eq!(
+            call(&mut db, Get, &["source"], 9),
+            Reply::text(if commit { "c" } else { "a" })
+        );
+    }
+}
+
+#[test]
 fn replacing_heap_strings_preserves_snapshot_watch_and_history() {
     use Op::*;
     let mut db = Db::new(2, "epoch".into());
@@ -148,29 +176,18 @@ fn replacing_heap_strings_preserves_snapshot_watch_and_history() {
 }
 
 #[test]
-fn key_recreation_preserves_transaction_heat_until_commit_or_rollback() {
-    use Op::*;
-    for commit in [true, false] {
-        let mut db = Db::new(16, "epoch".into());
-        call(&mut db, Set, &["source", "a"], 1);
-        db.begin_transaction();
-        call(&mut db, Del, &["source"], 2);
-        call(&mut db, Set, &["other", "b"], 3);
-        call(&mut db, Get, &["source"], 4);
-        call(&mut db, Set, &["source", "c"], 5);
-        call(&mut db, Get, &["source"], 6);
-        db.end_transaction(commit);
-        assert_eq!(
-            call(&mut db, ObjectInfo, &["FREQ", "source"], 7),
-            Reply::Int(4)
-        );
-        assert_eq!(
-            call(&mut db, ObjectInfo, &["FREQ", "other"], 8),
-            if commit { Reply::Int(1) } else { Reply::Null }
-        );
-        assert_eq!(
-            call(&mut db, Get, &["source"], 9),
-            Reply::text(if commit { "c" } else { "a" })
-        );
-    }
+fn borrowed_heap_value_shares_the_stored_bytes_and_records_one_read() {
+    let mut db = Db::new(8, "epoch".into());
+    let key = Bytes::from_static(b"key");
+    let value = Bytes::from(vec![19; 65536]);
+    assert!(db.set_heap_string(&key, &value));
+    assert_eq!(
+        db.get_heap_string(&key, 2).unwrap().unwrap().as_ptr(),
+        value.as_ptr()
+    );
+    assert_eq!(db.get_heap_string(b"missing", 3), Some(None));
+    assert_eq!(
+        call(&mut db, Op::ObjectInfo, &["FREQ", "key"], 4),
+        Reply::Int(2)
+    );
 }
