@@ -623,3 +623,20 @@ The connection count was eight, and bounded polling was 300 µs in each arm. Thr
 [P1 samples](results/ryzen-7945hx/values-fbf3d884-p1.json) · [P16 samples](results/ryzen-7945hx/values-fbf3d884-p16.json) · [P64 samples](results/ryzen-7945hx/values-fbf3d884-p64.json)
 
 Peak RSS fell by 56.48 MiB (52.2%) in the 65,536-key P1 workload. At 1,024 keys the largest observed peak rose by 2.13 MiB at P16 and 2.16 MiB at P64.
+
+## Ordered linking on a2605d8f
+
+The ordered-link executable was compared with the standard build of the same a2605d8f source.
+
+Both profiles used eight connections, a 300 µs bounded poll budget and the canonical request/key counts. One round ran each profile in forward order and one in reverse. The table gives the median of both samples.
+
+| Depth | Profile | SET/s | GET/s | p99 SET/GET (ms) | Peak RSS (MiB) |
+|---:|---|---:|---:|---:|---:|
+| 1 | Ordered | 44,008 | 43,483 | 0.275 / 0.271 | 184.12 |
+| 1 | Standard | 42,774 | 42,751 | 0.279 / 0.283 | 181.88 |
+| 16 | Ordered | 561,609 | 673,744 | 0.331 / 0.291 | 10.66 |
+| 16 | Standard | 553,785 | 678,531 | 0.351 / 0.291 | 9.18 |
+| 64 | Ordered | 1,477,560 | 1,634,209 | 0.467 / 0.447 | 10.71 |
+| 64 | Standard | 1,472,928 | 1,571,667 | 0.471 / 0.459 | 9.18 |
+
+[P1 samples](results/ryzen-7945hx/ordered-a2605d8f-p1.json) · [P16 samples](results/ryzen-7945hx/ordered-a2605d8f-p16.json) · [P64 samples](results/ryzen-7945hx/ordered-a2605d8f-p64.json)
