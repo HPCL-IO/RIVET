@@ -147,3 +147,19 @@ The packaged Linux server at product revision `deee0a3e` has SHA-256 `bd5f8f18a7
 | GET | 21,688,759 | 1,084 | 2,738 |
 
 A separate loopback packet count used revision `36b63b3c`, the fully checked changing-value client and 75,776 commands per process. At P1 Linux recorded 151,622 and 151,632 outgoing segments in two runs, including connection setup and teardown. Both runs recorded zero retransmissions, zero auto-corking events, 24 pure ACK events and fewer than ten delayed ACKs. At P16 the corresponding segment counts were 13,384 and 13,386. These observations place the P1 data exchange close to one request segment and one reply segment per command on this host. [Linux TCP counters and client samples](results/profile-deee0a3e/tcp-segments-36b63b3c.json)
+
+## Short RESP headers
+
+A Windows x64 measurement compared the complete wire modules from `deee0a3e` and `a31d052` in one optimized process. The parser recognized already buffered requests and returned the exact byte ranges of keys and values. Each side computed the sum of the start and end offsets of every field and checked it against the offsets recorded while generating the workload. Each timed interval parsed 2,097,152 frames in groups of 128. The first pair was a warmup. The next 16 pairs alternated which implementation ran first in groups of four. The executable ran on CPU 4 of the i9-10900KF host. Across five cases the 160 measured intervals covered 335,544,320 frames.
+
+| Protocol and workload | Baseline ns/frame | Candidate ns/frame | Change in median time | Pairs faster |
+|---|---:|---:|---:|---:|
+| RESP GET | 8.51 | 4.30 | −49.4% | 16/16 |
+| RESP SET, 64 bytes | 12.62 | 7.28 | −42.3% | 16/16 |
+| RESP SET, 256 bytes | 13.30 | 8.60 | −35.4% | 16/16 |
+| RESP mixed | 12.51 | 7.35 | −41.2% | 15/16 |
+| RVT/1 mixed | 3.53 | 3.56 | +0.8% | 4/16 |
+
+The mixed inputs include zero lengths, different key sizes and binary payloads through the four-digit length range. RVT uses binary lengths. The candidate folds the ASCII case bits of the three command letters and compares two overlapping eight-byte words. Both loads stay inside a checked 13-byte header. In the MSVC x64 assembly emitted by Rust 1.96.1, the baseline frame loop contained three call sites for the field decoder. In the candidate, the short decimal and field readers were inlined. Two calls to the general decimal reader remain for long or incomplete inputs. This experiment measures frame recognition in memory. It excludes storage, reply encoding and TCP.
+
+From the Git checkout, run `python benches/measure_headers.py --cpu 4 --assembly headers.s --output headers.json` with the locked bytes, itoa and smallvec packages cached locally. [Driver](measure_headers.py) · [Rust workload](wire/headers.rs) · [All intervals](results/header-decoding-a31d052.json)
