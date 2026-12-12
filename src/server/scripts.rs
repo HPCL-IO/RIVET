@@ -4,18 +4,432 @@ use super::{
 };
 use bytes::Bytes;
 use mlua::{ChunkMode, HookTriggers, Lua, LuaOptions, MultiValue, StdLib, Value, VmState};
+mod control;
+use control::Execution;
+pub(super) use control::Running;
+use mlua::{Function, Table};
 use sha1::{Digest, Sha1};
 use std::{
-    cell::RefCell,
+    cell::{Cell, RefCell},
+    sync::{Arc, atomic::AtomicU8},
     time::{Duration, Instant},
 };
 
 pub(super) fn digest(source: &Bytes) -> Bytes {
     format!("{:x}", Sha1::digest(source)).into()
 }
-fn to_lua(lua: &Lua, r: Reply) -> mlua::Result<Value> {
+
+pub(super) struct Vm {
+    pub lua: Lua,
+    pub globals: Table,
+    env: Table,
+}
+
+pub(super) struct Call<'a> {
+    pub db: &'a mut Db,
+    pub running: &'a Running,
+    pub op: Op,
+    pub argv: &'a [Bytes],
+    pub nkeys: usize,
+    pub now: i64,
+    pub readonly: bool,
+}
+
+fn time_limit(lua: &Lua, state: Option<Arc<AtomicU8>>) -> mlua::Result<()> {
+    let end = Instant::now() + Duration::from_millis(100);
+    lua.set_hook(
+        HookTriggers::new().every_nth_instruction(1000),
+        move |_, _| {
+            if state.as_ref().is_some_and(|s| Execution::killed(s)) {
+                Err(mlua::Error::runtime("Script killed by user"))
+            } else if Instant::now() > end {
+                Err(mlua::Error::runtime("script time limit exceeded"))
+            } else {
+                Ok(VmState::Continue)
+            }
+        },
+    )
+}
+
+impl Vm {
+    pub fn new() -> mlua::Result<Self> {
+        let lua = Lua::new_with(
+            StdLib::TABLE | StdLib::STRING | StdLib::MATH,
+            LuaOptions::default(),
+        )?;
+        lua.set_memory_limit(16 * 1024 * 1024)?;
+        let globals = lua.create_table()?;
+        let env = lua.create_table()?;
+        let meta = lua.create_table()?;
+        let names = globals.clone();
+        meta.raw_set(
+            "__index",
+            lua.create_function(move |_, (_, name): (Table, mlua::String)| {
+                let value = names.raw_get::<Value>(name.clone())?;
+                if value == Value::Nil {
+                    return Err(mlua::Error::runtime(format!(
+                        "Script attempted to access nonexistent global variable '{}'",
+                        name.to_string_lossy()
+                    )));
+                }
+                Ok(value)
+            })?,
+        )?;
+        meta.raw_set(
+            "__newindex",
+            lua.create_function(|_, _: MultiValue| -> mlua::Result<()> {
+                Err(mlua::Error::runtime("attempt to modify a readonly global"))
+            })?,
+        )?;
+        env.set_metatable(Some(meta))?;
+        Ok(Self { lua, globals, env })
+    }
+    pub fn compile(&self, code: &[u8]) -> mlua::Result<Function> {
+        self.lua
+            .load(code)
+            .set_mode(ChunkMode::Text)
+            .set_environment(self.env.clone())
+            .into_function()
+    }
+    pub fn load_api(&self) -> mlua::Result<Table> {
+        time_limit(&self.lua, None)?;
+        let api = self.lua.create_table()?;
+        api.set("REDIS_VERSION", "8.0.4")?;
+        api.set("REDIS_VERSION_NUM", 0x80004)?;
+        for (level, name) in ["LOG_DEBUG", "LOG_VERBOSE", "LOG_NOTICE", "LOG_WARNING"]
+            .into_iter()
+            .enumerate()
+        {
+            api.set(name, level)?;
+        }
+        api.set(
+            "log",
+            self.lua
+                .create_function(|lua, (level, values): (i32, MultiValue)| {
+                    if !(0..=3).contains(&level) || values.is_empty() {
+                        return Err(mlua::Error::runtime("invalid log arguments"));
+                    }
+                    let mut message = String::new();
+                    for value in values {
+                        if let Some(s) = lua.coerce_string(value)? {
+                            if !message.is_empty() {
+                                message.push(' ');
+                            }
+                            message.extend(s.to_string_lossy().chars().take(1024));
+                        }
+                        if message.len() >= 4096 {
+                            break;
+                        }
+                    }
+                    eprintln!("lua[{level}] {message:?}");
+                    Ok(())
+                })?,
+        )?;
+        Ok(api)
+    }
+    pub fn invoke(&self, call: Call<'_>, callback: &Function) -> mlua::Result<Reply> {
+        for name in [
+            "tonumber", "tostring", "type", "pairs", "ipairs", "next", "unpack", "select",
+            "assert", "error", "table", "math", "string",
+        ] {
+            self.globals
+                .raw_set(name, self.lua.globals().raw_get::<Value>(name)?)?;
+        }
+        let function = matches!(call.op, Op::Fcall | Op::FcallRo);
+        let execution = call.running.start(call.op, call.argv);
+        let api = self.load_api()?;
+        time_limit(&self.lua, Some(execution.state()))?;
+        for (name, n) in [
+            ("REPL_NONE", 0),
+            ("REPL_AOF", 1),
+            ("REPL_REPLICA", 2),
+            ("REPL_SLAVE", 2),
+            ("REPL_ALL", 3),
+        ] {
+            api.set(name, n)?;
+        }
+        api.set(
+            "sha1hex",
+            self.lua.create_function(|_, text: mlua::String| {
+                Ok(format!("{:x}", Sha1::digest(text.as_bytes())))
+            })?,
+        )?;
+        for (method, field) in [("error_reply", "err"), ("status_reply", "ok")] {
+            api.set(
+                method,
+                self.lua.create_function(move |lua, s: mlua::String| {
+                    let data = s.as_bytes();
+                    let value = if field == "err" && !data.contains(&b' ') {
+                        let mut out = b"ERR ".to_vec();
+                        out.extend_from_slice(&data);
+                        lua.create_string(out)?
+                    } else {
+                        s
+                    };
+                    let t = lua.create_table()?;
+                    t.raw_set(field, value)?;
+                    Ok(t)
+                })?,
+            )?;
+        }
+        if !function {
+            api.set(
+                "replicate_commands",
+                self.lua.create_function(|_, ()| Ok(true))?,
+            )?;
+            api.set("breakpoint", self.lua.create_function(|_, ()| Ok(false))?)?;
+            api.set(
+                "debug",
+                self.lua.create_function(|_, _: MultiValue| Ok(()))?,
+            )?;
+        }
+        api.set(
+            "acl_check_cmd",
+            self.lua.create_function(|_, values: MultiValue| {
+                command_args(values).map_err(mlua::Error::runtime)?;
+                Ok(true)
+            })?,
+        )?;
+        let keys = string_table(&self.lua, &call.argv[2..2 + call.nkeys])?;
+        let args = string_table(&self.lua, &call.argv[2 + call.nkeys..])?;
+        if !function {
+            self.globals.raw_set("KEYS", keys.clone())?;
+            self.globals.raw_set("ARGV", args.clone())?;
+        }
+        let db = RefCell::new(call.db);
+        let resp3 = Cell::new(false);
+        let propagation = Cell::new(3);
+        let reply = self.lua.scope(|scope| {
+            api.set(
+                "setresp",
+                scope.create_function(|_, v: i32| match v {
+                    2 | 3 => {
+                        resp3.set(v == 3);
+                        Ok(())
+                    }
+                    _ => Err(mlua::Error::runtime("RESP version must be 2 or 3")),
+                })?,
+            )?;
+            api.set(
+                "set_repl",
+                scope.create_function(|_, v: i32| {
+                    if !(0..=3).contains(&v) {
+                        return Err(mlua::Error::runtime("invalid replication flags"));
+                    }
+                    propagation.set(v);
+                    Ok(())
+                })?,
+            )?;
+            for (method, raise) in [("call", true), ("pcall", false)] {
+                let db = &db;
+                let execution = &execution;
+                let propagation = &propagation;
+                let resp3 = &resp3;
+                api.set(
+                    method,
+                    scope.create_function(move |lua, values: MultiValue| {
+                        let (op, args) = match command_args(values) {
+                            Ok(command) => command,
+                            Err(error) if raise => return Err(mlua::Error::runtime(error)),
+                            Err(error) => return to_lua(lua, Reply::error(error), resp3.get()),
+                        };
+                        let write = !super::read_only(op);
+                        let result = if matches!(
+                            op,
+                            Op::Flushdb
+                                | Op::Rvchanges
+                                | Op::Rvsnapshot
+                                | Op::Script
+                                | Op::Function
+                                | Op::Fcall
+                                | Op::FcallRo
+                                | Op::Eval
+                                | Op::Evalsha
+                                | Op::EvalRo
+                                | Op::EvalshaRo
+                        ) {
+                            Err("ERR command unavailable in script")
+                        } else if write && call.readonly {
+                            Err("ERR Write commands are not allowed from read-only scripts.")
+                        } else {
+                            if write {
+                                execution.before_write()?;
+                            }
+                            let mut db = db.borrow_mut();
+                            let excluded = if propagation.get() & 1 == 0 {
+                                db.journal_keys.take()
+                            } else {
+                                None
+                            };
+                            let reply = match op {
+                                Op::Ping => Ok(args
+                                    .first()
+                                    .cloned()
+                                    .map(Reply::Bulk)
+                                    .unwrap_or(Reply::Simple("PONG"))),
+                                Op::Echo => Ok(Reply::Bulk(args[0].clone())),
+                                Op::Time => Ok(Reply::Array(vec![
+                                    Reply::Bulk((call.now / 1000).to_string().into()),
+                                    Reply::Bulk(((call.now % 1000) * 1000).to_string().into()),
+                                ])),
+                                _ => db.run(op, &args, call.now),
+                            };
+                            if excluded.is_some() {
+                                db.journal_keys = excluded;
+                            }
+                            reply
+                        };
+                        match result {
+                            Ok(reply) => to_lua(lua, reply, resp3.get()),
+                            Err(e) if raise => Err(mlua::Error::runtime(e)),
+                            Err(e) => to_lua(lua, Reply::error(e), resp3.get()),
+                        }
+                    })?,
+                )?;
+            }
+            if function {
+                for method in ["call", "pcall", "setresp", "set_repl"] {
+                    let handler = api.raw_get::<Function>(method)?;
+                    self.lua.set_named_registry_value(method, handler)?;
+                    api.raw_set(
+                        method,
+                        self.lua.create_function(move |lua, args: MultiValue| {
+                            lua.named_registry_value::<Function>(method)?
+                                .call::<MultiValue>(args)
+                        })?,
+                    )?;
+                }
+            }
+            self.globals.raw_set("redis", api)?;
+            let value = if function {
+                callback.call((keys, args))?
+            } else {
+                callback.call(())?
+            };
+            from_lua(value, 0, &mut (16 * 1024 * 1024), resp3.get())
+        });
+        execution.finish()?;
+        reply
+    }
+}
+
+fn command_args(mut values: MultiValue) -> Result<(Op, Vec<Bytes>), &'static str> {
+    let Some(Value::String(cmd)) = values.pop_front() else {
+        return Err("ERR Please specify at least one argument for this redis lib call");
+    };
+    let op = Op::parse(&cmd.as_bytes());
+    let args = values
+        .into_iter()
+        .map(|v| match v {
+            Value::String(s) => Ok(Bytes::copy_from_slice(&s.as_bytes())),
+            Value::Integer(i) => Ok(i.to_string().into()),
+            Value::Number(n) => Ok(n.to_string().into()),
+            _ => Err("ERR Lua redis lib command arguments must be strings or integers"),
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    if op == Op::Unknown {
+        return Err("ERR Unknown Redis command called from script");
+    }
+    if !super::arity(op, args.len()) {
+        return Err("ERR Wrong number of args calling Redis command from script");
+    }
+    Ok((op, args))
+}
+
+fn string_table(lua: &Lua, values: &[Bytes]) -> mlua::Result<Table> {
+    let t = lua.create_table_with_capacity(values.len(), 0)?;
+    for (i, b) in values.iter().enumerate() {
+        t.raw_set(i + 1, lua.create_string(b)?)?;
+    }
+    Ok(t)
+}
+
+pub(super) fn eval_body(source: &[u8]) -> mlua::Result<(&[u8], Option<bool>)> {
+    if !source.starts_with(b"#!") {
+        return Ok((source, None));
+    }
+    let end = source
+        .iter()
+        .position(|b| *b == b'\n')
+        .ok_or_else(|| mlua::Error::runtime("invalid script shebang"))?;
+    let header = std::str::from_utf8(&source[..end]).map_err(mlua::Error::external)?;
+    let mut words = header.split_ascii_whitespace();
+    if !words
+        .next()
+        .is_some_and(|engine| engine.eq_ignore_ascii_case("#!lua"))
+    {
+        return Err(mlua::Error::runtime("unknown script engine"));
+    }
+    let mut readonly = false;
+    for word in words {
+        let flags = word
+            .strip_prefix("flags=")
+            .ok_or_else(|| mlua::Error::runtime("invalid script shebang option"))?;
+        for flag in flags.split(',').filter(|s| !s.is_empty()) {
+            validate_flag(flag)?;
+            readonly |= flag == "no-writes";
+        }
+    }
+    Ok((&source[end..], Some(readonly)))
+}
+
+pub(super) fn validate_flag(s: &str) -> mlua::Result<()> {
+    if matches!(
+        s,
+        "no-writes" | "allow-oom" | "allow-stale" | "allow-cross-slot-keys" | "no-cluster"
+    ) {
+        Ok(())
+    } else {
+        Err(mlua::Error::runtime(format!("Unknown flag {s}")))
+    }
+}
+
+pub(super) fn validate(source: &Bytes) -> mlua::Result<()> {
+    Vm::new()?.compile(eval_body(source)?.0).map(drop)
+}
+
+pub(super) fn run(mut call: Call<'_>, source: &[u8]) -> mlua::Result<Reply> {
+    let (code, flag) = eval_body(source)?;
+    if flag == Some(false) && call.readonly {
+        return Err(mlua::Error::runtime(
+            "Can not execute a script with write flag using *_ro command.",
+        ));
+    }
+    call.readonly |= flag == Some(true);
+    let vm = Vm::new()?;
+    let callback = vm.compile(code)?;
+    vm.invoke(call, &callback)
+}
+fn to_lua(lua: &Lua, r: Reply, resp3: bool) -> mlua::Result<Value> {
     Ok(match r {
-        Reply::Null | Reply::NullArray => Value::Boolean(false),
+        Reply::Null | Reply::NullArray => {
+            if resp3 {
+                Value::Nil
+            } else {
+                Value::Boolean(false)
+            }
+        }
+        Reply::Bool(b) => Value::Boolean(b),
+        Reply::Double(d) if resp3 => {
+            let t = lua.create_table()?;
+            t.set("double", d)?;
+            Value::Table(t)
+        }
+        Reply::Double(d) => Value::String(lua.create_string(super::wire::double_text(d))?),
+        Reply::BigNumber(s) if resp3 => {
+            let table = lua.create_table()?;
+            table.raw_set("big_number", lua.create_string(s)?)?;
+            Value::Table(table)
+        }
+        Reply::Verbatim(tag, s) if resp3 => {
+            let table = lua.create_table()?;
+            let body = lua.create_table()?;
+            body.raw_set("format", lua.create_string(tag)?)?;
+            body.raw_set("string", lua.create_string(s)?)?;
+            table.raw_set("verbatim_string", body)?;
+            Value::Table(table)
+        }
+        Reply::BigNumber(s) | Reply::Verbatim(_, s) => Value::String(lua.create_string(s)?),
         Reply::Simple(s) => {
             let t = lua.create_table()?;
             t.set("ok", s)?;
@@ -32,10 +446,16 @@ fn to_lua(lua: &Lua, r: Reply) -> mlua::Result<Value> {
             Value::Table(t)
         }
         Reply::Int(n) => Value::Integer(n as _),
-        Reply::Double(n) => Value::String(lua.create_string(super::wire::double_text(n))?),
         Reply::Scored(items) => {
             let t = lua.create_table()?;
             for (i, (member, score)) in items.into_iter().enumerate() {
+                if resp3 {
+                    let pair = lua.create_table()?;
+                    pair.raw_set(1, lua.create_string(member)?)?;
+                    pair.raw_set(2, to_lua(lua, Reply::Double(score), true)?)?;
+                    t.raw_set(i + 1, pair)?;
+                    continue;
+                }
                 t.raw_set(2 * i + 1, lua.create_string(member)?)?;
                 t.raw_set(
                     2 * i + 2,
@@ -45,25 +465,43 @@ fn to_lua(lua: &Lua, r: Reply) -> mlua::Result<Value> {
             Value::Table(t)
         }
         Reply::Bulk(b) => Value::String(lua.create_string(b)?),
+        Reply::Set(a) if resp3 => {
+            let set = lua.create_table()?;
+            for item in a {
+                set.raw_set(to_lua(lua, item, true)?, true)?;
+            }
+            let t = lua.create_table()?;
+            t.set("set", set)?;
+            Value::Table(t)
+        }
+        Reply::Map(pairs) | Reply::Streams(pairs) if resp3 => {
+            let map = lua.create_table()?;
+            for (k, v) in pairs {
+                map.raw_set(to_lua(lua, k, true)?, to_lua(lua, v, true)?)?;
+            }
+            let t = lua.create_table()?;
+            t.set("map", map)?;
+            Value::Table(t)
+        }
         Reply::Array(a) | Reply::Set(a) | Reply::Push(a) => {
             let t = lua.create_table()?;
             for (i, v) in a.into_iter().enumerate() {
-                t.raw_set(i + 1, to_lua(lua, v)?)?;
+                t.raw_set(i + 1, to_lua(lua, v, resp3)?)?;
             }
             Value::Table(t)
         }
         Reply::Map(m) => {
             let t = lua.create_table()?;
             for (i, (k, v)) in m.into_iter().enumerate() {
-                t.raw_set(2 * i + 1, to_lua(lua, k)?)?;
-                t.raw_set(2 * i + 2, to_lua(lua, v)?)?;
+                t.raw_set(2 * i + 1, to_lua(lua, k, resp3)?)?;
+                t.raw_set(2 * i + 2, to_lua(lua, v, resp3)?)?;
             }
             Value::Table(t)
         }
         Reply::Streams(items) => {
             let t = lua.create_table()?;
             for (i, (key, entries)) in items.into_iter().enumerate() {
-                t.raw_set(i + 1, to_lua(lua, Reply::Array(vec![key, entries]))?)?;
+                t.raw_set(i + 1, to_lua(lua, Reply::Array(vec![key, entries]), resp3)?)?;
             }
             Value::Table(t)
         }
@@ -75,12 +513,13 @@ fn consume_bytes(budget: &mut usize, n: usize) -> mlua::Result<()> {
         .ok_or_else(|| mlua::Error::runtime("script result too large"))?;
     Ok(())
 }
-fn from_lua(v: Value, depth: usize, budget: &mut usize) -> mlua::Result<Reply> {
+fn from_lua(v: Value, depth: usize, budget: &mut usize, resp3: bool) -> mlua::Result<Reply> {
     if depth > 32 || *budget == 0 {
         return Err(mlua::Error::runtime("script result too large"));
     }
     consume_bytes(budget, 32)?;
     Ok(match v {
+        Value::Boolean(b) if resp3 => Reply::Bool(b),
         Value::Nil | Value::Boolean(false) => Reply::Null,
         Value::Boolean(true) => Reply::Int(1),
         Value::Integer(n) => Reply::Int(n as _),
@@ -98,104 +537,60 @@ fn from_lua(v: Value, depth: usize, budget: &mut usize) -> mlua::Result<Reply> {
                 consume_bytes(budget, ok.as_bytes().len())?;
                 return Ok(Reply::Status(ok.to_string_lossy()));
             }
+            if let Some(map) = t.raw_get::<Option<Table>>("map")? {
+                let mut pairs = Vec::new();
+                for row in map.pairs::<Value, Value>() {
+                    let (k, v) = row?;
+                    pairs.push((
+                        from_lua(k, depth + 1, budget, resp3)?,
+                        from_lua(v, depth + 1, budget, resp3)?,
+                    ));
+                }
+                return Ok(Reply::Map(pairs));
+            }
+            if let Some(set) = t.raw_get::<Option<Table>>("set")? {
+                let mut items = Vec::new();
+                for row in set.pairs::<Value, Value>() {
+                    items.push(from_lua(row?.0, depth + 1, budget, resp3)?);
+                }
+                return Ok(Reply::Set(items));
+            }
+            if let Some(d) = t.raw_get::<Option<f64>>("double")? {
+                return Ok(Reply::Double(d));
+            }
+            if let Value::String(s) = t.raw_get("big_number")? {
+                let digits = s.as_bytes();
+                let magnitude = digits.strip_prefix(b"-").unwrap_or(&digits);
+                if magnitude.is_empty() || !magnitude.iter().all(u8::is_ascii_digit) {
+                    return Err(mlua::Error::runtime("invalid big number"));
+                }
+                consume_bytes(budget, digits.len())?;
+                return Ok(Reply::BigNumber(Bytes::copy_from_slice(&digits)));
+            }
+            if let Value::Table(body) = t.raw_get("verbatim_string")? {
+                let format = body.raw_get::<mlua::String>("format")?;
+                let tag = format.as_bytes();
+                if tag.len() != 3 || !tag.iter().all(u8::is_ascii_graphic) {
+                    return Err(mlua::Error::runtime("invalid verbatim string format"));
+                }
+                let value = body.raw_get::<mlua::String>("string")?;
+                let value = value.as_bytes();
+                consume_bytes(budget, value.len())?;
+                return Ok(Reply::Verbatim(
+                    [tag[0], tag[1], tag[2]],
+                    Bytes::copy_from_slice(&value),
+                ));
+            }
             let mut items = Vec::new();
             for i in 1usize.. {
                 let v = t.raw_get(i)?;
                 if matches!(v, Value::Nil) {
                     break;
                 }
-                items.push(from_lua(v, depth + 1, budget)?);
+                items.push(from_lua(v, depth + 1, budget, resp3)?);
             }
             Reply::Array(items)
         }
         _ => Reply::Null,
-    })
-}
-pub(super) fn validate(source: &Bytes) -> mlua::Result<()> {
-    Lua::new()
-        .load(source.as_ref())
-        .set_mode(ChunkMode::Text)
-        .into_function()
-        .map(drop)
-}
-pub(super) fn run(
-    db: &mut Db,
-    source: &Bytes,
-    keys: &[Bytes],
-    args: &[Bytes],
-    now: i64,
-) -> mlua::Result<Reply> {
-    let lua = Lua::new_with(
-        StdLib::TABLE | StdLib::STRING | StdLib::MATH,
-        LuaOptions::default(),
-    )?;
-    lua.set_memory_limit(16 * 1024 * 1024)?;
-    let until = Instant::now() + Duration::from_millis(100);
-    lua.set_hook(
-        HookTriggers::new().every_nth_instruction(1000),
-        move |_, _| {
-            if Instant::now() > until {
-                Err(mlua::Error::runtime("script time limit exceeded"))
-            } else {
-                Ok(VmState::Continue)
-            }
-        },
-    )?;
-    let env = lua.create_table()?;
-    for name in [
-        "tonumber", "tostring", "type", "pairs", "ipairs", "next", "unpack", "select", "assert",
-        "error", "table", "math", "string",
-    ] {
-        env.set(name, lua.globals().get::<Value>(name)?)?;
-    }
-    for (name, values) in [("KEYS", keys), ("ARGV", args)] {
-        let t = lua.create_table()?;
-        for (i, b) in values.iter().enumerate() {
-            t.raw_set(i + 1, lua.create_string(b)?)?;
-        }
-        env.set(name, t)?;
-    }
-    let shared = RefCell::new(db);
-    lua.scope(|scope| {
-        let api = lua.create_table()?;
-        for (method, raise) in [("call", true), ("pcall", false)] {
-            let db = &shared;
-            api.set(
-                method,
-                scope.create_function(move |lua, mut values: MultiValue| {
-                    let Some(Value::String(cmd)) = values.pop_front() else {
-                        return Err(mlua::Error::runtime("missing command"));
-                    };
-                    let op = Op::parse(&cmd.as_bytes());
-                    let args = values
-                        .into_iter()
-                        .map(|v| match v {
-                            Value::String(s) => Ok(Bytes::copy_from_slice(&s.as_bytes())),
-                            Value::Integer(i) => Ok(i.to_string().into()),
-                            Value::Number(n) => Ok(n.to_string().into()),
-                            _ => Err(mlua::Error::runtime("invalid command argument")),
-                        })
-                        .collect::<mlua::Result<Vec<_>>>()?;
-                    let result = match op {
-                        Op::Flushdb | Op::Rvchanges | Op::Rvsnapshot | Op::Unknown => {
-                            Err("ERR command unavailable in script")
-                        }
-                        _ => db.borrow_mut().run(op, &args, now),
-                    };
-                    match result {
-                        Ok(r) => to_lua(lua, r),
-                        Err(e) if raise => Err(mlua::Error::runtime(e)),
-                        Err(e) => to_lua(lua, Reply::error(e)),
-                    }
-                })?,
-            )?;
-        }
-        env.set("redis", api)?;
-        let value = lua
-            .load(source.as_ref())
-            .set_mode(ChunkMode::Text)
-            .set_environment(env)
-            .eval::<Value>()?;
-        from_lua(value, 0, &mut (16 * 1024 * 1024))
     })
 }
