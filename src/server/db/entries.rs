@@ -150,6 +150,7 @@ impl Entries {
         value: &Bytes,
         revision: u64,
         sequence: u64,
+        compact: bool,
         clock: impl FnOnce() -> Instant,
     ) -> bool {
         let hash = self.hash(key);
@@ -160,7 +161,22 @@ impl Entries {
                 else {
                     return false;
                 };
-                *stored = value.clone();
+                if compact && !value.is_empty() {
+                    let previous = std::mem::take(stored);
+                    *stored = match previous.try_into_mut() {
+                        Ok(mut bytes)
+                            if (value.len()..=value.len().max(32) * 2)
+                                .contains(&bytes.capacity()) =>
+                        {
+                            bytes.clear();
+                            bytes.extend_from_slice(value);
+                            bytes.freeze()
+                        }
+                        _ => Bytes::copy_from_slice(value),
+                    };
+                } else {
+                    *stored = value.clone();
+                }
                 row.value.revision = revision;
                 Access::observe(row.access.get_mut(), sequence, clock);
             }
@@ -172,7 +188,11 @@ impl Entries {
                     hash,
                     Entry {
                         revision,
-                        value: Object::string(value.clone()),
+                        value: Object::string(if compact {
+                            Bytes::copy_from_slice(value)
+                        } else {
+                            value.clone()
+                        }),
                     },
                     access,
                     None,

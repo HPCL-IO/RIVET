@@ -610,10 +610,11 @@ impl Db {
             .checked_add(1)
             .expect("revision exhausted");
         let sequence = self.sequence.wrapping_add(1);
+        let compact = self.data.entries.len() > self.data.capacity && value.len() <= 2048;
         if !self
             .data
             .entries
-            .set_heap_string(key, value, revision, sequence, clock)
+            .set_heap_string(key, value, revision, sequence, compact, clock)
         {
             return Err(args);
         }
