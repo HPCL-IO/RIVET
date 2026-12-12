@@ -1,4 +1,4 @@
-# RIVET server 0.3.0-rc.1
+# RIVET server 0.3.0-rc.2
 
 One Rust process serves Redis clients on port 6379 and native RVT/1 clients on port 6380. Both listeners share the same binary keyspace, transactions, TTLs, subscriptions and revision ring, so a value written through one protocol is immediately visible through the other. The embedded Rust API remains available for same-process access and optional Linux ring notifications. The HTTP adapter, `rivet-http`, is a separate executable with its own embedded table.
 
@@ -97,7 +97,7 @@ Build and verify local binary distributions and the OCI archive with the steps i
 The release includes a Linux amd64 OCI image with the two static executables. For a rootless instance, run from a directory containing the OCI archive and the two files from `deploy/`:
 
 ~~~sh
-podman load -i rivet-0.3.0-rc.1-linux-amd64.oci.tar
+podman load -i rivet-0.3.0-rc.2-linux-amd64.oci.tar
 mkdir -p ~/.config/containers/systemd
 cp rivet.container rivet-data.volume ~/.config/containers/systemd/
 systemctl --user daemon-reload

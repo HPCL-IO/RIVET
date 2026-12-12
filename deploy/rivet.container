@@ -2,7 +2,7 @@
 Description=RIVET key-value and event server
 
 [Container]
-Image=localhost/rivet:0.3.0-rc.1
+Image=localhost/rivet:0.3.0-rc.2
 Pull=never
 Network=host
 Volume=rivet-data.volume:/data:U

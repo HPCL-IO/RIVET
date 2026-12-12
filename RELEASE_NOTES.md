@@ -1,4 +1,4 @@
-# RIVET 0.3.0-rc.1
+# RIVET 0.3.0-rc.2
 
 This release candidate extends the embedded library, network server and deployment tools. The [server guide](SERVER.md) lists commands and configuration. The [verification report](VERIFICATION.md) records reference versions, upstream pass rates and measured workloads.
 

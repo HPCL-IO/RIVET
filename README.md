@@ -155,7 +155,7 @@ p99 batch latencies and the method to reproduce these numbers are in the [server
 | Kubernetes reconciliation, Windows service lifecycle and Unix upgrades | [Kubernetes](SERVER.md#kubernetes-operator) · [Operation and upgrades](SERVER.md#unix-process-upgrades) |
 | Compatibility results, workload comparisons and reproduction | [Verification](VERIFICATION.md) |
 
-The source tree and local 0.3.0-rc.1 packages include these features. The downloadable v0.2.0 release predates them. See the [local release guide](RELEASING.md) to build, package and verify this version.
+The source tree and local 0.3.0-rc.2 packages include these features. The downloadable v0.2.0 release predates them. See the [local release guide](RELEASING.md) to build, package and verify this version.
 
 ## Quick start
 
