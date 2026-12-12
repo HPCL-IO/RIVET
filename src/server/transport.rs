@@ -4,7 +4,7 @@ use super::{
     tenants::Router,
     wire::{self, Format, Op, Reply, Request},
 };
-use bytes::{BufMut, Bytes, BytesMut};
+use bytes::{Buf, BufMut, Bytes, BytesMut};
 use parking_lot::Mutex;
 use std::ops::{Deref, DerefMut};
 use std::{future::Future, io, net::SocketAddr, path::PathBuf, sync::Arc, time::Duration};
@@ -356,6 +356,22 @@ enum Buffered {
     Replies(super::Replies),
 }
 
+fn consume(input: &mut BytesMut, count: usize) {
+    if count == input.len() {
+        input.clear();
+    } else if count != 0 {
+        input.advance(count);
+    }
+}
+
+fn small_reply(reply: &Reply) -> bool {
+    match reply {
+        Reply::Simple(_) | Reply::Int(_) | Reply::Null => true,
+        Reply::Bulk(value) => value.len() <= 4096,
+        _ => false,
+    }
+}
+
 fn drain_buffered(
     engine: &mut Engine,
     session: &mut Session,
@@ -363,7 +379,48 @@ fn drain_buffered(
     output: &mut Vec<u8>,
     native: bool,
 ) -> Buffered {
-    for _ in 0..32 {
+    let mut remaining = 32;
+    let format = session.format;
+    if let Some(mut strings) = engine.simple_strings(session) {
+        let mut read = 0;
+        while remaining != 0 {
+            let Ok(Some(frame)) = wire::string_frame(&input[read..], native) else {
+                break;
+            };
+            let reply = if let Some(value) = frame.value {
+                consume(input, read);
+                read = 0;
+                let args = wire::take_string_pair(input, frame.end, frame.key, value);
+                let Some(reply) = strings.set(&args) else {
+                    let [key, value] = args;
+                    return Buffered::Request(Request {
+                        op: Op::Set,
+                        args: smallvec::smallvec![key, value],
+                    });
+                };
+                reply
+            } else {
+                let Some(reply) = strings.get(&input[read + frame.key.start..read + frame.key.end])
+                else {
+                    break;
+                };
+                read += frame.end;
+                reply
+            };
+            remaining -= 1;
+            if !small_reply(&reply) {
+                consume(input, read);
+                return Buffered::Replies(smallvec::smallvec![reply]);
+            }
+            wire::encode(&reply, format, output);
+            if output.len() >= 65536 || read == input.len() {
+                consume(input, read);
+                return Buffered::Done;
+            }
+        }
+        consume(input, read);
+    }
+    for _ in 0..remaining {
         let mut request = match wire::request(input, native) {
             Ok(Some(request)) => request,
             Ok(None) => return Buffered::Done,
@@ -381,12 +438,7 @@ fn drain_buffered(
         let (replies, waiting) = engine.execute(session, &mut request);
         debug_assert!(waiting.is_none());
         match replies.as_slice() {
-            [reply @ (Reply::Simple(_) | Reply::Int(_) | Reply::Null)] => {
-                wire::encode(reply, session.format, output);
-            }
-            [reply @ Reply::Bulk(value)] if value.len() <= 4096 => {
-                wire::encode(reply, session.format, output);
-            }
+            [reply] if small_reply(reply) => wire::encode(reply, session.format, output),
             _ => return Buffered::Replies(replies),
         }
         if output.len() >= 65536 || input.is_empty() {
@@ -789,16 +841,24 @@ async fn connection(
                 write(&mut stream, &output).await?;
                 if output.capacity() > 1024 * 1024 {
                     output = Vec::with_capacity(8192);
+                } else {
+                    output.clear();
                 }
                 if s.quit {
                     break;
                 }
                 if let Ok(d) = pushes.try_recv() {
-                    let mut b = Vec::new();
-                    wire::encode(&d.value, s.format, &mut b);
-                    write(&mut stream, &b).await?;
+                    let mut bytes = Vec::new();
+                    wire::encode(&d.value, s.format, &mut bytes);
+                    write(&mut stream, &bytes).await?;
                 }
-                continue;
+                if !input.is_empty() {
+                    continue;
+                }
+                #[cfg(unix)]
+                if phase.as_ref().is_some_and(|p| *p.borrow() == super::handoff::sessions::Phase::Freeze) {
+                    continue;
+                }
             }
             let mut read_buffer = (&mut input).limit(8192);
             let wake_for_upgrade=async {

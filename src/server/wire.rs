@@ -553,21 +553,31 @@ pub(crate) struct StringFrame {
 
 impl StringFrame {
     pub(crate) fn take(self, buf: &mut BytesMut) -> Request {
-        let frame = buf.split_to(self.end).freeze();
         match self.value {
             Some(value) => {
-                let key = frame.slice(self.key);
+                let [key, value] = take_string_pair(buf, self.end, self.key, value);
                 Request {
                     op: Op::Set,
-                    args: smallvec::smallvec![key, last_field(frame, value)],
+                    args: smallvec::smallvec![key, value],
                 }
             }
             None => Request {
                 op: Op::Get,
-                args: smallvec::smallvec![last_field(frame, self.key)],
+                args: smallvec::smallvec![last_field(buf.split_to(self.end).freeze(), self.key)],
             },
         }
     }
+}
+
+#[inline]
+pub(crate) fn take_string_pair(
+    buf: &mut BytesMut,
+    end: usize,
+    key: Range<usize>,
+    value: Range<usize>,
+) -> [Bytes; 2] {
+    let frame = buf.split_to(end).freeze();
+    [frame.slice(key), last_field(frame, value)]
 }
 
 #[inline]

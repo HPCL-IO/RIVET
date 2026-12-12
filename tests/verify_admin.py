@@ -26,6 +26,15 @@ def verify_pipeline(port, control):
             [b"+OK", b"other"], b"+OK", b"80",
         ]
         assert wire.call("RVREPLREV") == [start["master_replid"].encode(), start["master_repl_offset"] + 82]
+        get = b"*2\r\n$3\r\nGET\r\n$5\r\nbatch\r\n"
+        put = b"*3\r\n$3\r\nSET\r\n$5\r\nbatch\r\n$2\r\n81\r\n"
+        wire.sock.sendall(get * 131 + put[:-1])
+        assert [wire.reply() for _ in range(131)] == [b"80"] * 131
+        wire.sock.sendall(put[-1:] + get * 33 + b"MULTI\r\n" + get + b"EXEC\r\n" + get)
+        assert wire.reply() == b"+OK"
+        assert [wire.reply() for _ in range(33)] == [b"81"] * 33
+        assert [wire.reply() for _ in range(4)] == [b"+OK", b"+QUEUED", [b"81"], b"81"]
+        control.set("batch", "80")
         wire.sock.sendall(b"GET batch\r\nGET bat")
         assert wire.reply() == b"80"
         wire.sock.sendall(b"ch\r\nQUIT\r\nSET batch discarded\r\n")
