@@ -9,6 +9,7 @@ mod info;
 mod journal;
 #[cfg(test)]
 mod journal_tests;
+mod listener;
 mod memory;
 mod notifications;
 mod persist;

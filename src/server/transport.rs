@@ -10,13 +10,13 @@ use std::ops::{Deref, DerefMut};
 use std::{future::Future, io, net::SocketAddr, path::PathBuf, sync::Arc, time::Duration};
 use tokio::{
     io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt},
-    net::TcpListener,
     sync::{Semaphore, mpsc, watch},
     task::JoinSet,
     time::{self, timeout},
 };
 #[derive(Clone)]
 pub struct Config {
+    pub uring_network: bool,
     pub tenants_file: Option<PathBuf>,
     pub replica: super::ReplicaConfig,
     pub redis_bind: SocketAddr,
@@ -36,6 +36,7 @@ pub struct Config {
 impl Default for Config {
     fn default() -> Self {
         Self {
+            uring_network: false,
             tenants_file: None,
             replica: Default::default(),
             redis_bind: ([127, 0, 0, 1], 6379).into(),
@@ -104,8 +105,8 @@ async fn listen(
         None => None,
     };
     let router = Arc::new(Router::open(&cfg)?);
-    let redis = TcpListener::bind(cfg.redis_bind).await?;
-    let native = TcpListener::bind(cfg.native_bind).await?;
+    let mut redis = super::listener::Listener::bind(cfg.redis_bind, cfg.uring_network).await?;
+    let mut native = super::listener::Listener::bind(cfg.native_bind, cfg.uring_network).await?;
     let mut replica = cfg.replica.clone();
     if replica.password.is_none() {
         replica.password = cfg.password.clone();
@@ -182,9 +183,6 @@ async fn listen(
         tasks.spawn(async move {
             let _permit = limit;
             let stream = conn.0;
-            if stream.set_nodelay(true).is_err() {
-                return;
-            }
             if let Some(acceptor) = tls {
                 let handshake = timeout(Duration::from_secs(5), acceptor.accept(stream));
                 tokio::select! {

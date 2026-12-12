@@ -332,6 +332,10 @@ The migration test requires a **disposable** Redis 7+ on loopback, with empty da
 
 The functions test replaces all libraries on its disposable reference server. It compares read-only calls and library interchange, then checks cancellation, snapshot restore and journal recovery against local RIVET processes.
 
+## Linux network backend
+
+On Linux, build with `cargo build --release --features uring-network,client` and set `RIVET_NETWORK_BACKEND=io_uring` to run both TCP listeners on kernel completion rings. Each listener owns an I/O thread. The RESP and RVT/1 session handlers, TLS settings and connection quotas are shared with the default Tokio backend. The OS must permit creation of an io_uring instance.
+
 ## Client caching and keyspace notifications
 
 `CLIENT TRACKING ON` remembers keys read on a connection, including misses. RESP3 clients receive invalidate pushes after committed writes. `BCAST PREFIX`, `NOLOOP`, `OPTIN`, `OPTOUT`, `CLIENT CACHING`, `GETREDIR` and `TRACKINGINFO` control delivery. A RESP2 recipient subscribes to `__redis__:invalidate` and the reader enables `REDIRECT` with that connection's ID. Invalidation keys share a namespace across the numbered databases of one tenant. When the tracking table reaches its distinct-key budget, a flush invalidation releases the remembered reads. `RVVALIDATE` can check individual cached revisions on reconnection.
