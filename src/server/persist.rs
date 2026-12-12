@@ -265,6 +265,7 @@ impl Engine {
                 let _ = reply.send((response, 0));
             })?;
         self.snapshot_job = Some(job);
+        self.admin.started_snapshot();
         Ok(client)
     }
 }

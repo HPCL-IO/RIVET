@@ -18,7 +18,7 @@ def verify(executable):
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         env = dict(os.environ, RIVET_REDIS_BIND=f"127.0.0.1:{rp}", RIVET_NATIVE_BIND=f"127.0.0.1:{np}",
-                   RIVET_CONFIG=str(root / "server.conf"))
+                   RIVET_CONFIG=str(root / "server.conf"), RIVET_SNAPSHOT=str(root / "state.rvt"))
         with process(executable, [], env, root / "first.log") as child:
             control = redis.Redis(port=rp, protocol=3, socket_timeout=4)
             wait_for(control.ping, [child])
@@ -35,6 +35,13 @@ def verify(executable):
             assert details["name"] == "observer" and details["lib-name"] == "redis-py"
             assert str(details["resp"]) == "3" and details["cmd"] == "client|info"
             assert [int(row["id"]) for row in control.client_list(client_id=[details["id"]])] == [details["id"]]
+            assert control.config_set("save", "") and control.save()
+            assert control.config_set("save", "1 2 60 1")
+            control.set("first", "change")
+            time.sleep(1.2)
+            assert control.info("persistence")["rdb_changes_since_last_save"] == 1
+            control.set("second", "change")
+            wait_for(lambda: control.info("persistence")["rdb_changes_since_last_save"] == 0, [child])
             assert control.config_set("slowlog-log-slower-than", 0)
             assert control.config_set("slowlog-max-len", 4)
             control.set("watched", "x")
@@ -71,6 +78,7 @@ def verify(executable):
             control = redis.Redis(port=rp, protocol=3)
             wait_for(control.ping, [child])
             assert control.config_get("slowlog-max-len") == {"slowlog-max-len": "4"}
+            assert control.config_get("save") == {"save": "1 2 60 1"}
     print("Runtime config rewrite and restart, SLOWLOG, MONITOR, CLIENT PAUSE, UNPAUSE, KILL and FLUSHALL passed")
 
 

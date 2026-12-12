@@ -181,7 +181,7 @@ pub(super) async fn listen_router(
     );
     let mut expire = time::interval(Duration::from_millis(100));
     expire.set_missed_tick_behavior(time::MissedTickBehavior::Skip);
-    let mut save = time::interval(cfg.snapshot_interval);
+    let mut save = time::interval(cfg.snapshot_interval.min(Duration::from_secs(1)));
     let mut sync = time::interval(Duration::from_secs(1));
     sync.set_missed_tick_behavior(time::MissedTickBehavior::Skip);
     save.set_missed_tick_behavior(time::MissedTickBehavior::Skip);
@@ -226,7 +226,8 @@ pub(super) async fn listen_router(
                 for endpoint in router.endpoints().filter(|e| e.save) {
                     let mut engine = acquire(&endpoint.engine).await;
                     engine.reap_snapshot();
-                    if engine.snapshot_job.is_none() && let Err(error) = engine.start_snapshot() {
+                    let changes = engine.total_changes().saturating_sub(engine.saved_changes);
+                    if engine.snapshot_job.is_none() && engine.admin.snapshot_due(changes) && let Err(error) = engine.start_snapshot() {
                         eprintln!("cannot start snapshot: {error}");
                     }
                 }

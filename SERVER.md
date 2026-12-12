@@ -26,7 +26,7 @@ On PowerShell use `.\rivet-server.exe` and `.\rivet-cli.exe`. Build from source 
 | RIVET_RING_CAPACITY | 4096 | Retained mutations per logical database |
 | RIVET_MAX_CLIENTS | 4096 | Concurrent connections across both ports |
 | RIVET_SNAPSHOT | unset | File for data, types and absolute TTLs. Its parent directory must exist and be writable. |
-| RIVET_SNAPSHOT_SECONDS | 60 | Snapshot interval when configured |
+| RIVET_SNAPSHOT_SECONDS | 60 | Initial automatic snapshot interval when a path is configured. `CONFIG SET save "60 10 300 1"` selects the time and minimum number of changes for each rule. An empty rule string disables automatic snapshots. |
 | RIVET_TLS_CERT | unset | PEM server certificate followed by its intermediates |
 | RIVET_TLS_KEY | unset | PEM private key matching the server certificate |
 | RIVET_TLS_CLIENT_CA | unset | PEM trust anchors for mandatory client certificate authentication |

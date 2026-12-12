@@ -13,11 +13,12 @@ use std::{
     io::{self, Write},
     net::SocketAddr,
     path::{Path, PathBuf},
-    time::Instant,
+    time::{Duration, Instant},
 };
 
 #[derive(Clone)]
 struct Settings {
+    save: Vec<(Duration, u64)>,
     memory: u64,
     policy: &'static str,
     replica: Option<Option<(String, u16)>>,
@@ -30,6 +31,7 @@ struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
+            save: vec![(Duration::from_secs(60), 0)],
             memory: 0,
             policy: "noeviction",
             replica: None,
@@ -43,6 +45,27 @@ impl Default for Settings {
 }
 impl Settings {
     fn set(&mut self, name: &[u8], raw: &[u8]) -> Result<(), &'static str> {
+        if eq(name, b"save") {
+            let words: Vec<_> = raw
+                .split(u8::is_ascii_whitespace)
+                .filter(|s| !s.is_empty())
+                .collect();
+            let pairs = words.chunks_exact(2);
+            if !pairs.remainder().is_empty() {
+                return Err(SYNTAX);
+            }
+            let mut rules = Vec::with_capacity(pairs.len());
+            for pair in pairs {
+                let seconds = integer(pair[0])?;
+                let changes = u64::try_from(integer(pair[1])?).map_err(|_| SYNTAX)?;
+                if seconds <= 0 {
+                    return Err(SYNTAX);
+                }
+                rules.push((Duration::from_secs(seconds as u64), changes));
+            }
+            self.save = rules;
+            return Ok(());
+        }
         if eq(name, b"notify-keyspace-events") {
             self.notifications = super::notifications::flags(raw)?;
             return Ok(());
@@ -81,8 +104,16 @@ impl Settings {
         }
         Ok(())
     }
-    fn values(&self) -> [(&'static str, String); 7] {
+    fn values(&self) -> [(&'static str, String); 8] {
         [
+            (
+                "save",
+                self.save
+                    .iter()
+                    .map(|(interval, changes)| format!("{} {changes}", interval.as_secs().max(1)))
+                    .collect::<Vec<_>>()
+                    .join(" "),
+            ),
             (
                 "latency-tracking",
                 if self.latency_tracking { "yes" } else { "no" }.to_owned(),
@@ -95,8 +126,7 @@ impl Settings {
             ("latency-monitor-threshold", self.latency_ms.to_string()),
         ]
     }
-    fn load(path: &Path) -> io::Result<Self> {
-        let mut config = Self::default();
+    fn load(path: &Path, mut config: Self) -> io::Result<Self> {
         let text = match std::fs::read_to_string(path) {
             Ok(text) => text,
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(config),
@@ -109,6 +139,17 @@ impl Settings {
             }
             let mut words = line.split_ascii_whitespace();
             let key = words.next().unwrap();
+            if key.eq_ignore_ascii_case("save") {
+                let raw = line[key.len()..].trim();
+                let raw = raw
+                    .strip_prefix('"')
+                    .and_then(|v| v.strip_suffix('"'))
+                    .unwrap_or(raw);
+                config
+                    .set(b"save", raw.as_bytes())
+                    .map_err(io::Error::other)?;
+                continue;
+            }
             let val = words
                 .next()
                 .ok_or_else(|| io::Error::other("missing configuration value"))?;
@@ -165,6 +206,7 @@ pub(super) struct Sample {
     name: Bytes,
 }
 pub(super) struct Admin {
+    snapshot_started: Instant,
     memory_ceiling: Option<u64>,
     settings: Settings,
     path: Option<PathBuf>,
@@ -199,7 +241,7 @@ impl Admin {
     ) -> io::Result<()> {
         if restore {
             std::fs::metadata(path)?;
-            self.settings = Settings::load(path)?;
+            self.settings = Settings::load(path, self.settings.clone())?;
             if let Some(limit) = self.memory_ceiling {
                 self.set_memory_ceiling(limit);
             }
@@ -215,14 +257,18 @@ impl Admin {
         self.settings.replica.clone()
     }
     pub fn new(cfg: &Config) -> io::Result<Self> {
+        let settings = Settings {
+            save: vec![(cfg.snapshot_interval, 0)],
+            ..Settings::default()
+        };
+        let settings = match cfg.config_file.as_deref() {
+            Some(path) => Settings::load(path, settings)?,
+            None => settings,
+        };
         Ok(Self {
+            snapshot_started: Instant::now(),
             memory_ceiling: None,
-            settings: cfg
-                .config_file
-                .as_deref()
-                .map(Settings::load)
-                .transpose()?
-                .unwrap_or_default(),
+            settings,
             path: cfg.config_file.clone(),
             port: cfg.redis_bind.port(),
             slow: VecDeque::new(),
@@ -236,6 +282,16 @@ impl Admin {
             clients: HashMap::new(),
             pause: tokio::sync::watch::channel(None).0,
         })
+    }
+    pub(super) fn started_snapshot(&mut self) {
+        self.snapshot_started = Instant::now();
+    }
+    pub(super) fn snapshot_due(&self, changes: u128) -> bool {
+        let elapsed = self.snapshot_started.elapsed();
+        self.settings
+            .save
+            .iter()
+            .any(|(time, count)| elapsed >= *time && changes >= u128::from(*count))
     }
     pub fn begin(&mut self, s: &Session, r: &Request, now: i64) -> Option<Sample> {
         if !s.authed || matches!(r.op, Op::Auth | Op::Hello | Op::Acl) {
