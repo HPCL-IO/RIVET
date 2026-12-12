@@ -27,7 +27,7 @@ python tests/upstream_matrix.py --server /path/to/rivet-server \
 
 The instrumented Linux profile at `9429519` recorded 5,415 instructions per SET and 3,904 per GET, down from 13,374 and 7,700 at `9b640a6`. Both profiles used the production executable's machine code with matching text-section hashes. These instruction counts cover the measured server work. [Callgrind data and reproduction](benches/PROFILING.md)
 
-The packaged static Linux server ran on WSL2 with the server pinned to CPU 0 and the Redis benchmark client pinned to CPU 1. Each of three runs issued one million requests per operation using eight connections, a pipeline depth of 16, 1,024 warm keys and 64-byte values. The table gives the median requests per second. The report records individual latencies, image identifiers and the SHA-256 of the measured executable. [Release candidate measurements](benches/results/resp-9a6b625.json) · [Reproduction instructions](SERVER.md#standalone-server-comparison)
+The earlier 0.3.0-rc.1 comparison ran on WSL2 with the server pinned to CPU 0 and the Redis benchmark client pinned to CPU 1. These logical CPUs share one physical core on the test host. Each of three runs issued one million requests per operation using eight connections, a pipeline depth of 16, 1,024 warm keys and 64-byte values. The table gives the median requests per second. The report records individual latencies, image identifiers and the SHA-256 of the measured executable. [Release candidate measurements](benches/results/resp-9a6b625.json) · [Reproduction instructions](SERVER.md#standalone-server-comparison)
 
 | Server | SET/s | GET/s |
 | --- | ---: | ---: |
@@ -57,7 +57,7 @@ On Linux, an encrypted background snapshot captured 128 MiB of string payloads w
 
 ## Independent integration checks
 
-The Windows and Linux Rust workspaces each passed 26 tests. Clippy completed on both platforms. All 25 Windows integration scenarios passed across the initial run and the repeat. The first memcached run encountered a temporary log cleanup error. Both memcached and the browser gateway passed after the test harness waited for the Windows child processes to exit.
+The 0.3.0-rc.1 Windows and Linux Rust workspaces each passed 26 tests. Clippy completed on both platforms. All 25 Windows integration scenarios passed across the initial run and the repeat. The first memcached run encountered a temporary log cleanup error. Both memcached and the browser gateway passed after the test harness waited for the Windows child processes to exit.
 
 The multi-node fixtures ran separate processes or containers on one physical host. Kubernetes v1.36.1 recovered the primary volume after pod replacement, reconciled three instances, required mutual TLS on the replication link and retained three persistent volumes after resource deletion. Three stock Redis Sentinels elected a new RIVET primary while four external sinks resumed their existing change-stream checkpoints. The Linux OCI distribution restored a saved value when started in a new read-only, unprivileged container with the same volume.
 

@@ -2,6 +2,16 @@
 
 This release candidate extends the embedded library, network server and deployment tools. The [server guide](SERVER.md) lists commands and configuration. The [verification report](VERIFICATION.md) records reference versions, upstream pass rates and measured workloads.
 
+## Performance changes
+
+- RESP and RVT/1 decoders resolve command names through an indexed lookup and parse argument bounds before transferring the input frame. Empty arguments release their reference to the receive allocation.
+- Standalone clients can execute up to 32 ready data commands under one engine lock. They still authorize and complete each command in order. Large and aggregate replies are encoded after the lock is released.
+- Ordinary string writes share one inspection of the previous value across type-specific indexes. Reads skip field-expiry work when the expiration schedule is empty. The existing keyed hash and exact access counters are preserved.
+- Mutations confined to one logical database update its revisions directly when the optional cross-database consumers and storage modes are inactive. Replication, journals, cache tracking, keyspace events and triggers retain their normal completion paths.
+- Command statistics use the registered command index. Monitoring reads the execution clock after formatting monitor output so relative expiration starts when the command runs.
+
+The raw request-rate measurements, latency distributions and CPU instruction profiles describe the tested binaries and workloads. [Verification](VERIFICATION.md) · [CPU profiles](benches/PROFILING.md)
+
 ## Implementation decisions
 
 - Keep RESP2, RESP3 and RVT/1 on the same data engine. Preserve the existing native opcodes and use named requests for the expanded command set. Ship RVT/1 clients for Python, Go, Node.js and Java and linkable C libraries for Windows and Linux.
