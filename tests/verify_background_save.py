@@ -55,6 +55,9 @@ def verify(server, root, rss_report=None):
         c.select(0)
         assert c.info("persistence")["rdb_changes_since_last_save"] > 0
         before = memory_kib(child.pid) if rss_report else {}
+        # Keep the writer observable between 50 ms polls even on fast storage.
+        if not rss_report:
+            assert c.config_set("rdb-key-save-delay", 2000)
         c.bgsave()
         assert c.info("persistence")["rdb_bgsave_in_progress"] == 1
         try:
@@ -87,6 +90,8 @@ def verify(server, root, rss_report=None):
             wait_for(lambda: c.info("persistence")["rdb_bgsave_in_progress"], [child], 15)
             assert c.get("version") == b"after"
             assert pending.result(120)
+        if not rss_report:
+            assert c.config_set("rdb-key-save-delay", 0)
         assert snapshot.stat().st_size < copy.stat().st_size
         assert c.info("persistence")["rdb_changes_since_last_save"] == 0
         published = root / "published.rvt"
