@@ -1,0 +1,66 @@
+{
+  "threshold": 0.05,
+  "operations": {
+    "P1 SET": {
+      "inherited_rps": 43800.045,
+      "private_rps": 130313.12,
+      "inherited_fastest_peer": "DragonflyEpoll300",
+      "inherited_peer_rps": 36795.665,
+      "private_fastest_peer": "DragonflyEpoll300",
+      "private_peer_rps": 122625.305,
+      "rc3_change": 1.9751823314336776,
+      "peer_ratio_change": -0.10724941820652278
+    },
+    "P1 GET": {
+      "inherited_rps": 43547.600000000006,
+      "private_rps": 131065.2,
+      "inherited_fastest_peer": "DragonflyEpoll300",
+      "inherited_peer_rps": 38047.465,
+      "private_fastest_peer": "Dragonfly",
+      "private_peer_rps": 121452.655,
+      "rc3_change": 2.0096997308692095,
+      "peer_ratio_change": -0.05715156930282317
+    },
+    "P16 SET": {
+      "inherited_rps": 564683.155,
+      "private_rps": 1901168.19,
+      "inherited_fastest_peer": "Redis",
+      "inherited_peer_rps": 484904.285,
+      "private_fastest_peer": "Redis100",
+      "private_peer_rps": 1443076.565,
+      "rc3_change": 2.3667875040472914,
+      "peer_ratio_change": 0.13131189778345997
+    },
+    "P16 GET": {
+      "inherited_rps": 661918.06,
+      "private_rps": 1915708.75,
+      "inherited_fastest_peer": "Redis",
+      "inherited_peer_rps": 518555.06,
+      "private_fastest_peer": "Redis",
+      "private_peer_rps": 1741453.185,
+      "rc3_change": 1.8941780950953353,
+      "peer_ratio_change": -0.13819635883416104
+    },
+    "P64 SET": {
+      "inherited_rps": 1511463.12,
+      "private_rps": 3606960.5,
+      "inherited_fastest_peer": "Redis100",
+      "inherited_peer_rps": 1269410.06,
+      "private_fastest_peer": "Redis100",
+      "private_peer_rps": 2488101.375,
+      "rc3_change": 1.386403248793791,
+      "peer_ratio_change": 0.21752446330106667
+    },
+    "P64 GET": {
+      "inherited_rps": 1544375.5,
+      "private_rps": 5619765.5,
+      "inherited_fastest_peer": "Redis100",
+      "inherited_peer_rps": 1357432.875,
+      "private_fastest_peer": "Redis100",
+      "private_peer_rps": 2841821.5,
+      "rc3_change": 2.638859526067333,
+      "peer_ratio_change": 0.738148419311599
+    }
+  },
+  "full_private": true
+}
