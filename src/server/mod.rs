@@ -24,6 +24,7 @@ mod tls;
 mod tracking;
 mod transactions;
 mod transport;
+mod triggers;
 use self::{
     db::{ARITY, Db, SYNTAX, eq, integer},
     pubsub::{Hub, Membership, Peer},
@@ -48,6 +49,8 @@ struct Engine {
     dbs: Vec<Db>,
     functions: functions::Catalog,
     wasm: wasm::Runtime,
+    trigger_heads: [u64; 16],
+    last_trigger: Bytes,
     running: Arc<scripts::Running>,
     scripts: HashMap<Bytes, Bytes>,
     script_bytes: usize,
@@ -120,8 +123,10 @@ impl Engine {
         let mut e = Self {
             functions: Default::default(),
             wasm: wasm::Runtime::new()?,
+            trigger_heads: [0; 16],
+            last_trigger: Bytes::new(),
             running: Default::default(),
-            dbs: (0..=wasm::PROGRAM_DB)
+            dbs: (0..=triggers::TRIGGER_DB)
                 .map(|i| {
                     Db::new(
                         if i >= functions::CATALOG_DB {
@@ -175,6 +180,8 @@ impl Engine {
         e.wasm
             .validate_catalog(&e.dbs[wasm::PROGRAM_DB])
             .map_err(std::io::Error::other)?;
+        triggers::validate_catalog(&e.dbs[triggers::TRIGGER_DB])?;
+        e.reset_trigger_heads();
         e.functions.publish_counts(&e.running);
         e.track_memory(e.admin.memory_limit().0 > 0);
         e.update_notifications();
@@ -446,6 +453,7 @@ impl Engine {
             },
             Bgsave if !a.is_empty() && !eq(&a[0], b"SCHEDULE") => Reply::error(SYNTAX),
             Save | Bgsave => Reply::ok(),
+            Rvtrigger => self.trigger_command(s, a).unwrap_or_else(Reply::Error),
             Rvwasm => self.wasm_command(a).unwrap_or_else(Reply::Error),
             Rvwcall | RvwcallRo => self.wasm_call(s, r.op, a, now).unwrap_or_else(Reply::Error),
             Function => self.function_command(a).unwrap_or_else(Reply::Error),
@@ -656,6 +664,7 @@ impl Engine {
                         | Unwatch
                         | Save
                         | Bgsave
+                        | Rvtrigger
                         | Rvrepl
                 ) || q.len() >= 4096
                     || s.queued_bytes > wire::MAX_FRAME
@@ -898,7 +907,7 @@ fn bounds(op: Op) -> (usize, usize) {
         Rvhotkeys | Rvbigkeys => (1, 1),
         Dump => (1, 1),
         Restore => (3, any),
-        Function | Acl | Rvwasm => (1, any),
+        Function | Acl | Rvwasm | Rvtrigger => (1, any),
         Fcall | FcallRo | EvalRo | EvalshaRo | Rvwcall | RvwcallRo => (2, any),
         Bgsave => (0, 1),
         Role | Rvreplrev => (0, 0),

@@ -421,3 +421,15 @@ rustc --edition=2024 --target wasm32-unknown-unknown --crate-type cdylib -C opt-
 redis-cli -x RVWASM LOAD uppercase WRITE < uppercase.wasm
 redis-cli RVWCALL uppercase 1 title 'example'
 ```
+
+## Functions on change events
+
+`RVTRIGGER ADD name pattern wasm_function [target]` starts a consumer of future key-change events in the selected database. The owner is the registering ACL user. `RVTRIGGER LIST` lists consumers. `RVTRIGGER STATUS name` returns the queue depth, delivered count, skipped count, attempt count and latest error. `RVTRIGGER DROP name` removes the definition and its queue. Each namespace has its own consumers.
+
+The handler receives the event key at key index 0 and the optional target at index 1. Its four byte arguments are the operation (`set` or `delete`), decimal revision, epoch and trigger name. The epoch and revision identify a source event. Reading a declared key returns its value at delivery time. The worker checks the owner's current privileges for the invocation, source key and guest operations.
+
+Committed change-ring events enter the consumer queue in revision order. A rolled-back transaction produces no events. A successful callback commits its data effects and removes the event in the same native journal frame. A restart resumes the persisted queue. Trigger-generated effects skip further trigger invocation. Following replicas store queue records and run handlers after promotion. Journal fsync policy determines the durability of acknowledged frames.
+
+Failed callbacks discard their data effects, keep the head event and retry with backoff. Three failed attempts pause that consumer. After fixing the module or restoring the owner's permissions, `RVTRIGGER RETRY name` resumes delivery. The worker services ready consumers in round-robin order. Each server supports 32 consumers with up to 256 pending events and 48 KiB of queued key and event metadata per consumer. A tenant reserves 64 KiB per definition. `skipped` counts matched events beyond the queue limit and revisions overwritten in the source ring before the consumer could inspect their keys. Size the ring for the largest expected transaction and monitor this counter when continuous delivery is required.
+
+The freestanding Rust example in `examples/wasm/count_events.rs` maintains an eight-byte little-endian counter. Register its binary as a WRITE function named `count`, then run `RVTRIGGER ADD orders order:* count orders_processed`.

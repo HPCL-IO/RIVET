@@ -673,6 +673,9 @@ impl Engine {
         use super::Op::*;
         self.replication.upstream.is_some()
             && match op {
+                Rvtrigger => !args
+                    .first()
+                    .is_some_and(|v| eq(v, b"LIST") || eq(v, b"STATUS")),
                 Rvwasm => !args.first().is_some_and(|v| eq(v, b"LIST")),
                 Function => args.first().is_some_and(|v| {
                     [b"LOAD".as_slice(), b"FLUSH", b"DELETE", b"RESTORE"]

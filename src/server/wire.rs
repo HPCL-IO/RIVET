@@ -315,7 +315,8 @@ commands!(
     Tsqueryindex = "TS.QUERYINDEX",
     Tsmget = "TS.MGET",
     Tsmrange = "TS.MRANGE",
-    Tsmrevrange = "TS.MREVRANGE"
+    Tsmrevrange = "TS.MREVRANGE",
+    Rvtrigger
 );
 #[derive(Clone, Debug)]
 pub struct Request {
