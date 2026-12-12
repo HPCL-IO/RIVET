@@ -136,12 +136,11 @@ pub(super) async fn listen_router(
         && tokio::runtime::Handle::current().runtime_flavor()
             == tokio::runtime::RuntimeFlavor::CurrentThread
     {
-        let activity = Arc::new(NetworkActivity::default());
-        tasks.spawn(poll_after_io(
-            activity.clone(),
-            cfg.network_poll,
-            stop.subscribe(),
-        ));
+        let activity = Arc::new(NetworkActivity {
+            budget: cfg.network_poll,
+            ..Default::default()
+        });
+        tasks.spawn(poll_after_io(activity.clone(), stop.subscribe()));
         Some(activity)
     } else {
         None
@@ -514,6 +513,8 @@ async fn write(stream: &mut (impl AsyncWrite + Unpin), b: &[u8]) -> io::Result<(
 }
 #[derive(Default)]
 struct NetworkActivity {
+    budget: Duration,
+    last_idle_read: Mutex<Option<std::time::Instant>>,
     state: AtomicU8,
     wake: Notify,
 }
@@ -523,7 +524,19 @@ impl NetworkActivity {
     const POLLING: u8 = 1;
     const RECEIVED: u8 = 2;
 
+    fn starts_burst(&self, now: std::time::Instant) -> bool {
+        self.last_idle_read
+            .lock()
+            .replace(now)
+            .is_some_and(|last| now.saturating_duration_since(last) <= self.budget)
+    }
+
     fn received(&self) {
+        match self.state.load(Ordering::Acquire) {
+            Self::RECEIVED => return,
+            Self::IDLE if !self.starts_burst(std::time::Instant::now()) => return,
+            _ => {}
+        }
         if self.state.swap(Self::RECEIVED, Ordering::AcqRel) == Self::IDLE {
             self.wake.notify_one();
         }
@@ -532,11 +545,7 @@ impl NetworkActivity {
 
 // A deferred yield turns the single-threaded reactor without sleeping. Once
 // the socket burst ends, the next read wakes the task through a stored permit.
-async fn poll_after_io(
-    activity: Arc<NetworkActivity>,
-    budget: Duration,
-    mut stop: watch::Receiver<bool>,
-) {
+async fn poll_after_io(activity: Arc<NetworkActivity>, mut stop: watch::Receiver<bool>) {
     loop {
         tokio::select! {
             _ = stop.changed() => return,
@@ -545,7 +554,7 @@ async fn poll_after_io(
         activity
             .state
             .store(NetworkActivity::POLLING, Ordering::Release);
-        let mut deadline = std::time::Instant::now() + budget;
+        let mut deadline = std::time::Instant::now() + activity.budget;
         loop {
             tokio::task::yield_now().await;
             let now = std::time::Instant::now();
@@ -556,7 +565,7 @@ async fn poll_after_io(
                 activity
                     .state
                     .store(NetworkActivity::POLLING, Ordering::Release);
-                deadline = now + budget;
+                deadline = now + activity.budget;
             } else if now >= deadline
                 && activity
                     .state
@@ -1016,4 +1025,22 @@ async fn connection(
     timeout(Duration::from_secs(5), stream.shutdown())
         .await
         .map_err(io::Error::other)?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_neighboring_reads_start_a_polling_window() {
+        let activity = NetworkActivity {
+            budget: Duration::from_micros(100),
+            ..Default::default()
+        };
+        let t = std::time::Instant::now();
+        assert!(!activity.starts_burst(t));
+        assert!(!activity.starts_burst(t + Duration::from_millis(2)));
+        assert!(activity.starts_burst(t + Duration::from_micros(2100)));
+        assert!(!activity.starts_burst(t + Duration::from_millis(3)));
+    }
 }
