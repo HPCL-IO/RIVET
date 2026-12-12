@@ -14,6 +14,35 @@ fn run(engine: &mut Engine, db: usize, op: Op, args: &[&'static [u8]]) -> Reply 
 }
 
 #[test]
+fn runtime_journal_uses_live_state_and_checkpoints_on_disable() {
+    let temp = tempdir().unwrap();
+    let cfg = Config {
+        snapshot: Some(temp.path().join("state")),
+        enable_debug: true,
+        ..Default::default()
+    };
+    let mut e = Engine::new(&cfg).unwrap();
+    run(&mut e, 0, Op::Set, &[b"a", b"old"]);
+    e.save().unwrap();
+    run(&mut e, 0, Op::Set, &[b"a", b"live"]);
+    e.appendonly(true).unwrap();
+    run(&mut e, 1, Op::Set, &[b"b", b"next"]);
+    e.commit_journal().unwrap();
+    e.debug_loadaof().unwrap();
+    assert_eq!(run(&mut e, 0, Op::Get, &[b"a"]), Reply::text("live"));
+    drop(e);
+    let mut e = Engine::new(&cfg).unwrap();
+    assert!(e.journal.is_some());
+    assert_eq!(run(&mut e, 1, Op::Get, &[b"b"]), Reply::text("next"));
+    e.appendonly(false).unwrap();
+    drop(e);
+    let mut e = Engine::new(&cfg).unwrap();
+    assert!(e.journal.is_none());
+    assert_eq!(run(&mut e, 0, Op::Get, &[b"a"]), Reply::text("live"));
+    assert_eq!(run(&mut e, 1, Op::Get, &[b"b"]), Reply::text("next"));
+}
+
+#[test]
 fn a_torn_transaction_recovers_the_previous_commit_at_every_byte_boundary() {
     let temp = tempdir().unwrap();
     let path = temp.path().join("primary.rvlog");

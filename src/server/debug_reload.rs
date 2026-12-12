@@ -19,13 +19,33 @@ impl Engine {
         let now = self.now();
         if !no_save {
             let mut image = Vec::new();
-            db::rdb::write_dataset(&mut image, self, now).map_err(|_| "ERR Error trying to save the RDB")?;
+            db::rdb::write_dataset(&mut image, self, now)
+                .map_err(|_| "ERR Error trying to save the RDB")?;
             self.debug_rdb = Some(image.into());
         }
         let image = self.debug_rdb.as_ref().ok_or(LOAD)?;
         let mut incoming = Engine::new(&Config::default()).map_err(|_| LOAD)?;
         db::rdb::read_dataset(image.as_ref(), &mut incoming).map_err(|_| LOAD)?;
 
+        self.replace_dataset(incoming, no_flush, merge, now)
+    }
+
+    pub(super) fn debug_loadaof(&mut self) -> Result<Reply, &'static str> {
+        let mut incoming = Engine::new(&Config::default())
+            .map_err(|_| "ERR unable to initialize journal reader")?;
+        self.replay_debug_log(&mut incoming)
+            .map_err(|_| "ERR unable to load appendonly journal")?;
+        self.replace_dataset(incoming, false, false, self.now())
+    }
+
+    fn replace_dataset(
+        &mut self,
+        mut incoming: Engine,
+        no_flush: bool,
+        merge: bool,
+        now: i64,
+    ) -> Result<Reply, &'static str> {
+        const LOAD: &str = "ERR Error trying to load the dataset";
         let catalog = functions::CATALOG_DB;
         let index = search::CATALOG_DB;
         if no_flush {
@@ -50,14 +70,23 @@ impl Engine {
             let restored = &incoming.dbs[id];
             let live = &mut self.dbs[id];
             if !no_flush {
-                let remove: Vec<_> = live.data.entries.keys()
-                    .filter(|k| !restored.data.entries.contains_key(*k)).cloned().collect();
+                let remove: Vec<_> = live
+                    .data
+                    .entries
+                    .keys()
+                    .filter(|k| !restored.data.entries.contains_key(*k))
+                    .cloned()
+                    .collect();
                 for key in remove {
                     live.delete(&key);
                 }
             }
             for (key, entry) in &restored.data.entries {
-                live.store(key, entry.value.clone(), restored.deadlines.get(key).copied());
+                live.store(
+                    key,
+                    entry.value.clone(),
+                    restored.deadlines.get(key).copied(),
+                );
             }
         }
         self.functions = libraries;

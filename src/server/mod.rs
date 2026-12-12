@@ -91,6 +91,8 @@ struct Engine {
     total_connections: u64,
     max_clients: usize,
     journal: Option<journal::Journal>,
+    runtime_log: Option<PathBuf>,
+    runtime_fsync: Fsync,
     journal_error: Option<String>,
     admin: admin::Admin,
     evicted_keys: u64,
@@ -185,6 +187,8 @@ impl Engine {
             total_connections: 0,
             max_clients: cfg.max_clients,
             journal: None,
+            runtime_log: journal::runtime_path(cfg)?,
+            runtime_fsync: cfg.journal_fsync,
             journal_error: None,
             admin: admin::Admin::new(cfg)?,
             evicted_keys: 0,
@@ -208,6 +212,10 @@ impl Engine {
         }
         if let Some(path) = &cfg.journal {
             e.journal = Some(journal::Journal::open(path, cfg.journal_fsync, &mut e)?);
+        } else if let Some(path) = e.runtime_log.clone()
+            && path.try_exists()?
+        {
+            e.journal = Some(journal::Journal::open(&path, cfg.journal_fsync, &mut e)?);
         } else if let Some(p) = &cfg.snapshot {
             persist::load(p, &mut e)?;
         }

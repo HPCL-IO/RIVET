@@ -773,8 +773,19 @@ impl Engine {
                 if eq(cmd, b"SET") && !args.is_empty() && args.len().is_multiple_of(2) =>
             {
                 let mut next = self.admin.settings.clone();
+                let mut appendonly = None;
                 for pair in args.chunks_exact(2) {
-                    next.set(&pair[0], &pair[1])?;
+                    if eq(&pair[0], b"appendonly") {
+                        appendonly = Some(if eq(&pair[1], b"yes") {
+                            true
+                        } else if eq(&pair[1], b"no") {
+                            false
+                        } else {
+                            return Err(SYNTAX);
+                        });
+                    } else {
+                        next.set(&pair[0], &pair[1])?;
+                    }
                 }
                 if self
                     .admin
@@ -782,6 +793,9 @@ impl Engine {
                     .is_some_and(|limit| next.memory == 0 || next.memory > limit)
                 {
                     return Err("ERR maxmemory exceeds the tenant memory quota");
+                }
+                if let Some(enabled) = appendonly {
+                    self.appendonly(enabled)?;
                 }
                 self.admin.slow.truncate(next.slow_limit);
                 self.track_memory(next.memory > 0);

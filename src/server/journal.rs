@@ -260,6 +260,89 @@ impl<T: Write> Write for HashIo<T> {
     }
 }
 
+pub(super) fn runtime_path(cfg: &Config) -> io::Result<Option<std::path::PathBuf>> {
+    let (Some(snapshot), None) = (&cfg.snapshot, &cfg.journal) else {
+        return Ok(None);
+    };
+    let mut name = snapshot.as_os_str().to_owned();
+    name.push(".appendonly.rvlog");
+    let path = std::path::PathBuf::from(name);
+    for other in [snapshot]
+        .into_iter()
+        .chain(&cfg.acl_file)
+        .chain(&cfg.config_file)
+        .chain(&cfg.audit_log)
+        .chain(&cfg.storage_key_file)
+    {
+        persist::separate(other, &path)?;
+    }
+    if path.is_symlink() {
+        return Err(invalid("runtime journal cannot be a symbolic link"));
+    }
+    Ok(Some(path))
+}
+
+impl Engine {
+    pub(super) fn appendonly(&mut self, enabled: bool) -> Result<(), &'static str> {
+        if self.journal.is_some() == enabled {
+            return Ok(());
+        }
+        let path = self
+            .runtime_log
+            .clone()
+            .ok_or("ERR appendonly requires RIVET_SNAPSHOT without a fixed RIVET_JOURNAL")?;
+        if self.cluster.is_some()
+            || self.tenant_rate.is_some()
+            || self.replication.upstream.is_some()
+            || self.snapshot_job.is_some()
+            || self.dbs.iter().any(|d| d.in_transaction())
+        {
+            return Err(
+                "ERR cannot change appendonly during active persistence, replication or a transaction",
+            );
+        }
+        if enabled {
+            self.journal = Some(
+                Journal::open_inner(&path, self.runtime_fsync, self, true)
+                    .map_err(|_| "ERR could not create appendonly journal")?,
+            );
+        } else {
+            // The snapshot must be durable before retiring the runtime log.
+            self.sync_journal()
+                .and_then(|()| self.save())
+                .map_err(|_| "ERR could not checkpoint the appendonly journal")?;
+            std::fs::remove_file(&path).map_err(|_| "ERR could not retire appendonly journal")?;
+            self.journal = None;
+            for db in &mut self.dbs {
+                db.journal_keys = None;
+            }
+            if let Err(error) = persist::sync_directory(persist::parent(&path)) {
+                self.journal_failure(error);
+                return Err("ERR could not sync the journal directory");
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn replay_debug_log(&mut self, target: &mut Engine) -> io::Result<()> {
+        self.sync_journal()?;
+        let log = self
+            .journal
+            .as_mut()
+            .ok_or_else(|| invalid("appendonly is disabled"))?;
+        target.storage_key = self.storage_key.clone();
+        log.file.rewind()?;
+        let loaded = replay(&mut log.file, target, None);
+        if let Err(error) = log.file.seek(SeekFrom::End(0)) {
+            return Err(self.journal_failure(error));
+        }
+        if loaded?.revision != log.revision {
+            return Err(invalid("incomplete journal"));
+        }
+        Ok(())
+    }
+}
+
 pub(super) struct Journal {
     file: File,
     _lock: File,
@@ -271,8 +354,13 @@ pub(super) struct Journal {
 
 impl Journal {
     pub fn open(path: &Path, policy: Fsync, engine: &mut Engine) -> io::Result<Self> {
+        Self::open_inner(path, policy, engine, false)
+    }
+
+    fn open_inner(path: &Path, policy: Fsync, engine: &mut Engine, live: bool) -> io::Result<Self> {
         let lock = persist::lock(path)?;
         let (file, revision, encryption) = match File::options().read(true).write(true).open(path) {
+            Ok(_) if live => return Err(invalid("runtime journal already exists")),
             Ok(mut file) => {
                 file.try_lock().map_err(io::Error::other)?;
                 let result = replay(&mut file, engine, None)?;
@@ -284,7 +372,7 @@ impl Journal {
                 (file, result.revision, result.encryption)
             }
             Err(e) if e.kind() == io::ErrorKind::NotFound => {
-                if let Some(snapshot) = engine.snapshot.clone() {
+                if !live && let Some(snapshot) = engine.snapshot.clone() {
                     persist::load(&snapshot, engine)?;
                 }
                 let parent = persist::parent(path);
