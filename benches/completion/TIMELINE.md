@@ -1,14 +1,14 @@
 # Eight-connection TCP timeline
 
-How often can a server with eight active stock clients make progress on a request? Two independent Linux traces measured the complete RIVET RC3 process and the [direct epoll storage probe](STOCK.md). Both used the same Redis Benchmark 8.10.5 executable, eight TCP connections, one CPU per side and the 300 Âµs server polling budget. Each observation mode alternated instrumented and ordinary client runs over three rounds. The operations used the established keyspace and value sizes at P1, P16 and P64, with 32,768, 131,072 and 262,144 timed commands respectively per run. Across 144 samples, 20,447,232 timed commands completed and 3,244,032 keys passed independent readback. [All samples and timing histograms](../results/completion-wsl-socket-timing.json.gz)
+How often can a server with eight active stock clients make progress on a request? Two independent Linux traces measured the complete RIVET RC3 process and the [direct epoll storage probe](STOCK.md). Both used the same Redis Benchmark 8.10.5 executable, eight TCP connections, one CPU per side and the 300 µs server polling budget. Each observation mode alternated instrumented and ordinary client runs over three rounds. The operations used the established keyspace and value sizes at P1, P16 and P64, with 32,768, 131,072 and 262,144 timed commands respectively per run. Across 144 samples, 20,447,232 timed commands completed and 3,244,032 keys passed independent readback. [All samples and timing histograms](../results/completion-wsl-socket-timing.json.gz)
 
 ## What the packets show
 
 The first method captured outgoing IPv4 TCP packet headers on the private loopback interface. A filter selected the server port. A third core drained the packet ring every 2 ms. The ring reported zero drops across 1,081,416 recorded data segments. The analyzer checked TCP sequence continuity in each direction and exact request and response byte counts for every complete batch in the common eight-connection interval. It measured intervals between successive data segments across all sockets, including periods when the kernel sent acknowledgement-only packets. Each connection counted as outstanding from its first request bytes through its final response bytes.
 
-The table gives the median of three samples per row. The last three columns divide the sum of wall time in global data gaps of at least 100 Âµs by the total common interval. For example, during 14.9% of the RC3 SET interval all eight connections had their replies on the wire and the next data segment took at least 100 Âµs to appear. Between one and seven outstanding requests account for the remaining long-gap time.
+The table gives the median of three samples per row. The last three columns divide the sum of wall time in global data gaps of at least 100 µs by the total common interval. For example, during 14.9% of the RC3 SET interval all eight connections had their replies on the wire and the next data segment took at least 100 µs to appear. Between one and seven outstanding requests account for the remaining long-gap time.
 
-| P1 server | Command | End of request to first reply, median Âµs | End of reply to next request on same socket, median Âµs | All long gaps | Long gaps at 0 outstanding | Long gaps at 8 outstanding |
+| P1 server | Command | End of request to first reply, median µs | End of reply to next request on same socket, median µs | All long gaps | Long gaps at 0 outstanding | Long gaps at 8 outstanding |
 |---|---|---:|---:|---:|---:|---:|
 | RC3 | SET | 45.7 | 49.0 | 26.8% | 14.9% | 7.4% |
 | Direct epoll | SET | 10.1 | 71.6 | 30.3% | 14.0% | 11.8% |
@@ -21,7 +21,7 @@ The direct storage probe returned data sooner on the median P1 socket. The stock
 
 The second method timed the stock client's actual `write`, `send`, `read`, `recv` and epoll wait calls. A preloaded Linux library recorded only timestamps, file descriptors and byte counts in memory. The benchmark retained its normal event loop and blocking semantics. The library measured thread CPU and elapsed time around each epoll wait. Their difference estimates the time outside the guest CPU inside that call and includes scheduling delays. The kernel may already have a response queued during an interval in which the application still has eight outstanding reads.
 
-| P1 server | Command | Wall time outside CPU in epoll | In epoll calls lasting â‰¥100 Âµs | All long gaps between successful client data calls |
+| P1 server | Command | Wall time outside CPU in epoll | In epoll calls lasting â‰¥100 µs | All long gaps between successful client data calls |
 |---|---|---:|---:|---:|
 | RC3 | SET | 56.1% | 55.5% | 75.0% |
 | Direct epoll | SET | 55.7% | 55.3% | 77.6% |

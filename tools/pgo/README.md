@@ -69,3 +69,19 @@ case $(sha256sum "$work/training.profdata" | cut -d' ' -f1) in
 esac
 (cd "$work" && echo "$expected  rivet-server-use" | sha256sum -c -)
 ```
+
+## Dedicated worker training experiment
+
+The [additional trainer](traffic.py) exercises seven open connections on a single worker with a 300 µs poll budget. Batches vary between one and 71 commands. A deterministic sequence contains 101,475 changing binary writes and 143,525 reads, of which 35,201 miss. Each batch must match the expected RESP bytes. A final shuffled scan checks all 26,038 stored values. Training requests are separate from the timed benchmark.
+
+Run the following after the regular generate and train steps for `deee0a3e`. Each output directory must be fresh. The ordinary RC3 release uses the original three-protocol training profile. Two separate experimental builds used the output of this workload alone and merged with the original profile.
+
+```sh
+merger="$(rustc --print sysroot)/lib/rustlib/$(rustc -vV | sed -n 's/^host: //p')/bin/llvm-profdata"
+python3 tools/pgo/traffic.py "$work/rivet-server-generate" "$work/traffic"
+mkdir "$work/single" "$work/combined"
+"$merger" merge --failure-mode=any -output="$work/single/training.profdata" "$work"/traffic/raw/*.profraw
+"$merger" merge --failure-mode=any -output="$work/combined/training.profdata" "$work"/traffic/raw/*.profraw "$work/training.profdata"
+```
+
+Use a separate profile-use build for each output directory. To reproduce the exact experimental binaries, expand the corresponding archived profile to `training.profdata` inside a fresh work directory and run the common container build above. Replace the release checksum step with the corresponding digest from [the experiment record](profiles/deee0a3e/traffic.json). [Single-worker profile](profiles/deee0a3e/single.profdata.xz) · [Merged profile](profiles/deee0a3e/combined.profdata.xz)

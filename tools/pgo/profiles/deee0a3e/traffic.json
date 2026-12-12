@@ -1,0 +1,17 @@
+{
+  "traffic": {
+    "SET": 101475,
+    "GET": 143525,
+    "MISS": 35201,
+    "final_reads": 26038
+  },
+  "instrumented_server_sha256": "b951b3127e70a67e86ca8a2faa5c713a9e19e426321af9384454eddf2206a95e",
+  "single": {
+    "profile_sha256": "bf973813db62bd90ca57a524eb6d1d39c4584108d95fcc3a94aae1f329d871bb",
+    "server_sha256": "44a8ca680eba731721a95c86d04c7000c755bda9e27ab8acb1789409cb462ef9"
+  },
+  "combined": {
+    "profile_sha256": "5990c5538a603798792047d2fec95b361fa512faaf7c00460705b48510b2776c",
+    "server_sha256": "4d3b49796df6e1c43f3b2a8b3f0079694a4ed8b325724cea04fa4e8fa2e0ec0d"
+  }
+}
