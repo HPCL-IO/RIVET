@@ -336,3 +336,38 @@ Two runs per server measured 256 single GETs for each interval. The p99 uses the
 | Sleep | 10,087 | 343 | 505 |
 
 The six seconds of quiet observation yielded either zero or one 10 ms process CPU tick for each build. The continuous eight-client P1 burst used approximately one full server core in all three 300 µs configurations.
+
+## Compiler layout and reactor training
+
+The same 2fd81a64 source ran with the same 300 µs polling setting and eight connections in all three builds. The first round used Standard, CGU1, Reactors. The second used the exact reverse order. CGU1 used one code-generation unit for the application crates and a freshly trained profile. Reactors retained the original mixed training workload and added the same set of checked responses on the single-thread runtime. Each P1 sample measured 140,000 requests per command. Each P16 and P64 sample measured 620,000.
+
+| Depth | Build | SET/s | GET/s | p99 SET/GET (ms) |
+|---:|---|---:|---:|---:|
+| 1 | Standard | 43,494 | 44,466 | 0.287 / 0.271 |
+| 1 | CGU1 | 42,605 | 42,974 | 0.287 / 0.275 |
+| 1 | Reactors | 42,722 | 42,075 | 0.283 / 0.287 |
+| 16 | Standard | 527,828 | 653,462 | 0.347 / 0.295 |
+| 16 | CGU1 | 555,388 | 660,240 | 0.323 / 0.287 |
+| 16 | Reactors | 552,178 | 658,341 | 0.335 / 0.299 |
+| 64 | Standard | 1,413,843 | 1,544,265 | 0.475 / 0.467 |
+| 64 | CGU1 | 1,438,629 | 1,604,995 | 0.463 / 0.431 |
+| 64 | Reactors | 1,406,832 | 1,550,030 | 0.507 / 0.459 |
+
+CGU1 improved both high-depth medians in these two rounds, but the standard build gave higher medians for the two depth-one commands. A short sample can show approximately 101% of a core because Linux process accounting advances in 10 ms ticks. [P1](results/ryzen-7945hx/compiler-2fd81a64-p1.json) · [P16](results/ryzen-7945hx/compiler-2fd81a64-p16.json) · [P64](results/ryzen-7945hx/compiler-2fd81a64-p64.json)
+
+## Additional peer settings at depth 16 and 64
+
+A two-round trial tested Redis and Valkey defaults and 100 Hz configurations, plus Dragonfly's epoll and io_uring paths. Each server was restricted to the same core. The process file descriptor table contained an io_uring descriptor for both native io_uring profiles and an eventpoll descriptor for each epoll profile. The standard Valkey build led SET at P16 and Redis at 100 Hz led GET. Standard Redis led both depth-64 operations.
+
+| Profile | P16 SET/s | P16 GET/s | P64 SET/s | P64 GET/s |
+|---|---:|---:|---:|---:|
+| Redis | 450,665 | 495,499 | 1,245,412 | 1,335,214 |
+| Valkey | 465,990 | 484,962 | 1,156,182 | 1,242,363 |
+| Dragonfly | 363,846 | 347,735 | 658,156 | 849,420 |
+| Epoll300 | 354,126 | 351,523 | 644,401 | 836,437 |
+| DefaultUring | 315,772 | 325,039 | 623,147 | 655,802 |
+| Uring300 | 374,115 | 370,070 | 593,506 | 663,123 |
+| Redis100 | 460,849 | 519,765 | 1,237,733 | 1,276,123 |
+| Valkey100 | 459,559 | 461,462 | 1,154,962 | 1,228,691 |
+
+The Redis I/O thread trial also used a four-thread client across four physical core IDs with three million requests per command at P64. A single server core gave 1,199,041 SET/s and 1,332,149 GET/s with default I/O processing, 705,053 and 855,920 with two server I/O threads, and 225,921 and 315,192 with four. [P16 peer profiles](results/ryzen-7945hx/peer-tuning-p16.json) · [P64 peer profiles](results/ryzen-7945hx/peer-tuning-p64.json) · [Four-thread client](results/ryzen-7945hx/redis-io-four-p64.json)

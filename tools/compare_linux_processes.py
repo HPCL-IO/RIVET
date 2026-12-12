@@ -388,6 +388,7 @@ def main():
     ap.add_argument("--pipeline", type=int, required=True)
     ap.add_argument("--requests", type=int, required=True)
     ap.add_argument("--rounds", type=int, required=True)
+    ap.add_argument("--reverse-pairs", action="store_true")
     ap.add_argument("--keys", type=int, default=1024)
     ap.add_argument("--value-bytes", type=int, default=64)
     ap.add_argument("--connections", type=int, default=8)
@@ -564,9 +565,10 @@ def main():
         tmp.replace(args.out)
 
     for n in range(args.rounds):
-        idx = n % len(labels)
+        idx = (n // 2 if args.reverse_pairs else n) % len(labels)
         order = labels[idx:] + labels[:idx]
-        if n // len(labels) % 2:
+        reverse = n % 2 if args.reverse_pairs else n // len(labels) % 2
+        if reverse:
             order.reverse()
         data["round_order"].append(order)
         for label in order:
