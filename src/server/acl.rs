@@ -23,7 +23,9 @@ use std::{
 fn known(name: &str) -> bool {
     let root = name.split('|').next().unwrap_or("");
     Op::parse(root.as_bytes()) != Op::Unknown
-        && (!name.contains('|') || metadata::NAMES.binary_search(&name).is_ok())
+        && (!name.contains('|')
+            || metadata::NAMES.binary_search(&name).is_ok()
+            || super::extensions::acl_name(name))
 }
 
 fn fields(entries: Vec<(&'static str, Reply)>) -> Reply {
@@ -296,6 +298,8 @@ pub(super) fn name(op: Op, args: &[Bytes]) -> String {
     let container = matches!(
         op,
         Op::Acl
+            | Op::Rvext
+            | Op::RvextRo
             | Op::Rvtrigger
             | Op::Rvwasm
             | Op::Function
@@ -311,10 +315,10 @@ pub(super) fn name(op: Op, args: &[Bytes]) -> String {
     ) || matches!(name.as_str(), "memory" | "object");
     if container && let Some(sub) = args.first() {
         name.push('|');
-        if sub.len() <= 64
+        if sub.len() <= 96
             && sub
                 .iter()
-                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
         {
             name.push_str(&String::from_utf8_lossy(sub).to_ascii_lowercase());
         } else {
@@ -524,6 +528,7 @@ impl Registry {
             }
             if (!unrestricted || !sel.channels.iter().any(|p| p.as_ref() == b"*"))
                 && metadata::NAMES.binary_search(&cmd.as_str()).is_err()
+                && !super::extensions::acl_name(&cmd)
             {
                 continue;
             }

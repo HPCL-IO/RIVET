@@ -5,6 +5,8 @@ pub(super) fn categories(name: &str) -> &'static [&'static str] {
         "ts.get" | "ts.range" | "ts.revrange" | "ts.info" | "ts.queryindex" | "ts.mget"
         | "ts.mrange" | "ts.mrevrange" => &["timeseries", "read"],
         name if name.starts_with("ts.") => &["timeseries", "write"],
+        n if n == "rvext_ro" || n.starts_with("rvext_ro|") => &["read", "slow"],
+        n if n == "rvext" || n.starts_with("rvext|") => &["slow", "write"],
         "json.get" | "json.mget" | "json.type" | "json.strlen" | "json.arrlen"
         | "json.arrindex" | "json.objlen" | "json.objkeys" | "json.resp" | "json.debug" => {
             &["json", "read"]
@@ -191,6 +193,8 @@ pub(super) fn specs(name: &str) -> &'static [(Begin, Find, Access)] {
         "ts.queryindex" | "ts.mrange" | "ts.mrevrange" | "ts.mget" => &[],
         "ts.range" | "ts.revrange" | "ts.info" | "ts.get" => &[(Index(1), Range(0, 1, 0), Read)],
         n if n.starts_with("ts.") => &[(Index(1), Range(0, 1, 0), Write)],
+        n if n.starts_with("rvext|") => &[(Index(2), Count(0, 1, 1), Both)],
+        n if n.starts_with("rvext_ro|") => &[(Index(2), Count(0, 1, 1), Read)],
         "json.mget" => &[(Index(1), Range(-2, 1, 0), Read)],
         "json.mset" => &[(Index(1), Range(-1, 3, 0), Write)],
         "json.debug" => &[],
@@ -595,6 +599,8 @@ pub(super) const NAMES: &[&str] = &[
     "rvelemchanges",
     "rvelemrev",
     "rvelemsnapshot",
+    "rvext",
+    "rvext_ro",
     "rvget",
     "rvhotkeys",
     "rvlease",

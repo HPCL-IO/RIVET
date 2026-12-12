@@ -316,7 +316,10 @@ commands!(
     Tsmget = "TS.MGET",
     Tsmrange = "TS.MRANGE",
     Tsmrevrange = "TS.MREVRANGE",
-    Rvtrigger
+    Rvtrigger,
+    Rvext,
+    RvextRo = "RVEXT_RO",
+    Rvextension
 );
 #[derive(Clone, Debug)]
 pub struct Request {
@@ -399,7 +402,7 @@ pub fn request(buf: &mut BytesMut, native: bool) -> io::Result<Option<Request>> 
         return Ok(None);
     }
     let named = !native || buf[0] == 0;
-    let (mut pos, argc, mut op) = if native {
+    let (mut pos, argc, op) = if native {
         if buf.len() < 3 {
             return Ok(None);
         }
@@ -432,11 +435,11 @@ pub fn request(buf: &mut BytesMut, native: bool) -> io::Result<Option<Request>> 
         let mut words = line
             .split(u8::is_ascii_whitespace)
             .filter(|s| !s.is_empty());
-        let op = Op::parse(words.next().ok_or_else(bad)?);
-        return Ok(Some(Request {
-            op,
-            args: words.map(|w| line.slice_ref(w)).collect(),
-        }));
+        let command = line.slice_ref(words.next().ok_or_else(bad)?);
+        return Ok(Some(named_request(
+            command,
+            words.map(|w| line.slice_ref(w)),
+        )));
     };
     if argc > MAX_ARGS + usize::from(native && named) || named && argc == 0 {
         return Err(bad());
@@ -475,12 +478,26 @@ pub fn request(buf: &mut BytesMut, native: bool) -> io::Result<Option<Request>> 
     let frame = buf.split_to(pos).freeze();
     let mut values = ranges.into_iter().map(|r| frame.slice(r));
     if named {
-        op = Op::parse(&values.next().unwrap());
+        return Ok(Some(named_request(values.next().unwrap(), values)));
     }
     Ok(Some(Request {
         op,
         args: values.collect(),
     }))
+}
+fn named_request(command: Bytes, args: impl Iterator<Item = Bytes>) -> Request {
+    let op = Op::parse(&command);
+    if op == Op::Unknown && command.contains(&b'.') {
+        Request {
+            op: Op::Rvextension,
+            args: std::iter::once(command).chain(args).collect(),
+        }
+    } else {
+        Request {
+            op,
+            args: args.collect(),
+        }
+    }
 }
 fn line(out: &mut Vec<u8>, marker: u8, n: i64) {
     out.push(marker);

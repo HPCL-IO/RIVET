@@ -17,6 +17,7 @@ use tokio::{
 #[derive(Clone)]
 pub struct Config {
     pub uring_network: bool,
+    pub extensions: super::extensions::Extensions,
     pub tenants_file: Option<PathBuf>,
     pub replica: super::ReplicaConfig,
     pub redis_bind: SocketAddr,
@@ -38,6 +39,7 @@ impl Default for Config {
         Self {
             uring_network: false,
             tenants_file: None,
+            extensions: Default::default(),
             replica: Default::default(),
             redis_bind: ([127, 0, 0, 1], 6379).into(),
             native_bind: ([127, 0, 0, 1], 6380).into(),

@@ -50,6 +50,8 @@ jobs:
           rustup target add wasm32-unknown-unknown
           "$RUNNER_TEMP/rivet-functions/bin/python" tests/verify_wasm.py --server target/debug/rivet-server
           "$RUNNER_TEMP/rivet-functions/bin/python" tests/verify_triggers.py --server target/debug/rivet-server
+          cargo build --locked --features server --example extension-server
+          "$RUNNER_TEMP/rivet-functions/bin/python" tests/verify_extensions.py --extension target/debug/examples/extension-server --server target/debug/rivet-server
       - name: Embedded C ABI
         if: runner.os == 'Linux'
         run: |

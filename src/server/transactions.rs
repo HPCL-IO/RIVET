@@ -116,6 +116,7 @@ pub(super) fn data_command(op: Op) -> bool {
                 | Georadius
                 | Georadiusbymember
                 | Eval
+                | Rvext
                 | Rvwcall
                 | Fcall
                 | FcallRo
