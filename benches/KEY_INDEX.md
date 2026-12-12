@@ -145,3 +145,23 @@ At 65,536 keys, 13 of 16 paired SET runs and 11 of 16 paired GET runs favored th
 An isolated hash test rotated six methods in each of six rounds across 16 fixed lengths and one mixed-length distribution. Each timing covered 131,072 accesses. The baseline median was 15.86 ns for a 16-byte key and 23.75 ns for the mixed distribution. A separately keyed SipHash-1-3 measured 15.23 ns and 22.81 ns. The optimized AES-128-CMAC probe measured 15.35 ns and 51.15 ns. Its complete tag agreed with the RustCrypto CMAC implementation for every length from zero through 4,096 bytes. The standard and length-specialized standard hash implementations also agreed for every tested length. The project retained the standard randomized hasher. [AES-CMAC specification](https://www.rfc-editor.org/rfc/rfc4493)
 
 The 32 in-process samples compared the baseline with the combined experiment across one through 262,144 keys. All cloned indexes shared the original directory without allocating. With 65,536 keys, median allocation requests for the first write after cloning were 6,400 and 7,616 bytes. During the following 4,096 writes, median times were 4,611 and 3,945 ns per write. With 262,144 keys, those times were 3,703 and 4,330 ns. The harness also checked separation of old and current values. Its resident-set samples were process working-set differences on Windows. These COW results apply to the combined prototype. The adaptive full-page patch and long-key hashing programs in the reproduction archive are unmeasured follow-up experiments. [All samples and binary hashes](results/key-routing-4a48b85.json) · [Patches and runners](results/key-routing-4a48b85-source.tar.gz)
+
+## Independent page-write control with PGO
+
+The baseline `a31d052` and write candidate `e7308c3` each had a fresh Linux PGO build. On a second physical computer, an AMD Ryzen AI Max+ 395, the same two binaries ran through four ABBA/BAAB blocks. Each of the 16 server processes used an independent hash seed. The server ran on Linux CPU 2 and the client on CPU 4, on distinct physical cores as reported by the guest. Every server thread's affinity was checked after each case. The network-isolated WSL2 container had a two-CPU quota and 1 GiB memory limit. It recorded zero throttled periods. Each server completed a full 1,024-key warm-up before its eight measured cases.
+
+| Keys | Value bytes | Depth | Initial SET rate | Overwrite rate | GET rate | Overwrite CPU/command | GET CPU/command |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1,024 | 32 | 16 | -3.2% | +0.1% | +0.5% | +0.6% | -0.1% |
+| 1,024 | 32 | 64 | -0.2% | -0.2% | +0.4% | +0.8% | +0.2% |
+| 1,024 | 256 | 16 | -4.3% | -0.4% | +0.8% | +0.9% | -0.3% |
+| 1,024 | 256 | 64 | -0.3% | -2.1% | -0.2% | +1.5% | -1.1% |
+| 65,536 | 32 | 16 | -1.5% | -0.1% | +0.5% | +0.3% | -0.0% |
+| 65,536 | 32 | 64 | -0.5% | +1.3% | +0.2% | -1.5% | +0.1% |
+| 65,536 | 256 | 16 | +2.7% | +1.5% | +1.0% | -0.9% | -0.7% |
+| 65,536 | 256 | 64 | +0.6% | +2.5% | +2.9% | -2.8% | -3.0% |
+
+
+The entries are percentage differences between the two median rates or process CPU times across eight server runs per build. The client checked 4,259,840 initial SET replies, 12,582,912 changing SET replies and 12,582,912 GET payloads in the measured cases. Sixteen further warm-ups were excluded. One client drove one connection at a time. The POSIX process CPU clock accounted for every server thread separately from the client's wall clock. Both builds used independently trained profiles, so the comparison includes any effect of their code layout.
+
+At 65,536 keys and 256-byte values with depth 64, six of eight adjacent pairs favored the candidate for SET throughput. Under that workload, median SET CPU fell 2.8% and median GET CPU fell 3.0%. The 1,024-key SET rates were within +0.1% to -2.1%. The control did not reproduce the large Windows wins across the matrix. The project retained the original page-write path. [Raw results and binary hashes](results/page-write-control-a31d052.json) · [Client and runner](results/page-write-control-a31d052-source.tar.gz)

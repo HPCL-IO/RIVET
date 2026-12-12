@@ -1,0 +1,4246 @@
+{
+  "baseline": "a31d05243094b1e6975dd90591475dd1d2563a52",
+  "write": "e7308c305f60d06ac33c5f6e8e9874b6298ac4b4",
+  "server_cpu": 2,
+  "client_cpu": 4,
+  "sibling_sets": [
+    "2-3",
+    "4-5"
+  ],
+  "kernel": "6.18.33.2-microsoft-standard-WSL2",
+  "system": "Linux",
+  "machine": "x86_64",
+  "processor": "AMD RYZEN AI MAX+ 395 w/ Radeon 8060S",
+  "cgroup_cpu_max": [
+    200000,
+    100000
+  ],
+  "cgroup_memory_max": 1073741824,
+  "cpustat_start": {
+    "usage_usec": 133300,
+    "user_usec": 44433,
+    "system_usec": 88866,
+    "nice_usec": 0,
+    "nr_periods": 3,
+    "nr_throttled": 0,
+    "throttled_usec": 0,
+    "nr_bursts": 0,
+    "burst_usec": 0
+  },
+  "hashes": {
+    "baseline": "9319fe1c6d907bad91f8a7106a55e62b475b3a20577a29bd485fd675fbb39c94",
+    "write": "ee5f17e0e30face6b437abc6bc505553cd9c35a691bbfbcc72e57eb41af42a2d",
+    "socket-client": "8d2128ad9b364e0b3bb39069928f92b4294cd0a944dc6b8fc5f8aec4f25e4888"
+  },
+  "orders": [
+    [
+      "baseline",
+      "write",
+      "write",
+      "baseline"
+    ],
+    [
+      "write",
+      "baseline",
+      "baseline",
+      "write"
+    ],
+    [
+      "baseline",
+      "write",
+      "write",
+      "baseline"
+    ],
+    [
+      "write",
+      "baseline",
+      "baseline",
+      "write"
+    ]
+  ],
+  "samples": [
+    {
+      "block": 0,
+      "leg": 0,
+      "variant": "baseline",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 1024,
+        "width": 16,
+        "bytes": 32,
+        "changing": true,
+        "depth": 16,
+        "operations": 65536,
+        "validated": 1024,
+        "ns": 5287.471450805664,
+        "insert_ns": 5324.017578125,
+        "get_ns": 5293.305603027344,
+        "server_cpu_ns": {
+          "insert": 3122060,
+          "set": 204567162,
+          "get": 198034760
+        },
+        "all_server_cpu_ns": 406063342
+      }
+    },
+    {
+      "block": 0,
+      "leg": 0,
+      "variant": "baseline",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 1024,
+        "width": 16,
+        "bytes": 32,
+        "changing": true,
+        "depth": 64,
+        "operations": 65536,
+        "validated": 1024,
+        "ns": 1510.701156616211,
+        "insert_ns": 1584.0595703125,
+        "get_ns": 1425.8174133300781,
+        "server_cpu_ns": {
+          "insert": 1110556,
+          "set": 60948450,
+          "get": 55981835
+        },
+        "all_server_cpu_ns": 118250994
+      }
+    },
+    {
+      "block": 0,
+      "leg": 0,
+      "variant": "baseline",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 1024,
+        "width": 16,
+        "bytes": 256,
+        "changing": true,
+        "depth": 16,
+        "operations": 65536,
+        "validated": 1024,
+        "ns": 5695.462615966797,
+        "insert_ns": 5800.201171875,
+        "get_ns": 5346.84797668457,
+        "server_cpu_ns": {
+          "insert": 3693610,
+          "set": 221318207,
+          "get": 204406388
+        },
+        "all_server_cpu_ns": 429622817
+      }
+    },
+    {
+      "block": 0,
+      "leg": 0,
+      "variant": "baseline",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 1024,
+        "width": 16,
+        "bytes": 256,
+        "changing": true,
+        "depth": 64,
+        "operations": 65536,
+        "validated": 1024,
+        "ns": 1902.5003204345703,
+        "insert_ns": 2606.548828125,
+        "get_ns": 1533.5661315917969,
+        "server_cpu_ns": {
+          "insert": 2124137,
+          "set": 102422405,
+          "get": 59272496
+        },
+        "all_server_cpu_ns": 164071842
+      }
+    },
+    {
+      "block": 0,
+      "leg": 0,
+      "variant": "baseline",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 65536,
+        "width": 16,
+        "bytes": 32,
+        "changing": true,
+        "depth": 16,
+        "operations": 131072,
+        "validated": 65536,
+        "ns": 5814.357597351074,
+        "insert_ns": 5954.350341796875,
+        "get_ns": 5734.364418029785,
+        "server_cpu_ns": {
+          "insert": 245627169,
+          "set": 460735915,
+          "get": 451344664
+        },
+        "all_server_cpu_ns": 1158078447
+      }
+    },
+    {
+      "block": 0,
+      "leg": 0,
+      "variant": "baseline",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 65536,
+        "width": 16,
+        "bytes": 32,
+        "changing": true,
+        "depth": 64,
+        "operations": 131072,
+        "validated": 65536,
+        "ns": 2135.8049697875977,
+        "insert_ns": 1811.9954833984375,
+        "get_ns": 1896.7919692993164,
+        "server_cpu_ns": {
+          "insert": 81557822,
+          "set": 194832407,
+          "get": 168165669
+        },
+        "all_server_cpu_ns": 444996663
+      }
+    },
+    {
+      "block": 0,
+      "leg": 0,
+      "variant": "baseline",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 65536,
+        "width": 16,
+        "bytes": 256,
+        "changing": true,
+        "depth": 16,
+        "operations": 131072,
+        "validated": 65536,
+        "ns": 6297.931198120117,
+        "insert_ns": 6249.491638183594,
+        "get_ns": 6229.1142578125,
+        "server_cpu_ns": {
+          "insert": 249987210,
+          "set": 512929761,
+          "get": 501941585
+        },
+        "all_server_cpu_ns": 1265254764
+      }
+    },
+    {
+      "block": 0,
+      "leg": 0,
+      "variant": "baseline",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 65536,
+        "width": 16,
+        "bytes": 256,
+        "changing": true,
+        "depth": 64,
+        "operations": 131072,
+        "validated": 65536,
+        "ns": 3344.7408142089844,
+        "insert_ns": 2781.7345581054688,
+        "get_ns": 2258.9423065185547,
+        "server_cpu_ns": {
+          "insert": 144840393,
+          "set": 359656577,
+          "get": 207615187
+        },
+        "all_server_cpu_ns": 712592879
+      }
+    },
+    {
+      "block": 0,
+      "leg": 1,
+      "variant": "write",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 65536,
+        "width": 16,
+        "bytes": 256,
+        "changing": true,
+        "depth": 64,
+        "operations": 131072,
+        "validated": 65536,
+        "ns": 3091.9930267333984,
+        "insert_ns": 3360.039566040039,
+        "get_ns": 2114.0992126464844,
+        "server_cpu_ns": {
+          "insert": 180387306,
+          "set": 331221639,
+          "get": 193081418
+        },
+        "all_server_cpu_ns": 705062125
+      }
+    },
+    {
+      "block": 0,
+      "leg": 1,
+      "variant": "write",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 65536,
+        "width": 16,
+        "bytes": 256,
+        "changing": true,
+        "depth": 16,
+        "operations": 131072,
+        "validated": 65536,
+        "ns": 6503.799713134766,
+        "insert_ns": 6077.203094482422,
+        "get_ns": 6259.957542419434,
+        "server_cpu_ns": {
+          "insert": 245081930,
+          "set": 536492080,
+          "get": 503648493
+        },
+        "all_server_cpu_ns": 1285569647
+      }
+    },
+    {
+      "block": 0,
+      "leg": 1,
+      "variant": "write",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 65536,
+        "width": 16,
+        "bytes": 32,
+        "changing": true,
+        "depth": 64,
+        "operations": 131072,
+        "validated": 65536,
+        "ns": 2098.657974243164,
+        "insert_ns": 2038.1184692382812,
+        "get_ns": 1918.4371490478516,
+        "server_cpu_ns": {
+          "insert": 90426754,
+          "set": 190201788,
+          "get": 169522401
+        },
+        "all_server_cpu_ns": 451348979
+      }
+    },
+    {
+      "block": 0,
+      "leg": 1,
+      "variant": "write",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 65536,
+        "width": 16,
+        "bytes": 32,
+        "changing": true,
+        "depth": 16,
+        "operations": 131072,
+        "validated": 65536,
+        "ns": 6435.357139587402,
+        "insert_ns": 6329.103073120117,
+        "get_ns": 6138.324478149414,
+        "server_cpu_ns": {
+          "insert": 251096630,
+          "set": 517566870,
+          "get": 480344942
+        },
+        "all_server_cpu_ns": 1249713021
+      }
+    },
+    {
+      "block": 0,
+      "leg": 1,
+      "variant": "write",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 1024,
+        "width": 16,
+        "bytes": 256,
+        "changing": true,
+        "depth": 64,
+        "operations": 65536,
+        "validated": 1024,
+        "ns": 2255.2280883789062,
+        "insert_ns": 2520.8515625,
+        "get_ns": 1659.624008178711,
+        "server_cpu_ns": {
+          "insert": 2137244,
+          "set": 120076761,
+          "get": 65549688
+        },
+        "all_server_cpu_ns": 188264512
+      }
+    },
+    {
+      "block": 0,
+      "leg": 1,
+      "variant": "write",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 1024,
+        "width": 16,
+        "bytes": 256,
+        "changing": true,
+        "depth": 16,
+        "operations": 65536,
+        "validated": 1024,
+        "ns": 5949.3731689453125,
+        "insert_ns": 6362.5009765625,
+        "get_ns": 5754.227111816406,
+        "server_cpu_ns": {
+          "insert": 3591133,
+          "set": 225843309,
+          "get": 215904413
+        },
+        "all_server_cpu_ns": 445608110
+      }
+    },
+    {
+      "block": 0,
+      "leg": 1,
+      "variant": "write",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 1024,
+        "width": 16,
+        "bytes": 32,
+        "changing": true,
+        "depth": 64,
+        "operations": 65536,
+        "validated": 1024,
+        "ns": 1646.105224609375,
+        "insert_ns": 1874.3583984375,
+        "get_ns": 1518.4736328125,
+        "server_cpu_ns": {
+          "insert": 1304546,
+          "set": 66852083,
+          "get": 59542718
+        },
+        "all_server_cpu_ns": 128030361
+      }
+    },
+    {
+      "block": 0,
+      "leg": 1,
+      "variant": "write",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 1024,
+        "width": 16,
+        "bytes": 32,
+        "changing": true,
+        "depth": 16,
+        "operations": 65536,
+        "validated": 1024,
+        "ns": 5748.565017700195,
+        "insert_ns": 5964.8125,
+        "get_ns": 5778.47248840332,
+        "server_cpu_ns": {
+          "insert": 3593744,
+          "set": 217023317,
+          "get": 216727904
+        },
+        "all_server_cpu_ns": 437592468
+      }
+    },
+    {
+      "block": 0,
+      "leg": 2,
+      "variant": "write",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 1024,
+        "width": 16,
+        "bytes": 32,
+        "changing": true,
+        "depth": 16,
+        "operations": 65536,
+        "validated": 1024,
+        "ns": 5660.060134887695,
+        "insert_ns": 5796.9326171875,
+        "get_ns": 5559.841339111328,
+        "server_cpu_ns": {
+          "insert": 3450421,
+          "set": 213814787,
+          "get": 205463143
+        },
+        "all_server_cpu_ns": 422978259
+      }
+    },
+    {
+      "block": 0,
+      "leg": 2,
+      "variant": "write",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 1024,
+        "width": 16,
+        "bytes": 32,
+        "changing": true,
+        "depth": 64,
+        "operations": 65536,
+        "validated": 1024,
+        "ns": 1597.0964813232422,
+        "insert_ns": 1625.8818359375,
+        "get_ns": 1495.325210571289,
+        "server_cpu_ns": {
+          "insert": 1021354,
+          "set": 64942465,
+          "get": 58837571
+        },
+        "all_server_cpu_ns": 125053373
+      }
+    },
+    {
+      "block": 0,
+      "leg": 2,
+      "variant": "write",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 1024,
+        "width": 16,
+        "bytes": 256,
+        "changing": true,
+        "depth": 16,
+        "operations": 65536,
+        "validated": 1024,
+        "ns": 5857.556915283203,
+        "insert_ns": 6104.6533203125,
+        "get_ns": 5671.0911865234375,
+        "server_cpu_ns": {
+          "insert": 3968196,
+          "set": 223922403,
+          "get": 212332315
+        },
+        "all_server_cpu_ns": 440498823
+      }
+    },
+    {
+      "block": 0,
+      "leg": 2,
+      "variant": "write",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 1024,
+        "width": 16,
+        "bytes": 256,
+        "changing": true,
+        "depth": 64,
+        "operations": 65536,
+        "validated": 1024,
+        "ns": 2252.660690307617,
+        "insert_ns": 2348.056640625,
+        "get_ns": 1589.281494140625,
+        "server_cpu_ns": {
+          "insert": 2010129,
+          "set": 114193028,
+          "get": 62047314
+        },
+        "all_server_cpu_ns": 178536259
+      }
+    },
+    {
+      "block": 0,
+      "leg": 2,
+      "variant": "write",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 65536,
+        "width": 16,
+        "bytes": 32,
+        "changing": true,
+        "depth": 16,
+        "operations": 131072,
+        "validated": 65536,
+        "ns": 6263.167671203613,
+        "insert_ns": 6461.969680786133,
+        "get_ns": 6146.91170501709,
+        "server_cpu_ns": {
+          "insert": 267950840,
+          "set": 499276628,
+          "get": 482627388
+        },
+        "all_server_cpu_ns": 1250095968
+      }
+    },
+    {
+      "block": 0,
+      "leg": 2,
+      "variant": "write",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 65536,
+        "width": 16,
+        "bytes": 32,
+        "changing": true,
+        "depth": 64,
+        "operations": 131072,
+        "validated": 65536,
+        "ns": 2125.90779876709,
+        "insert_ns": 2016.948013305664,
+        "get_ns": 2002.4917068481445,
+        "server_cpu_ns": {
+          "insert": 89218199,
+          "set": 194104260,
+          "get": 177908904
+        },
+        "all_server_cpu_ns": 461673298
+      }
+    },
+    {
+      "block": 0,
+      "leg": 2,
+      "variant": "write",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 65536,
+        "width": 16,
+        "bytes": 256,
+        "changing": true,
+        "depth": 16,
+        "operations": 131072,
+        "validated": 65536,
+        "ns": 6775.293434143066,
+        "insert_ns": 6706.024398803711,
+        "get_ns": 6546.754264831543,
+        "server_cpu_ns": {
+          "insert": 271726081,
+          "set": 552165331,
+          "get": 520919359
+        },
+        "all_server_cpu_ns": 1345218132
+      }
+    },
+    {
+      "block": 0,
+      "leg": 2,
+      "variant": "write",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 65536,
+        "width": 16,
+        "bytes": 256,
+        "changing": true,
+        "depth": 64,
+        "operations": 131072,
+        "validated": 65536,
+        "ns": 3378.160903930664,
+        "insert_ns": 3034.351776123047,
+        "get_ns": 2345.511932373047,
+        "server_cpu_ns": {
+          "insert": 160478063,
+          "set": 361520787,
+          "get": 213944364
+        },
+        "all_server_cpu_ns": 736455594
+      }
+    },
+    {
+      "block": 0,
+      "leg": 3,
+      "variant": "baseline",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 65536,
+        "width": 16,
+        "bytes": 256,
+        "changing": true,
+        "depth": 64,
+        "operations": 131072,
+        "validated": 65536,
+        "ns": 3327.415687561035,
+        "insert_ns": 3507.0120849609375,
+        "get_ns": 2223.8167037963867,
+        "server_cpu_ns": {
+          "insert": 190659587,
+          "set": 359490552,
+          "get": 200159589
+        },
+        "all_server_cpu_ns": 750677671
+      }
+    },
+    {
+      "block": 0,
+      "leg": 3,
+      "variant": "baseline",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 65536,
+        "width": 16,
+        "bytes": 256,
+        "changing": true,
+        "depth": 16,
+        "operations": 131072,
+        "validated": 65536,
+        "ns": 6889.367317199707,
+        "insert_ns": 6550.453033447266,
+        "get_ns": 6540.213584899902,
+        "server_cpu_ns": {
+          "insert": 261441411,
+          "set": 561076299,
+          "get": 522722708
+        },
+        "all_server_cpu_ns": 1345848844
+      }
+    },
+    {
+      "block": 0,
+      "leg": 3,
+      "variant": "baseline",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 65536,
+        "width": 16,
+        "bytes": 32,
+        "changing": true,
+        "depth": 64,
+        "operations": 131072,
+        "validated": 65536,
+        "ns": 2090.8058319091797,
+        "insert_ns": 2029.2955017089844,
+        "get_ns": 1923.5081100463867,
+        "server_cpu_ns": {
+          "insert": 91234747,
+          "set": 190404647,
+          "get": 168263573
+        },
+        "all_server_cpu_ns": 450432453
+      }
+    },
+    {
+      "block": 0,
+      "leg": 3,
+      "variant": "baseline",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 65536,
+        "width": 16,
+        "bytes": 32,
+        "changing": true,
+        "depth": 16,
+        "operations": 131072,
+        "validated": 65536,
+        "ns": 6491.28165435791,
+        "insert_ns": 6288.901458740234,
+        "get_ns": 6187.714820861816,
+        "server_cpu_ns": {
+          "insert": 249341786,
+          "set": 515528330,
+          "get": 482404486
+        },
+        "all_server_cpu_ns": 1247709906
+      }
+    },
+    {
+      "block": 0,
+      "leg": 3,
+      "variant": "baseline",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 1024,
+        "width": 16,
+        "bytes": 256,
+        "changing": true,
+        "depth": 64,
+        "operations": 65536,
+        "validated": 1024,
+        "ns": 2261.4902954101562,
+        "insert_ns": 2618.91796875,
+        "get_ns": 1702.0580749511719,
+        "server_cpu_ns": {
+          "insert": 2184393,
+          "set": 118104909,
+          "get": 66847829
+        },
+        "all_server_cpu_ns": 187557477
+      }
+    },
+    {
+      "block": 0,
+      "leg": 3,
+      "variant": "baseline",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 1024,
+        "width": 16,
+        "bytes": 256,
+        "changing": true,
+        "depth": 16,
+        "operations": 65536,
+        "validated": 1024,
+        "ns": 5950.172180175781,
+        "insert_ns": 5686.923828125,
+        "get_ns": 5832.888458251953,
+        "server_cpu_ns": {
+          "insert": 3502274,
+          "set": 223762264,
+          "get": 217454101
+        },
+        "all_server_cpu_ns": 445001371
+      }
+    },
+    {
+      "block": 0,
+      "leg": 3,
+      "variant": "baseline",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 1024,
+        "width": 16,
+        "bytes": 32,
+        "changing": true,
+        "depth": 64,
+        "operations": 65536,
+        "validated": 1024,
+        "ns": 1624.973648071289,
+        "insert_ns": 1928.4169921875,
+        "get_ns": 1537.7617797851562,
+        "server_cpu_ns": {
+          "insert": 1267660,
+          "set": 65396433,
+          "get": 59911532
+        },
+        "all_server_cpu_ns": 126839811
+      }
+    },
+    {
+      "block": 0,
+      "leg": 3,
+      "variant": "baseline",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 1024,
+        "width": 16,
+        "bytes": 32,
+        "changing": true,
+        "depth": 16,
+        "operations": 65536,
+        "validated": 1024,
+        "ns": 5971.941543579102,
+        "insert_ns": 5922.029296875,
+        "get_ns": 5671.682403564453,
+        "server_cpu_ns": {
+          "insert": 3584449,
+          "set": 222704113,
+          "get": 210317740
+        },
+        "all_server_cpu_ns": 436843367
+      }
+    },
+    {
+      "block": 1,
+      "leg": 0,
+      "variant": "write",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 65536,
+        "width": 16,
+        "bytes": 256,
+        "changing": true,
+        "depth": 64,
+        "operations": 131072,
+        "validated": 65536,
+        "ns": 3322.895088195801,
+        "insert_ns": 3454.497360229492,
+        "get_ns": 2201.3422088623047,
+        "server_cpu_ns": {
+          "insert": 184753942,
+          "set": 354990140,
+          "get": 196967970
+        },
+        "all_server_cpu_ns": 736991038
+      }
+    },
+    {
+      "block": 1,
+      "leg": 0,
+      "variant": "write",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 65536,
+        "width": 16,
+        "bytes": 256,
+        "changing": true,
+        "depth": 16,
+        "operations": 131072,
+        "validated": 65536,
+        "ns": 6826.769317626953,
+        "insert_ns": 6467.202835083008,
+        "get_ns": 6455.880165100098,
+        "server_cpu_ns": {
+          "insert": 260198153,
+          "set": 557769233,
+          "get": 511396576
+        },
+        "all_server_cpu_ns": 1329778635
+      }
+    },
+    {
+      "block": 1,
+      "leg": 0,
+      "variant": "write",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 65536,
+        "width": 16,
+        "bytes": 32,
+        "changing": true,
+        "depth": 64,
+        "operations": 131072,
+        "validated": 65536,
+        "ns": 2116.8626861572266,
+        "insert_ns": 2015.3824005126953,
+        "get_ns": 1964.3363189697266,
+        "server_cpu_ns": {
+          "insert": 88932927,
+          "set": 191491357,
+          "get": 171027090
+        },
+        "all_server_cpu_ns": 451877730
+      }
+    },
+    {
+      "block": 1,
+      "leg": 0,
+      "variant": "write",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 65536,
+        "width": 16,
+        "bytes": 32,
+        "changing": true,
+        "depth": 16,
+        "operations": 131072,
+        "validated": 65536,
+        "ns": 6455.067512512207,
+        "insert_ns": 6262.851104736328,
+        "get_ns": 6124.404281616211,
+        "server_cpu_ns": {
+          "insert": 248737330,
+          "set": 518369241,
+          "get": 480993187
+        },
+        "all_server_cpu_ns": 1248561372
+      }
+    },
+    {
+      "block": 1,
+      "leg": 0,
+      "variant": "write",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 1024,
+        "width": 16,
+        "bytes": 256,
+        "changing": true,
+        "depth": 64,
+        "operations": 65536,
+        "validated": 1024,
+        "ns": 2171.4654541015625,
+        "insert_ns": 3003.0732421875,
+        "get_ns": 1649.9385833740234,
+        "server_cpu_ns": {
+          "insert": 2595750,
+          "set": 115421702,
+          "get": 65561121
+        },
+        "all_server_cpu_ns": 184037553
+      }
+    },
+    {
+      "block": 1,
+      "leg": 0,
+      "variant": "write",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 1024,
+        "width": 16,
+        "bytes": 256,
+        "changing": true,
+        "depth": 16,
+        "operations": 65536,
+        "validated": 1024,
+        "ns": 5966.923309326172,
+        "insert_ns": 6319.1767578125,
+        "get_ns": 5779.953018188477,
+        "server_cpu_ns": {
+          "insert": 3863245,
+          "set": 228209412,
+          "get": 217197016
+        },
+        "all_server_cpu_ns": 449577403
+      }
+    },
+    {
+      "block": 1,
+      "leg": 0,
+      "variant": "write",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 1024,
+        "width": 16,
+        "bytes": 32,
+        "changing": true,
+        "depth": 64,
+        "operations": 65536,
+        "validated": 1024,
+        "ns": 1649.0326385498047,
+        "insert_ns": 1850.11328125,
+        "get_ns": 1534.4276733398438,
+        "server_cpu_ns": {
+          "insert": 1209839,
+          "set": 66854646,
+          "get": 59777712
+        },
+        "all_server_cpu_ns": 128105912
+      }
+    },
+    {
+      "block": 1,
+      "leg": 0,
+      "variant": "write",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 1024,
+        "width": 16,
+        "bytes": 32,
+        "changing": true,
+        "depth": 16,
+        "operations": 65536,
+        "validated": 1024,
+        "ns": 5983.356246948242,
+        "insert_ns": 5836.560546875,
+        "get_ns": 5655.561874389648,
+        "server_cpu_ns": {
+          "insert": 3450489,
+          "set": 229517618,
+          "get": 211781967
+        },
+        "all_server_cpu_ns": 445007707
+      }
+    },
+    {
+      "block": 1,
+      "leg": 1,
+      "variant": "baseline",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 1024,
+        "width": 16,
+        "bytes": 32,
+        "changing": true,
+        "depth": 16,
+        "operations": 65536,
+        "validated": 1024,
+        "ns": 5689.452560424805,
+        "insert_ns": 6106.228515625,
+        "get_ns": 5636.2979736328125,
+        "server_cpu_ns": {
+          "insert": 3603169,
+          "set": 214461867,
+          "get": 209512077
+        },
+        "all_server_cpu_ns": 427792025
+      }
+    },
+    {
+      "block": 1,
+      "leg": 1,
+      "variant": "baseline",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 1024,
+        "width": 16,
+        "bytes": 32,
+        "changing": true,
+        "depth": 64,
+        "operations": 65536,
+        "validated": 1024,
+        "ns": 1619.6148529052734,
+        "insert_ns": 1714.0712890625,
+        "get_ns": 1525.8455810546875,
+        "server_cpu_ns": {
+          "insert": 1118874,
+          "set": 65745684,
+          "get": 59086610
+        },
+        "all_server_cpu_ns": 126180499
+      }
+    },
+    {
+      "block": 1,
+      "leg": 1,
+      "variant": "baseline",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 1024,
+        "width": 16,
+        "bytes": 256,
+        "changing": true,
+        "depth": 16,
+        "operations": 65536,
+        "validated": 1024,
+        "ns": 5901.441589355469,
+        "insert_ns": 6491.56640625,
+        "get_ns": 6022.167388916016,
+        "server_cpu_ns": {
+          "insert": 4035287,
+          "set": 224423485,
+          "get": 224331240
+        },
+        "all_server_cpu_ns": 453025463
+      }
+    },
+    {
+      "block": 1,
+      "leg": 1,
+      "variant": "baseline",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 1024,
+        "width": 16,
+        "bytes": 256,
+        "changing": true,
+        "depth": 64,
+        "operations": 65536,
+        "validated": 1024,
+        "ns": 2128.0462799072266,
+        "insert_ns": 2095.69921875,
+        "get_ns": 1593.7699432373047,
+        "server_cpu_ns": {
+          "insert": 1856635,
+          "set": 112124912,
+          "get": 61864945
+        },
+        "all_server_cpu_ns": 176105979
+      }
+    },
+    {
+      "block": 1,
+      "leg": 1,
+      "variant": "baseline",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 65536,
+        "width": 16,
+        "bytes": 32,
+        "changing": true,
+        "depth": 16,
+        "operations": 131072,
+        "validated": 65536,
+        "ns": 6315.494667053223,
+        "insert_ns": 6474.218765258789,
+        "get_ns": 6191.349967956543,
+        "server_cpu_ns": {
+          "insert": 267257078,
+          "set": 505154642,
+          "get": 484035705
+        },
+        "all_server_cpu_ns": 1256728683
+      }
+    },
+    {
+      "block": 1,
+      "leg": 1,
+      "variant": "baseline",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 65536,
+        "width": 16,
+        "bytes": 32,
+        "changing": true,
+        "depth": 64,
+        "operations": 131072,
+        "validated": 65536,
+        "ns": 2233.9835891723633,
+        "insert_ns": 2003.4427642822266,
+        "get_ns": 2131.8191833496094,
+        "server_cpu_ns": {
+          "insert": 88082334,
+          "set": 201297169,
+          "get": 190919566
+        },
+        "all_server_cpu_ns": 480727389
+      }
+    },
+    {
+      "block": 1,
+      "leg": 1,
+      "variant": "baseline",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 65536,
+        "width": 16,
+        "bytes": 256,
+        "changing": true,
+        "depth": 16,
+        "operations": 131072,
+        "validated": 65536,
+        "ns": 6714.41170501709,
+        "insert_ns": 6668.865325927734,
+        "get_ns": 6545.14933013916,
+        "server_cpu_ns": {
+          "insert": 266982610,
+          "set": 540549756,
+          "get": 517945737
+        },
+        "all_server_cpu_ns": 1325894020
+      }
+    },
+    {
+      "block": 1,
+      "leg": 1,
+      "variant": "baseline",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 65536,
+        "width": 16,
+        "bytes": 256,
+        "changing": true,
+        "depth": 64,
+        "operations": 131072,
+        "validated": 65536,
+        "ns": 3431.132682800293,
+        "insert_ns": 2994.451675415039,
+        "get_ns": 2234.1862030029297,
+        "server_cpu_ns": {
+          "insert": 158622005,
+          "set": 367961471,
+          "get": 201842616
+        },
+        "all_server_cpu_ns": 728937883
+      }
+    },
+    {
+      "block": 1,
+      "leg": 2,
+      "variant": "baseline",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 65536,
+        "width": 16,
+        "bytes": 256,
+        "changing": true,
+        "depth": 64,
+        "operations": 131072,
+        "validated": 65536,
+        "ns": 3272.712661743164,
+        "insert_ns": 3452.0106658935547,
+        "get_ns": 2245.5570220947266,
+        "server_cpu_ns": {
+          "insert": 185767142,
+          "set": 347438565,
+          "get": 203287157
+        },
+        "all_server_cpu_ns": 736838979
+      }
+    },
+    {
+      "block": 1,
+      "leg": 2,
+      "variant": "baseline",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 65536,
+        "width": 16,
+        "bytes": 256,
+        "changing": true,
+        "depth": 16,
+        "operations": 131072,
+        "validated": 65536,
+        "ns": 6941.488487243652,
+        "insert_ns": 6514.301803588867,
+        "get_ns": 6546.057106018066,
+        "server_cpu_ns": {
+          "insert": 257385498,
+          "set": 561134185,
+          "get": 521094201
+        },
+        "all_server_cpu_ns": 1340258438
+      }
+    },
+    {
+      "block": 1,
+      "leg": 2,
+      "variant": "baseline",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 65536,
+        "width": 16,
+        "bytes": 32,
+        "changing": true,
+        "depth": 64,
+        "operations": 131072,
+        "validated": 65536,
+        "ns": 2051.8842391967773,
+        "insert_ns": 1980.5828552246094,
+        "get_ns": 1994.4805526733398,
+        "server_cpu_ns": {
+          "insert": 88535517,
+          "set": 184791954,
+          "get": 177102230
+        },
+        "all_server_cpu_ns": 451161764
+      }
+    },
+    {
+      "block": 1,
+      "leg": 2,
+      "variant": "baseline",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 65536,
+        "width": 16,
+        "bytes": 32,
+        "changing": true,
+        "depth": 16,
+        "operations": 131072,
+        "validated": 65536,
+        "ns": 6529.859642028809,
+        "insert_ns": 6251.862274169922,
+        "get_ns": 6171.1562423706055,
+        "server_cpu_ns": {
+          "insert": 247432736,
+          "set": 521129962,
+          "get": 484044271
+        },
+        "all_server_cpu_ns": 1252982398
+      }
+    },
+    {
+      "block": 1,
+      "leg": 2,
+      "variant": "baseline",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 1024,
+        "width": 16,
+        "bytes": 256,
+        "changing": true,
+        "depth": 64,
+        "operations": 65536,
+        "validated": 1024,
+        "ns": 2196.6209259033203,
+        "insert_ns": 2676.1025390625,
+        "get_ns": 1662.2500457763672,
+        "server_cpu_ns": {
+          "insert": 2255662,
+          "set": 116252545,
+          "get": 66095419
+        },
+        "all_server_cpu_ns": 185226909
+      }
+    },
+    {
+      "block": 1,
+      "leg": 2,
+      "variant": "baseline",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 1024,
+        "width": 16,
+        "bytes": 256,
+        "changing": true,
+        "depth": 16,
+        "operations": 65536,
+        "validated": 1024,
+        "ns": 6048.032318115234,
+        "insert_ns": 6067.95703125,
+        "get_ns": 5823.085968017578,
+        "server_cpu_ns": {
+          "insert": 3535402,
+          "set": 229478187,
+          "get": 217011518
+        },
+        "all_server_cpu_ns": 450309713
+      }
+    },
+    {
+      "block": 1,
+      "leg": 2,
+      "variant": "baseline",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 1024,
+        "width": 16,
+        "bytes": 32,
+        "changing": true,
+        "depth": 64,
+        "operations": 65536,
+        "validated": 1024,
+        "ns": 1658.3487396240234,
+        "insert_ns": 2205.0517578125,
+        "get_ns": 1609.459716796875,
+        "server_cpu_ns": {
+          "insert": 1597320,
+          "set": 67117468,
+          "get": 62888176
+        },
+        "all_server_cpu_ns": 131868922
+      }
+    },
+    {
+      "block": 1,
+      "leg": 2,
+      "variant": "baseline",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 1024,
+        "width": 16,
+        "bytes": 32,
+        "changing": true,
+        "depth": 16,
+        "operations": 65536,
+        "validated": 1024,
+        "ns": 5865.233444213867,
+        "insert_ns": 5426.7880859375,
+        "get_ns": 5711.866958618164,
+        "server_cpu_ns": {
+          "insert": 3229002,
+          "set": 219750691,
+          "get": 210510524
+        },
+        "all_server_cpu_ns": 433788889
+      }
+    },
+    {
+      "block": 1,
+      "leg": 3,
+      "variant": "write",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 1024,
+        "width": 16,
+        "bytes": 32,
+        "changing": true,
+        "depth": 16,
+        "operations": 65536,
+        "validated": 1024,
+        "ns": 5706.495132446289,
+        "insert_ns": 5918.48046875,
+        "get_ns": 5652.651428222656,
+        "server_cpu_ns": {
+          "insert": 3835542,
+          "set": 214906844,
+          "get": 209533029
+        },
+        "all_server_cpu_ns": 428502972
+      }
+    },
+    {
+      "block": 1,
+      "leg": 3,
+      "variant": "write",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 1024,
+        "width": 16,
+        "bytes": 32,
+        "changing": true,
+        "depth": 64,
+        "operations": 65536,
+        "validated": 1024,
+        "ns": 1642.7717895507812,
+        "insert_ns": 1692.791015625,
+        "get_ns": 1523.3131103515625,
+        "server_cpu_ns": {
+          "insert": 1095227,
+          "set": 66274591,
+          "get": 59420060
+        },
+        "all_server_cpu_ns": 127011833
+      }
+    },
+    {
+      "block": 1,
+      "leg": 3,
+      "variant": "write",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 1024,
+        "width": 16,
+        "bytes": 256,
+        "changing": true,
+        "depth": 16,
+        "operations": 65536,
+        "validated": 1024,
+        "ns": 5970.511901855469,
+        "insert_ns": 6310.3330078125,
+        "get_ns": 6010.305267333984,
+        "server_cpu_ns": {
+          "insert": 3844034,
+          "set": 225964452,
+          "get": 218789695
+        },
+        "all_server_cpu_ns": 448909378
+      }
+    },
+    {
+      "block": 1,
+      "leg": 3,
+      "variant": "write",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 1024,
+        "width": 16,
+        "bytes": 256,
+        "changing": true,
+        "depth": 64,
+        "operations": 65536,
+        "validated": 1024,
+        "ns": 2179.9303131103516,
+        "insert_ns": 2484.794921875,
+        "get_ns": 1597.2059173583984,
+        "server_cpu_ns": {
+          "insert": 2106505,
+          "set": 111961317,
+          "get": 61657164
+        },
+        "all_server_cpu_ns": 175983711
+      }
+    },
+    {
+      "block": 1,
+      "leg": 3,
+      "variant": "write",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 65536,
+        "width": 16,
+        "bytes": 32,
+        "changing": true,
+        "depth": 16,
+        "operations": 131072,
+        "validated": 65536,
+        "ns": 6233.217658996582,
+        "insert_ns": 6445.205093383789,
+        "get_ns": 6079.875213623047,
+        "server_cpu_ns": {
+          "insert": 264724696,
+          "set": 498102336,
+          "get": 477966690
+        },
+        "all_server_cpu_ns": 1241094447
+      }
+    },
+    {
+      "block": 1,
+      "leg": 3,
+      "variant": "write",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 65536,
+        "width": 16,
+        "bytes": 32,
+        "changing": true,
+        "depth": 64,
+        "operations": 131072,
+        "validated": 65536,
+        "ns": 2282.879951477051,
+        "insert_ns": 1989.9425811767578,
+        "get_ns": 1934.4563674926758,
+        "server_cpu_ns": {
+          "insert": 88098193,
+          "set": 211520485,
+          "get": 169945957
+        },
+        "all_server_cpu_ns": 470030087
+      }
+    },
+    {
+      "block": 1,
+      "leg": 3,
+      "variant": "write",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 65536,
+        "width": 16,
+        "bytes": 256,
+        "changing": true,
+        "depth": 16,
+        "operations": 131072,
+        "validated": 65536,
+        "ns": 6679.629280090332,
+        "insert_ns": 6631.635848999023,
+        "get_ns": 6445.692756652832,
+        "server_cpu_ns": {
+          "insert": 267036395,
+          "set": 544572972,
+          "get": 515189090
+        },
+        "all_server_cpu_ns": 1327335316
+      }
+    },
+    {
+      "block": 1,
+      "leg": 3,
+      "variant": "write",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 65536,
+        "width": 16,
+        "bytes": 256,
+        "changing": true,
+        "depth": 64,
+        "operations": 131072,
+        "validated": 65536,
+        "ns": 3409.1255111694336,
+        "insert_ns": 2994.205123901367,
+        "get_ns": 2249.351516723633,
+        "server_cpu_ns": {
+          "insert": 158941222,
+          "set": 365312925,
+          "get": 203141940
+        },
+        "all_server_cpu_ns": 728143219
+      }
+    },
+    {
+      "block": 2,
+      "leg": 0,
+      "variant": "baseline",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 1024,
+        "width": 16,
+        "bytes": 32,
+        "changing": true,
+        "depth": 16,
+        "operations": 65536,
+        "validated": 1024,
+        "ns": 5776.611892700195,
+        "insert_ns": 6534.6611328125,
+        "get_ns": 5613.005859375,
+        "server_cpu_ns": {
+          "insert": 3699385,
+          "set": 214173532,
+          "get": 205211305
+        },
+        "all_server_cpu_ns": 423302029
+      }
+    },
+    {
+      "block": 2,
+      "leg": 0,
+      "variant": "baseline",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 1024,
+        "width": 16,
+        "bytes": 32,
+        "changing": true,
+        "depth": 64,
+        "operations": 65536,
+        "validated": 1024,
+        "ns": 1614.4679718017578,
+        "insert_ns": 1728.421875,
+        "get_ns": 1511.379867553711,
+        "server_cpu_ns": {
+          "insert": 1240146,
+          "set": 64263325,
+          "get": 59231296
+        },
+        "all_server_cpu_ns": 124944288
+      }
+    },
+    {
+      "block": 2,
+      "leg": 0,
+      "variant": "baseline",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 1024,
+        "width": 16,
+        "bytes": 256,
+        "changing": true,
+        "depth": 16,
+        "operations": 65536,
+        "validated": 1024,
+        "ns": 5941.469497680664,
+        "insert_ns": 6461.419921875,
+        "get_ns": 5907.276901245117,
+        "server_cpu_ns": {
+          "insert": 3949087,
+          "set": 224102024,
+          "get": 220851992
+        },
+        "all_server_cpu_ns": 449197137
+      }
+    },
+    {
+      "block": 2,
+      "leg": 0,
+      "variant": "baseline",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 1024,
+        "width": 16,
+        "bytes": 256,
+        "changing": true,
+        "depth": 64,
+        "operations": 65536,
+        "validated": 1024,
+        "ns": 2088.0545806884766,
+        "insert_ns": 2493.9169921875,
+        "get_ns": 1605.4582977294922,
+        "server_cpu_ns": {
+          "insert": 2154236,
+          "set": 110391797,
+          "get": 62778698
+        },
+        "all_server_cpu_ns": 175599758
+      }
+    },
+    {
+      "block": 2,
+      "leg": 0,
+      "variant": "baseline",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 65536,
+        "width": 16,
+        "bytes": 32,
+        "changing": true,
+        "depth": 16,
+        "operations": 131072,
+        "validated": 65536,
+        "ns": 6286.9172439575195,
+        "insert_ns": 6545.475234985352,
+        "get_ns": 6095.772537231445,
+        "server_cpu_ns": {
+          "insert": 270472557,
+          "set": 501644978,
+          "get": 476979161
+        },
+        "all_server_cpu_ns": 1249320594
+      }
+    },
+    {
+      "block": 2,
+      "leg": 0,
+      "variant": "baseline",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 65536,
+        "width": 16,
+        "bytes": 32,
+        "changing": true,
+        "depth": 64,
+        "operations": 131072,
+        "validated": 65536,
+        "ns": 2298.499954223633,
+        "insert_ns": 1940.8011627197266,
+        "get_ns": 1938.6850204467773,
+        "server_cpu_ns": {
+          "insert": 87174491,
+          "set": 212391695,
+          "get": 170939621
+        },
+        "all_server_cpu_ns": 470818726
+      }
+    },
+    {
+      "block": 2,
+      "leg": 0,
+      "variant": "baseline",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 65536,
+        "width": 16,
+        "bytes": 256,
+        "changing": true,
+        "depth": 16,
+        "operations": 131072,
+        "validated": 65536,
+        "ns": 6670.388816833496,
+        "insert_ns": 6614.154266357422,
+        "get_ns": 6255.425651550293,
+        "server_cpu_ns": {
+          "insert": 269342945,
+          "set": 545613440,
+          "get": 497679910
+        },
+        "all_server_cpu_ns": 1313120893
+      }
+    },
+    {
+      "block": 2,
+      "leg": 0,
+      "variant": "baseline",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 65536,
+        "width": 16,
+        "bytes": 256,
+        "changing": true,
+        "depth": 64,
+        "operations": 131072,
+        "validated": 65536,
+        "ns": 3178.6452865600586,
+        "insert_ns": 2884.960922241211,
+        "get_ns": 2059.8307571411133,
+        "server_cpu_ns": {
+          "insert": 153043375,
+          "set": 335410949,
+          "get": 184625566
+        },
+        "all_server_cpu_ns": 673876094
+      }
+    },
+    {
+      "block": 2,
+      "leg": 1,
+      "variant": "write",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 65536,
+        "width": 16,
+        "bytes": 256,
+        "changing": true,
+        "depth": 64,
+        "operations": 131072,
+        "validated": 65536,
+        "ns": 3041.331832885742,
+        "insert_ns": 3150.3426818847656,
+        "get_ns": 2033.271339416504,
+        "server_cpu_ns": {
+          "insert": 167187624,
+          "set": 320991708,
+          "get": 181739965
+        },
+        "all_server_cpu_ns": 670159859
+      }
+    },
+    {
+      "block": 2,
+      "leg": 1,
+      "variant": "write",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 65536,
+        "width": 16,
+        "bytes": 256,
+        "changing": true,
+        "depth": 16,
+        "operations": 131072,
+        "validated": 65536,
+        "ns": 6357.225372314453,
+        "insert_ns": 6098.104949951172,
+        "get_ns": 5980.173545837402,
+        "server_cpu_ns": {
+          "insert": 241950690,
+          "set": 525813427,
+          "get": 477848335
+        },
+        "all_server_cpu_ns": 1246028108
+      }
+    },
+    {
+      "block": 2,
+      "leg": 1,
+      "variant": "write",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 65536,
+        "width": 16,
+        "bytes": 32,
+        "changing": true,
+        "depth": 64,
+        "operations": 131072,
+        "validated": 65536,
+        "ns": 1869.613296508789,
+        "insert_ns": 1845.9417114257812,
+        "get_ns": 1749.6151733398438,
+        "server_cpu_ns": {
+          "insert": 82039502,
+          "set": 166224924,
+          "get": 153981450
+        },
+        "all_server_cpu_ns": 402899931
+      }
+    },
+    {
+      "block": 2,
+      "leg": 1,
+      "variant": "write",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 65536,
+        "width": 16,
+        "bytes": 32,
+        "changing": true,
+        "depth": 16,
+        "operations": 131072,
+        "validated": 65536,
+        "ns": 5984.684852600098,
+        "insert_ns": 5723.260528564453,
+        "get_ns": 5547.193870544434,
+        "server_cpu_ns": {
+          "insert": 226225653,
+          "set": 480173566,
+          "get": 436628872
+        },
+        "all_server_cpu_ns": 1143732259
+      }
+    },
+    {
+      "block": 2,
+      "leg": 1,
+      "variant": "write",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 1024,
+        "width": 16,
+        "bytes": 256,
+        "changing": true,
+        "depth": 64,
+        "operations": 65536,
+        "validated": 1024,
+        "ns": 2047.435302734375,
+        "insert_ns": 2130.033203125,
+        "get_ns": 1528.4669799804688,
+        "server_cpu_ns": {
+          "insert": 1839842,
+          "set": 106493496,
+          "get": 60007610
+        },
+        "all_server_cpu_ns": 168735282
+      }
+    },
+    {
+      "block": 2,
+      "leg": 1,
+      "variant": "write",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 1024,
+        "width": 16,
+        "bytes": 256,
+        "changing": true,
+        "depth": 16,
+        "operations": 65536,
+        "validated": 1024,
+        "ns": 5568.102600097656,
+        "insert_ns": 5771.7080078125,
+        "get_ns": 5376.27783203125,
+        "server_cpu_ns": {
+          "insert": 3347668,
+          "set": 217172122,
+          "get": 205147573
+        },
+        "all_server_cpu_ns": 425903315
+      }
+    },
+    {
+      "block": 2,
+      "leg": 1,
+      "variant": "write",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 1024,
+        "width": 16,
+        "bytes": 32,
+        "changing": true,
+        "depth": 64,
+        "operations": 65536,
+        "validated": 1024,
+        "ns": 1500.6614532470703,
+        "insert_ns": 1948.0400390625,
+        "get_ns": 1440.3507080078125,
+        "server_cpu_ns": {
+          "insert": 1360518,
+          "set": 62177135,
+          "get": 57878497
+        },
+        "all_server_cpu_ns": 121653565
+      }
+    },
+    {
+      "block": 2,
+      "leg": 1,
+      "variant": "write",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 1024,
+        "width": 16,
+        "bytes": 32,
+        "changing": true,
+        "depth": 16,
+        "operations": 65536,
+        "validated": 1024,
+        "ns": 5247.151809692383,
+        "insert_ns": 5427.443359375,
+        "get_ns": 5424.5689697265625,
+        "server_cpu_ns": {
+          "insert": 3253665,
+          "set": 202509730,
+          "get": 206377785
+        },
+        "all_server_cpu_ns": 412405184
+      }
+    },
+    {
+      "block": 2,
+      "leg": 2,
+      "variant": "write",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 1024,
+        "width": 16,
+        "bytes": 32,
+        "changing": true,
+        "depth": 16,
+        "operations": 65536,
+        "validated": 1024,
+        "ns": 5322.863952636719,
+        "insert_ns": 4960.212890625,
+        "get_ns": 5294.950836181641,
+        "server_cpu_ns": {
+          "insert": 2948316,
+          "set": 206320677,
+          "get": 201823379
+        },
+        "all_server_cpu_ns": 411360855
+      }
+    },
+    {
+      "block": 2,
+      "leg": 2,
+      "variant": "write",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 1024,
+        "width": 16,
+        "bytes": 32,
+        "changing": true,
+        "depth": 64,
+        "operations": 65536,
+        "validated": 1024,
+        "ns": 1519.4578552246094,
+        "insert_ns": 1557.8486328125,
+        "get_ns": 1409.1842803955078,
+        "server_cpu_ns": {
+          "insert": 1052460,
+          "set": 61168075,
+          "get": 57063094
+        },
+        "all_server_cpu_ns": 119535251
+      }
+    },
+    {
+      "block": 2,
+      "leg": 2,
+      "variant": "write",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 1024,
+        "width": 16,
+        "bytes": 256,
+        "changing": true,
+        "depth": 16,
+        "operations": 65536,
+        "validated": 1024,
+        "ns": 5599.892593383789,
+        "insert_ns": 5845.53515625,
+        "get_ns": 5470.366455078125,
+        "server_cpu_ns": {
+          "insert": 3399280,
+          "set": 216158075,
+          "get": 205319733
+        },
+        "all_server_cpu_ns": 425147255
+      }
+    },
+    {
+      "block": 2,
+      "leg": 2,
+      "variant": "write",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 1024,
+        "width": 16,
+        "bytes": 256,
+        "changing": true,
+        "depth": 64,
+        "operations": 65536,
+        "validated": 1024,
+        "ns": 2110.2205810546875,
+        "insert_ns": 2595.771484375,
+        "get_ns": 1524.5358428955078,
+        "server_cpu_ns": {
+          "insert": 2201246,
+          "set": 107961282,
+          "get": 60697134
+        },
+        "all_server_cpu_ns": 171186468
+      }
+    },
+    {
+      "block": 2,
+      "leg": 2,
+      "variant": "write",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 65536,
+        "width": 16,
+        "bytes": 32,
+        "changing": true,
+        "depth": 16,
+        "operations": 131072,
+        "validated": 65536,
+        "ns": 5790.136611938477,
+        "insert_ns": 6406.659378051758,
+        "get_ns": 5694.788948059082,
+        "server_cpu_ns": {
+          "insert": 265939233,
+          "set": 461430672,
+          "get": 448088412
+        },
+        "all_server_cpu_ns": 1175794660
+      }
+    },
+    {
+      "block": 2,
+      "leg": 2,
+      "variant": "write",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 65536,
+        "width": 16,
+        "bytes": 32,
+        "changing": true,
+        "depth": 64,
+        "operations": 131072,
+        "validated": 65536,
+        "ns": 1880.6210021972656,
+        "insert_ns": 1816.5770568847656,
+        "get_ns": 1772.3192596435547,
+        "server_cpu_ns": {
+          "insert": 79189798,
+          "set": 168067001,
+          "get": 155900985
+        },
+        "all_server_cpu_ns": 403557760
+      }
+    },
+    {
+      "block": 2,
+      "leg": 2,
+      "variant": "write",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 65536,
+        "width": 16,
+        "bytes": 256,
+        "changing": true,
+        "depth": 16,
+        "operations": 131072,
+        "validated": 65536,
+        "ns": 6498.745498657227,
+        "insert_ns": 6256.314636230469,
+        "get_ns": 6286.752265930176,
+        "server_cpu_ns": {
+          "insert": 251248520,
+          "set": 534132044,
+          "get": 508872292
+        },
+        "all_server_cpu_ns": 1294681487
+      }
+    },
+    {
+      "block": 2,
+      "leg": 2,
+      "variant": "write",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 65536,
+        "width": 16,
+        "bytes": 256,
+        "changing": true,
+        "depth": 64,
+        "operations": 131072,
+        "validated": 65536,
+        "ns": 3047.614860534668,
+        "insert_ns": 2775.692337036133,
+        "get_ns": 2101.306838989258,
+        "server_cpu_ns": {
+          "insert": 145399168,
+          "set": 319804462,
+          "get": 188961010
+        },
+        "all_server_cpu_ns": 654767234
+      }
+    },
+    {
+      "block": 2,
+      "leg": 3,
+      "variant": "baseline",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 65536,
+        "width": 16,
+        "bytes": 256,
+        "changing": true,
+        "depth": 64,
+        "operations": 131072,
+        "validated": 65536,
+        "ns": 3090.5472869873047,
+        "insert_ns": 3233.2462463378906,
+        "get_ns": 2111.689628601074,
+        "server_cpu_ns": {
+          "insert": 172448583,
+          "set": 326456683,
+          "get": 187950191
+        },
+        "all_server_cpu_ns": 687189124
+      }
+    },
+    {
+      "block": 2,
+      "leg": 3,
+      "variant": "baseline",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 65536,
+        "width": 16,
+        "bytes": 256,
+        "changing": true,
+        "depth": 16,
+        "operations": 131072,
+        "validated": 65536,
+        "ns": 6314.056625366211,
+        "insert_ns": 6097.881576538086,
+        "get_ns": 6297.419097900391,
+        "server_cpu_ns": {
+          "insert": 242589922,
+          "set": 512991153,
+          "get": 500897893
+        },
+        "all_server_cpu_ns": 1256817049
+      }
+    },
+    {
+      "block": 2,
+      "leg": 3,
+      "variant": "baseline",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 65536,
+        "width": 16,
+        "bytes": 32,
+        "changing": true,
+        "depth": 64,
+        "operations": 131072,
+        "validated": 65536,
+        "ns": 1914.1856689453125,
+        "insert_ns": 1879.4780578613281,
+        "get_ns": 1702.3893280029297,
+        "server_cpu_ns": {
+          "insert": 81217339,
+          "set": 169135355,
+          "get": 145322376
+        },
+        "all_server_cpu_ns": 396503637
+      }
+    },
+    {
+      "block": 2,
+      "leg": 3,
+      "variant": "baseline",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 65536,
+        "width": 16,
+        "bytes": 32,
+        "changing": true,
+        "depth": 16,
+        "operations": 131072,
+        "validated": 65536,
+        "ns": 5924.834671020508,
+        "insert_ns": 5809.742172241211,
+        "get_ns": 5962.7812423706055,
+        "server_cpu_ns": {
+          "insert": 229432331,
+          "set": 476259850,
+          "get": 474421211
+        },
+        "all_server_cpu_ns": 1180610575
+      }
+    },
+    {
+      "block": 2,
+      "leg": 3,
+      "variant": "baseline",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 1024,
+        "width": 16,
+        "bytes": 256,
+        "changing": true,
+        "depth": 64,
+        "operations": 65536,
+        "validated": 1024,
+        "ns": 2108.1560974121094,
+        "insert_ns": 2469.330078125,
+        "get_ns": 1593.2052154541016,
+        "server_cpu_ns": {
+          "insert": 2123706,
+          "set": 108912494,
+          "get": 62702211
+        },
+        "all_server_cpu_ns": 174203453
+      }
+    },
+    {
+      "block": 2,
+      "leg": 3,
+      "variant": "baseline",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 1024,
+        "width": 16,
+        "bytes": 256,
+        "changing": true,
+        "depth": 16,
+        "operations": 65536,
+        "validated": 1024,
+        "ns": 5507.88215637207,
+        "insert_ns": 5588.4970703125,
+        "get_ns": 5362.71858215332,
+        "server_cpu_ns": {
+          "insert": 3323283,
+          "set": 212741567,
+          "get": 199218460
+        },
+        "all_server_cpu_ns": 415512669
+      }
+    },
+    {
+      "block": 2,
+      "leg": 3,
+      "variant": "baseline",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 1024,
+        "width": 16,
+        "bytes": 32,
+        "changing": true,
+        "depth": 64,
+        "operations": 65536,
+        "validated": 1024,
+        "ns": 1474.250717163086,
+        "insert_ns": 1823.2568359375,
+        "get_ns": 1453.0532684326172,
+        "server_cpu_ns": {
+          "insert": 1212091,
+          "set": 59014972,
+          "get": 57042782
+        },
+        "all_server_cpu_ns": 117525986
+      }
+    },
+    {
+      "block": 2,
+      "leg": 3,
+      "variant": "baseline",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 1024,
+        "width": 16,
+        "bytes": 32,
+        "changing": true,
+        "depth": 16,
+        "operations": 65536,
+        "validated": 1024,
+        "ns": 5215.870498657227,
+        "insert_ns": 5405.583984375,
+        "get_ns": 5133.821868896484,
+        "server_cpu_ns": {
+          "insert": 3327384,
+          "set": 199064276,
+          "get": 195313371
+        },
+        "all_server_cpu_ns": 397976871
+      }
+    },
+    {
+      "block": 3,
+      "leg": 0,
+      "variant": "write",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 65536,
+        "width": 16,
+        "bytes": 256,
+        "changing": true,
+        "depth": 64,
+        "operations": 131072,
+        "validated": 65536,
+        "ns": 3177.755828857422,
+        "insert_ns": 3472.5296173095703,
+        "get_ns": 2130.995933532715,
+        "server_cpu_ns": {
+          "insert": 188152531,
+          "set": 340850995,
+          "get": 191810678
+        },
+        "all_server_cpu_ns": 721052491
+      }
+    },
+    {
+      "block": 3,
+      "leg": 0,
+      "variant": "write",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 65536,
+        "width": 16,
+        "bytes": 256,
+        "changing": true,
+        "depth": 16,
+        "operations": 131072,
+        "validated": 65536,
+        "ns": 6339.8317947387695,
+        "insert_ns": 6150.824691772461,
+        "get_ns": 6226.078796386719,
+        "server_cpu_ns": {
+          "insert": 245860489,
+          "set": 517558610,
+          "get": 498837584
+        },
+        "all_server_cpu_ns": 1262853425
+      }
+    },
+    {
+      "block": 3,
+      "leg": 0,
+      "variant": "write",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 65536,
+        "width": 16,
+        "bytes": 32,
+        "changing": true,
+        "depth": 64,
+        "operations": 131072,
+        "validated": 65536,
+        "ns": 2069.828681945801,
+        "insert_ns": 2287.9229278564453,
+        "get_ns": 1984.3323669433594,
+        "server_cpu_ns": {
+          "insert": 101578147,
+          "set": 184425133,
+          "get": 174121292
+        },
+        "all_server_cpu_ns": 460829791
+      }
+    },
+    {
+      "block": 3,
+      "leg": 0,
+      "variant": "write",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 65536,
+        "width": 16,
+        "bytes": 32,
+        "changing": true,
+        "depth": 16,
+        "operations": 131072,
+        "validated": 65536,
+        "ns": 6409.9760665893555,
+        "insert_ns": 6215.296569824219,
+        "get_ns": 6183.703552246094,
+        "server_cpu_ns": {
+          "insert": 245991696,
+          "set": 510371743,
+          "get": 485688672
+        },
+        "all_server_cpu_ns": 1242531279
+      }
+    },
+    {
+      "block": 3,
+      "leg": 0,
+      "variant": "write",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 1024,
+        "width": 16,
+        "bytes": 256,
+        "changing": true,
+        "depth": 64,
+        "operations": 65536,
+        "validated": 1024,
+        "ns": 2304.0829315185547,
+        "insert_ns": 2638.953125,
+        "get_ns": 1728.4410247802734,
+        "server_cpu_ns": {
+          "insert": 2200295,
+          "set": 119459914,
+          "get": 67457913
+        },
+        "all_server_cpu_ns": 189620555
+      }
+    },
+    {
+      "block": 3,
+      "leg": 0,
+      "variant": "write",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 1024,
+        "width": 16,
+        "bytes": 256,
+        "changing": true,
+        "depth": 16,
+        "operations": 65536,
+        "validated": 1024,
+        "ns": 6045.595123291016,
+        "insert_ns": 6212.9853515625,
+        "get_ns": 5833.968902587891,
+        "server_cpu_ns": {
+          "insert": 3910018,
+          "set": 230217450,
+          "get": 216999544
+        },
+        "all_server_cpu_ns": 451464148
+      }
+    },
+    {
+      "block": 3,
+      "leg": 0,
+      "variant": "write",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 1024,
+        "width": 16,
+        "bytes": 32,
+        "changing": true,
+        "depth": 64,
+        "operations": 65536,
+        "validated": 1024,
+        "ns": 1659.2440948486328,
+        "insert_ns": 2017.4990234375,
+        "get_ns": 1555.3375854492188,
+        "server_cpu_ns": {
+          "insert": 1473352,
+          "set": 66744398,
+          "get": 60832867
+        },
+        "all_server_cpu_ns": 129319842
+      }
+    },
+    {
+      "block": 3,
+      "leg": 0,
+      "variant": "write",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 1024,
+        "width": 16,
+        "bytes": 32,
+        "changing": true,
+        "depth": 16,
+        "operations": 65536,
+        "validated": 1024,
+        "ns": 5797.982528686523,
+        "insert_ns": 6185.2626953125,
+        "get_ns": 5593.183090209961,
+        "server_cpu_ns": {
+          "insert": 3741676,
+          "set": 218498476,
+          "get": 208323785
+        },
+        "all_server_cpu_ns": 430938095
+      }
+    },
+    {
+      "block": 3,
+      "leg": 1,
+      "variant": "baseline",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 1024,
+        "width": 16,
+        "bytes": 32,
+        "changing": true,
+        "depth": 16,
+        "operations": 65536,
+        "validated": 1024,
+        "ns": 5877.723297119141,
+        "insert_ns": 5717.6142578125,
+        "get_ns": 5599.503433227539,
+        "server_cpu_ns": {
+          "insert": 3771579,
+          "set": 221622364,
+          "get": 209751989
+        },
+        "all_server_cpu_ns": 435441499
+      }
+    },
+    {
+      "block": 3,
+      "leg": 1,
+      "variant": "baseline",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 1024,
+        "width": 16,
+        "bytes": 32,
+        "changing": true,
+        "depth": 64,
+        "operations": 65536,
+        "validated": 1024,
+        "ns": 1615.4705657958984,
+        "insert_ns": 1768.6845703125,
+        "get_ns": 1533.2876281738281,
+        "server_cpu_ns": {
+          "insert": 1244903,
+          "set": 64805032,
+          "get": 59501603
+        },
+        "all_server_cpu_ns": 125849869
+      }
+    },
+    {
+      "block": 3,
+      "leg": 1,
+      "variant": "baseline",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 1024,
+        "width": 16,
+        "bytes": 256,
+        "changing": true,
+        "depth": 16,
+        "operations": 65536,
+        "validated": 1024,
+        "ns": 5837.255432128906,
+        "insert_ns": 5836.40234375,
+        "get_ns": 5696.1138916015625,
+        "server_cpu_ns": {
+          "insert": 3486082,
+          "set": 219264853,
+          "get": 210188655
+        },
+        "all_server_cpu_ns": 433197773
+      }
+    },
+    {
+      "block": 3,
+      "leg": 1,
+      "variant": "baseline",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 1024,
+        "width": 16,
+        "bytes": 256,
+        "changing": true,
+        "depth": 64,
+        "operations": 65536,
+        "validated": 1024,
+        "ns": 2130.9146270751953,
+        "insert_ns": 2877.1044921875,
+        "get_ns": 1579.2528686523438,
+        "server_cpu_ns": {
+          "insert": 2439790,
+          "set": 110648201,
+          "get": 60907503
+        },
+        "all_server_cpu_ns": 174226897
+      }
+    },
+    {
+      "block": 3,
+      "leg": 1,
+      "variant": "baseline",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 65536,
+        "width": 16,
+        "bytes": 32,
+        "changing": true,
+        "depth": 16,
+        "operations": 131072,
+        "validated": 65536,
+        "ns": 6527.342124938965,
+        "insert_ns": 6479.19352722168,
+        "get_ns": 6394.0288162231445,
+        "server_cpu_ns": {
+          "insert": 265205596,
+          "set": 519470575,
+          "get": 504204829
+        },
+        "all_server_cpu_ns": 1289179292
+      }
+    },
+    {
+      "block": 3,
+      "leg": 1,
+      "variant": "baseline",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 65536,
+        "width": 16,
+        "bytes": 32,
+        "changing": true,
+        "depth": 64,
+        "operations": 131072,
+        "validated": 65536,
+        "ns": 2200.529121398926,
+        "insert_ns": 2023.1083526611328,
+        "get_ns": 2106.6642990112305,
+        "server_cpu_ns": {
+          "insert": 89261240,
+          "set": 202939610,
+          "get": 192009437
+        },
+        "all_server_cpu_ns": 484774379
+      }
+    },
+    {
+      "block": 3,
+      "leg": 1,
+      "variant": "baseline",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 65536,
+        "width": 16,
+        "bytes": 256,
+        "changing": true,
+        "depth": 16,
+        "operations": 131072,
+        "validated": 65536,
+        "ns": 7026.177375793457,
+        "insert_ns": 6836.672775268555,
+        "get_ns": 6323.387283325195,
+        "server_cpu_ns": {
+          "insert": 283016620,
+          "set": 584562883,
+          "get": 509874682
+        },
+        "all_server_cpu_ns": 1378083779
+      }
+    },
+    {
+      "block": 3,
+      "leg": 1,
+      "variant": "baseline",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 65536,
+        "width": 16,
+        "bytes": 256,
+        "changing": true,
+        "depth": 64,
+        "operations": 131072,
+        "validated": 65536,
+        "ns": 3275.128387451172,
+        "insert_ns": 2968.320526123047,
+        "get_ns": 2359.2318267822266,
+        "server_cpu_ns": {
+          "insert": 156759166,
+          "set": 352050256,
+          "get": 218682649
+        },
+        "all_server_cpu_ns": 728052204
+      }
+    },
+    {
+      "block": 3,
+      "leg": 2,
+      "variant": "baseline",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 65536,
+        "width": 16,
+        "bytes": 256,
+        "changing": true,
+        "depth": 64,
+        "operations": 131072,
+        "validated": 65536,
+        "ns": 3369.851905822754,
+        "insert_ns": 3819.8304748535156,
+        "get_ns": 2116.606948852539,
+        "server_cpu_ns": {
+          "insert": 195632605,
+          "set": 364914534,
+          "get": 191172944
+        },
+        "all_server_cpu_ns": 752135979
+      }
+    },
+    {
+      "block": 3,
+      "leg": 2,
+      "variant": "baseline",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 65536,
+        "width": 16,
+        "bytes": 256,
+        "changing": true,
+        "depth": 16,
+        "operations": 131072,
+        "validated": 65536,
+        "ns": 6643.8238525390625,
+        "insert_ns": 6067.571853637695,
+        "get_ns": 6845.094871520996,
+        "server_cpu_ns": {
+          "insert": 245216349,
+          "set": 545364489,
+          "get": 553710324
+        },
+        "all_server_cpu_ns": 1344778555
+      }
+    },
+    {
+      "block": 3,
+      "leg": 2,
+      "variant": "baseline",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 65536,
+        "width": 16,
+        "bytes": 32,
+        "changing": true,
+        "depth": 64,
+        "operations": 131072,
+        "validated": 65536,
+        "ns": 2040.9176788330078,
+        "insert_ns": 2004.847900390625,
+        "get_ns": 1907.885643005371,
+        "server_cpu_ns": {
+          "insert": 88971643,
+          "set": 182148941,
+          "get": 165240671
+        },
+        "all_server_cpu_ns": 437132903
+      }
+    },
+    {
+      "block": 3,
+      "leg": 2,
+      "variant": "baseline",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 65536,
+        "width": 16,
+        "bytes": 32,
+        "changing": true,
+        "depth": 16,
+        "operations": 131072,
+        "validated": 65536,
+        "ns": 6235.903656005859,
+        "insert_ns": 6167.898880004883,
+        "get_ns": 6079.856216430664,
+        "server_cpu_ns": {
+          "insert": 243772129,
+          "set": 493102046,
+          "get": 474616619
+        },
+        "all_server_cpu_ns": 1212091163
+      }
+    },
+    {
+      "block": 3,
+      "leg": 2,
+      "variant": "baseline",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 1024,
+        "width": 16,
+        "bytes": 256,
+        "changing": true,
+        "depth": 64,
+        "operations": 65536,
+        "validated": 1024,
+        "ns": 2182.626983642578,
+        "insert_ns": 2475.353515625,
+        "get_ns": 1629.0469512939453,
+        "server_cpu_ns": {
+          "insert": 2038279,
+          "set": 116573236,
+          "get": 63742834
+        },
+        "all_server_cpu_ns": 182856021
+      }
+    },
+    {
+      "block": 3,
+      "leg": 2,
+      "variant": "baseline",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 1024,
+        "width": 16,
+        "bytes": 256,
+        "changing": true,
+        "depth": 16,
+        "operations": 65536,
+        "validated": 1024,
+        "ns": 5854.600921630859,
+        "insert_ns": 5952.95703125,
+        "get_ns": 5709.849258422852,
+        "server_cpu_ns": {
+          "insert": 3532197,
+          "set": 222027835,
+          "get": 212589554
+        },
+        "all_server_cpu_ns": 438425495
+      }
+    },
+    {
+      "block": 3,
+      "leg": 2,
+      "variant": "baseline",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 1024,
+        "width": 16,
+        "bytes": 32,
+        "changing": true,
+        "depth": 64,
+        "operations": 65536,
+        "validated": 1024,
+        "ns": 1662.1686553955078,
+        "insert_ns": 1761.7177734375,
+        "get_ns": 1523.7082824707031,
+        "server_cpu_ns": {
+          "insert": 1177826,
+          "set": 66897940,
+          "get": 58729790
+        },
+        "all_server_cpu_ns": 127045757
+      }
+    },
+    {
+      "block": 3,
+      "leg": 2,
+      "variant": "baseline",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 1024,
+        "width": 16,
+        "bytes": 32,
+        "changing": true,
+        "depth": 16,
+        "operations": 65536,
+        "validated": 1024,
+        "ns": 5637.868621826172,
+        "insert_ns": 5548.341796875,
+        "get_ns": 5505.5482177734375,
+        "server_cpu_ns": {
+          "insert": 3283278,
+          "set": 211175193,
+          "get": 205707472
+        },
+        "all_server_cpu_ns": 420415911
+      }
+    },
+    {
+      "block": 3,
+      "leg": 3,
+      "variant": "write",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 1024,
+        "width": 16,
+        "bytes": 32,
+        "changing": true,
+        "depth": 16,
+        "operations": 65536,
+        "validated": 1024,
+        "ns": 5780.123062133789,
+        "insert_ns": 5579.421875,
+        "get_ns": 5468.708053588867,
+        "server_cpu_ns": {
+          "insert": 3347962,
+          "set": 216142069,
+          "get": 203174163
+        },
+        "all_server_cpu_ns": 422914393
+      }
+    },
+    {
+      "block": 3,
+      "leg": 3,
+      "variant": "write",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 1024,
+        "width": 16,
+        "bytes": 32,
+        "changing": true,
+        "depth": 64,
+        "operations": 65536,
+        "validated": 1024,
+        "ns": 1598.1410522460938,
+        "insert_ns": 1601.87890625,
+        "get_ns": 1518.175064086914,
+        "server_cpu_ns": {
+          "insert": 1021898,
+          "set": 64844259,
+          "get": 59125583
+        },
+        "all_server_cpu_ns": 125237220
+      }
+    },
+    {
+      "block": 3,
+      "leg": 3,
+      "variant": "write",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 1024,
+        "width": 16,
+        "bytes": 256,
+        "changing": true,
+        "depth": 16,
+        "operations": 65536,
+        "validated": 1024,
+        "ns": 5840.711761474609,
+        "insert_ns": 5800.5595703125,
+        "get_ns": 5691.01171875,
+        "server_cpu_ns": {
+          "insert": 3850558,
+          "set": 220634241,
+          "get": 210606387
+        },
+        "all_server_cpu_ns": 435375940
+      }
+    },
+    {
+      "block": 3,
+      "leg": 3,
+      "variant": "write",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 1024,
+        "width": 16,
+        "bytes": 256,
+        "changing": true,
+        "depth": 64,
+        "operations": 65536,
+        "validated": 1024,
+        "ns": 2069.633026123047,
+        "insert_ns": 2789.8427734375,
+        "get_ns": 1609.7446594238281,
+        "server_cpu_ns": {
+          "insert": 2343918,
+          "set": 110093673,
+          "get": 62026117
+        },
+        "all_server_cpu_ns": 174727833
+      }
+    },
+    {
+      "block": 3,
+      "leg": 3,
+      "variant": "write",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 65536,
+        "width": 16,
+        "bytes": 32,
+        "changing": true,
+        "depth": 16,
+        "operations": 131072,
+        "validated": 65536,
+        "ns": 6350.6513671875,
+        "insert_ns": 6424.854751586914,
+        "get_ns": 6074.484352111816,
+        "server_cpu_ns": {
+          "insert": 266686565,
+          "set": 510411572,
+          "get": 478697049
+        },
+        "all_server_cpu_ns": 1256015198
+      }
+    },
+    {
+      "block": 3,
+      "leg": 3,
+      "variant": "write",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 65536,
+        "width": 16,
+        "bytes": 32,
+        "changing": true,
+        "depth": 64,
+        "operations": 131072,
+        "validated": 65536,
+        "ns": 2073.4843826293945,
+        "insert_ns": 1969.2025604248047,
+        "get_ns": 1895.0176391601562,
+        "server_cpu_ns": {
+          "insert": 87866014,
+          "set": 189281239,
+          "get": 167143691
+        },
+        "all_server_cpu_ns": 444767778
+      }
+    },
+    {
+      "block": 3,
+      "leg": 3,
+      "variant": "write",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 65536,
+        "width": 16,
+        "bytes": 256,
+        "changing": true,
+        "depth": 16,
+        "operations": 131072,
+        "validated": 65536,
+        "ns": 6842.748512268066,
+        "insert_ns": 6564.185028076172,
+        "get_ns": 6537.343200683594,
+        "server_cpu_ns": {
+          "insert": 264531767,
+          "set": 557944604,
+          "get": 521134163
+        },
+        "all_server_cpu_ns": 1344144626
+      }
+    },
+    {
+      "block": 3,
+      "leg": 3,
+      "variant": "write",
+      "server_threads": 1,
+      "metrics": {
+        "keys": 65536,
+        "width": 16,
+        "bytes": 256,
+        "changing": true,
+        "depth": 64,
+        "operations": 131072,
+        "validated": 65536,
+        "ns": 3264.614860534668,
+        "insert_ns": 3017.3668365478516,
+        "get_ns": 2230.2129135131836,
+        "server_cpu_ns": {
+          "insert": 161034083,
+          "set": 350881015,
+          "get": 201446086
+        },
+        "all_server_cpu_ns": 713948880
+      }
+    }
+  ],
+  "warmups": [
+    {
+      "block": 0,
+      "leg": 0,
+      "variant": "baseline",
+      "metrics": {
+        "keys": 1024,
+        "width": 16,
+        "bytes": 32,
+        "changing": true,
+        "depth": 16,
+        "operations": 65536,
+        "validated": 1024,
+        "ns": 5332.93815612793,
+        "insert_ns": 5903.0224609375,
+        "get_ns": 5187.188705444336,
+        "server_cpu_ns": {
+          "insert": 3486198,
+          "set": 210276918,
+          "get": 199084103
+        },
+        "all_server_cpu_ns": 413054655
+      }
+    },
+    {
+      "block": 0,
+      "leg": 1,
+      "variant": "write",
+      "metrics": {
+        "keys": 1024,
+        "width": 16,
+        "bytes": 32,
+        "changing": true,
+        "depth": 16,
+        "operations": 65536,
+        "validated": 1024,
+        "ns": 5410.996734619141,
+        "insert_ns": 6027.8984375,
+        "get_ns": 5167.136001586914,
+        "server_cpu_ns": {
+          "insert": 3829630,
+          "set": 206711759,
+          "get": 195441803
+        },
+        "all_server_cpu_ns": 406217340
+      }
+    },
+    {
+      "block": 0,
+      "leg": 2,
+      "variant": "write",
+      "metrics": {
+        "keys": 1024,
+        "width": 16,
+        "bytes": 32,
+        "changing": true,
+        "depth": 16,
+        "operations": 65536,
+        "validated": 1024,
+        "ns": 5738.616302490234,
+        "insert_ns": 6632.328125,
+        "get_ns": 5558.38818359375,
+        "server_cpu_ns": {
+          "insert": 4058561,
+          "set": 215201882,
+          "get": 206756824
+        },
+        "all_server_cpu_ns": 426322101
+      }
+    },
+    {
+      "block": 0,
+      "leg": 3,
+      "variant": "baseline",
+      "metrics": {
+        "keys": 1024,
+        "width": 16,
+        "bytes": 32,
+        "changing": true,
+        "depth": 16,
+        "operations": 65536,
+        "validated": 1024,
+        "ns": 5802.2374267578125,
+        "insert_ns": 6690.291015625,
+        "get_ns": 5645.978668212891,
+        "server_cpu_ns": {
+          "insert": 4382685,
+          "set": 216800496,
+          "get": 210569786
+        },
+        "all_server_cpu_ns": 432042481
+      }
+    },
+    {
+      "block": 1,
+      "leg": 0,
+      "variant": "write",
+      "metrics": {
+        "keys": 1024,
+        "width": 16,
+        "bytes": 32,
+        "changing": true,
+        "depth": 16,
+        "operations": 65536,
+        "validated": 1024,
+        "ns": 5842.558746337891,
+        "insert_ns": 6235.5283203125,
+        "get_ns": 5631.96614074707,
+        "server_cpu_ns": {
+          "insert": 3856046,
+          "set": 216318202,
+          "get": 206429261
+        },
+        "all_server_cpu_ns": 426920366
+      }
+    },
+    {
+      "block": 1,
+      "leg": 1,
+      "variant": "baseline",
+      "metrics": {
+        "keys": 1024,
+        "width": 16,
+        "bytes": 32,
+        "changing": true,
+        "depth": 16,
+        "operations": 65536,
+        "validated": 1024,
+        "ns": 5767.973846435547,
+        "insert_ns": 6324.3671875,
+        "get_ns": 5640.678741455078,
+        "server_cpu_ns": {
+          "insert": 3980021,
+          "set": 216974341,
+          "get": 210767826
+        },
+        "all_server_cpu_ns": 431949144
+      }
+    },
+    {
+      "block": 1,
+      "leg": 2,
+      "variant": "baseline",
+      "metrics": {
+        "keys": 1024,
+        "width": 16,
+        "bytes": 32,
+        "changing": true,
+        "depth": 16,
+        "operations": 65536,
+        "validated": 1024,
+        "ns": 5757.31266784668,
+        "insert_ns": 6265.373046875,
+        "get_ns": 5669.565734863281,
+        "server_cpu_ns": {
+          "insert": 4011390,
+          "set": 216426848,
+          "get": 210519961
+        },
+        "all_server_cpu_ns": 431172660
+      }
+    },
+    {
+      "block": 1,
+      "leg": 3,
+      "variant": "write",
+      "metrics": {
+        "keys": 1024,
+        "width": 16,
+        "bytes": 32,
+        "changing": true,
+        "depth": 16,
+        "operations": 65536,
+        "validated": 1024,
+        "ns": 5743.589889526367,
+        "insert_ns": 6375.05078125,
+        "get_ns": 5589.531524658203,
+        "server_cpu_ns": {
+          "insert": 4011871,
+          "set": 216182361,
+          "get": 207992962
+        },
+        "all_server_cpu_ns": 428397237
+      }
+    },
+    {
+      "block": 2,
+      "leg": 0,
+      "variant": "baseline",
+      "metrics": {
+        "keys": 1024,
+        "width": 16,
+        "bytes": 32,
+        "changing": true,
+        "depth": 16,
+        "operations": 65536,
+        "validated": 1024,
+        "ns": 5689.896438598633,
+        "insert_ns": 6220.279296875,
+        "get_ns": 5570.828506469727,
+        "server_cpu_ns": {
+          "insert": 3985231,
+          "set": 211866163,
+          "get": 205125656
+        },
+        "all_server_cpu_ns": 421216298
+      }
+    },
+    {
+      "block": 2,
+      "leg": 1,
+      "variant": "write",
+      "metrics": {
+        "keys": 1024,
+        "width": 16,
+        "bytes": 32,
+        "changing": true,
+        "depth": 16,
+        "operations": 65536,
+        "validated": 1024,
+        "ns": 5379.283676147461,
+        "insert_ns": 5606.2255859375,
+        "get_ns": 5251.057922363281,
+        "server_cpu_ns": {
+          "insert": 3588181,
+          "set": 205366884,
+          "get": 197689800
+        },
+        "all_server_cpu_ns": 406795163
+      }
+    },
+    {
+      "block": 2,
+      "leg": 2,
+      "variant": "write",
+      "metrics": {
+        "keys": 1024,
+        "width": 16,
+        "bytes": 32,
+        "changing": true,
+        "depth": 16,
+        "operations": 65536,
+        "validated": 1024,
+        "ns": 5353.862258911133,
+        "insert_ns": 5835.5185546875,
+        "get_ns": 5122.7686767578125,
+        "server_cpu_ns": {
+          "insert": 4000034,
+          "set": 205910928,
+          "get": 198538468
+        },
+        "all_server_cpu_ns": 408658491
+      }
+    },
+    {
+      "block": 2,
+      "leg": 3,
+      "variant": "baseline",
+      "metrics": {
+        "keys": 1024,
+        "width": 16,
+        "bytes": 32,
+        "changing": true,
+        "depth": 16,
+        "operations": 65536,
+        "validated": 1024,
+        "ns": 5565.08935546875,
+        "insert_ns": 6723.6240234375,
+        "get_ns": 5574.67512512207,
+        "server_cpu_ns": {
+          "insert": 4332097,
+          "set": 215631718,
+          "get": 209577496
+        },
+        "all_server_cpu_ns": 429817529
+      }
+    },
+    {
+      "block": 3,
+      "leg": 0,
+      "variant": "write",
+      "metrics": {
+        "keys": 1024,
+        "width": 16,
+        "bytes": 32,
+        "changing": true,
+        "depth": 16,
+        "operations": 65536,
+        "validated": 1024,
+        "ns": 5236.939300537109,
+        "insert_ns": 5966.673828125,
+        "get_ns": 5155.924957275391,
+        "server_cpu_ns": {
+          "insert": 3729017,
+          "set": 197846256,
+          "get": 194699011
+        },
+        "all_server_cpu_ns": 396471311
+      }
+    },
+    {
+      "block": 3,
+      "leg": 1,
+      "variant": "baseline",
+      "metrics": {
+        "keys": 1024,
+        "width": 16,
+        "bytes": 32,
+        "changing": true,
+        "depth": 16,
+        "operations": 65536,
+        "validated": 1024,
+        "ns": 5749.100326538086,
+        "insert_ns": 6393.544921875,
+        "get_ns": 5666.214248657227,
+        "server_cpu_ns": {
+          "insert": 4300635,
+          "set": 215153764,
+          "get": 209257754
+        },
+        "all_server_cpu_ns": 428930963
+      }
+    },
+    {
+      "block": 3,
+      "leg": 2,
+      "variant": "baseline",
+      "metrics": {
+        "keys": 1024,
+        "width": 16,
+        "bytes": 32,
+        "changing": true,
+        "depth": 16,
+        "operations": 65536,
+        "validated": 1024,
+        "ns": 5769.736831665039,
+        "insert_ns": 6301.556640625,
+        "get_ns": 5720.153533935547,
+        "server_cpu_ns": {
+          "insert": 4145167,
+          "set": 219575911,
+          "get": 215812440
+        },
+        "all_server_cpu_ns": 439852138
+      }
+    },
+    {
+      "block": 3,
+      "leg": 3,
+      "variant": "write",
+      "metrics": {
+        "keys": 1024,
+        "width": 16,
+        "bytes": 32,
+        "changing": true,
+        "depth": 16,
+        "operations": 65536,
+        "validated": 1024,
+        "ns": 5658.990982055664,
+        "insert_ns": 6677.2158203125,
+        "get_ns": 5478.250152587891,
+        "server_cpu_ns": {
+          "insert": 4478687,
+          "set": 212556676,
+          "get": 204855579
+        },
+        "all_server_cpu_ns": 422155679
+      }
+    }
+  ],
+  "cpustat_latest": {
+    "usage_usec": 144673211,
+    "user_usec": 33564766,
+    "system_usec": 111108444,
+    "nice_usec": 0,
+    "nr_periods": 1424,
+    "nr_throttled": 0,
+    "throttled_usec": 0,
+    "nr_bursts": 0,
+    "burst_usec": 0
+  },
+  "summary": [
+    {
+      "keys": 1024,
+      "bytes": 32,
+      "depth": 16,
+      "insert_rate": {
+        "baseline": 177566.07618040306,
+        "write": 171919.4036318676,
+        "median_change_pct": -3.180040168707998,
+        "paired_change_pct": 0.8004661056635554,
+        "pairs_favoring_write": 4,
+        "blocks_favoring_write": 1,
+        "block_changes_pct": [
+          -4.5100882899176575,
+          -2.056786057958626,
+          14.547347511385755,
+          -4.122797310580928
+        ]
+      },
+      "insert_cpu": {
+        "baseline": 3374.91845703125,
+        "write": 3369.5849609375,
+        "median_change_pct": -0.15803333211320547,
+        "paired_change_pct": -2.266001525113992,
+        "pairs_favoring_write": 5,
+        "blocks_favoring_write": 1,
+        "block_changes_pct": [
+          5.2634954302041015,
+          6.654018102467285,
+          -11.721040678738126,
+          0.579139649080429
+        ]
+      },
+      "set_rate": {
+        "baseline": 174437.8448746991,
+        "write": 174597.68435698716,
+        "median_change_pct": 0.09163119528499131,
+        "paired_change_pct": -0.3173769137240212,
+        "pairs_favoring_write": 4,
+        "blocks_favoring_write": 1,
+        "block_changes_pct": [
+          -1.4874535714845538,
+          -1.1399706239693774,
+          3.8641083889730643,
+          -0.5613886875383445
+        ]
+      },
+      "set_cpu": {
+        "baseline": 3270.2285690307617,
+        "write": 3288.642219543457,
+        "median_change_pct": 0.5630692205148558,
+        "paired_change_pct": 0.4712311470998376,
+        "pairs_favoring_write": 4,
+        "blocks_favoring_write": 1,
+        "block_changes_pct": [
+          0.9229619340572981,
+          2.30408403199307,
+          -1.0046579298192082,
+          0.45362578608958426
+        ]
+      },
+      "get_rate": {
+        "baseline": 178372.46312540548,
+        "write": 179325.1585544111,
+        "median_change_pct": 0.5341045429954061,
+        "paired_change_pct": 0.3933273541272708,
+        "pairs_favoring_write": 5,
+        "blocks_favoring_write": 3,
+        "block_changes_pct": [
+          -3.332227384017006,
+          0.35107571397110515,
+          0.1623630462001424,
+          0.392935977935438
+        ]
+      },
+      "get_cpu": {
+        "baseline": 3167.8737564086914,
+        "write": 3163.921890258789,
+        "median_change_pct": -0.12474822085026815,
+        "paired_change_pct": 0.052041883397402344,
+        "pairs_favoring_write": 4,
+        "blocks_favoring_write": 1,
+        "block_changes_pct": [
+          3.398850991417657,
+          0.3065508871279876,
+          1.9413970401341851,
+          -0.956588489270882
+        ]
+      }
+    },
+    {
+      "keys": 1024,
+      "bytes": 32,
+      "depth": 64,
+      "insert_rate": {
+        "baseline": 566509.8744239558,
+        "write": 565623.9094818931,
+        "median_change_pct": -0.15639002638102584,
+        "paired_change_pct": 1.3125203398966834,
+        "pairs_favoring_write": 4,
+        "blocks_favoring_write": 3,
+        "block_changes_pct": [
+          0.11875070491087492,
+          9.855802529754776,
+          1.903062041769421,
+          -1.808961429503364
+        ]
+      },
+      "insert_cpu": {
+        "baseline": 1197.38134765625,
+        "write": 1125.5205078125,
+        "median_change_pct": -6.001499855030323,
+        "paired_change_pct": -2.5199185784841704,
+        "pairs_favoring_write": 4,
+        "blocks_favoring_write": 3,
+        "block_changes_pct": [
+          -2.7149243329964046,
+          -13.894814797931987,
+          -2.399751419065943,
+          1.3324884420799155
+        ]
+      },
+      "set_rate": {
+        "baseline": 618222.7123252766,
+        "write": 617227.1371128423,
+        "median_change_pct": -0.1610382783721609,
+        "paired_change_pct": -0.4178652733289212,
+        "pairs_favoring_write": 4,
+        "blocks_favoring_write": 2,
+        "block_changes_pct": [
+          -3.368645091676936,
+          -0.4272356960553614,
+          2.1679543483014596,
+          0.6292821806596516
+        ]
+      },
+      "set_cpu": {
+        "baseline": 993.3583450317383,
+        "write": 1001.106689453125,
+        "median_change_pct": 0.7800150328569622,
+        "paired_change_pct": 0.4962832043299059,
+        "pairs_favoring_write": 4,
+        "blocks_favoring_write": 1,
+        "block_changes_pct": [
+          4.367070486984637,
+          0.20465997452936424,
+          0.1417233853686639,
+          -0.08459824346762623
+        ]
+      },
+      "get_rate": {
+        "baseline": 655833.9586391504,
+        "write": 658620.8083195328,
+        "median_change_pct": 0.42493220176720303,
+        "paired_change_pct": 1.6012071325981037,
+        "pairs_favoring_write": 5,
+        "blocks_favoring_write": 2,
+        "block_changes_pct": [
+          -1.7336028740447595,
+          2.5008688296372927,
+          4.018255064645437,
+          -0.5306066195482018
+        ]
+      },
+      "get_cpu": {
+        "baseline": 902.6939849853516,
+        "write": 904.4314804077148,
+        "median_change_pct": 0.19247889664308904,
+        "paired_change_pct": 0.35476520170296677,
+        "pairs_favoring_write": 3,
+        "blocks_favoring_write": 2,
+        "block_changes_pct": [
+          2.2028291309660775,
+          -2.2296542613469694,
+          -1.130960841480566,
+          1.4526285033649389
+        ]
+      }
+    },
+    {
+      "keys": 1024,
+      "bytes": 256,
+      "depth": 16,
+      "insert_rate": {
+        "baseline": 169661.08492581692,
+        "write": 162381.3431069146,
+        "median_change_pct": -4.2907551970950415,
+        "paired_change_pct": -4.11905370903769,
+        "pairs_favoring_write": 3,
+        "blocks_favoring_write": 1,
+        "block_changes_pct": [
+          -7.845658500336771,
+          -0.6107051122256735,
+          3.4539751099044835,
+          -1.8130261774156442
+        ]
+      },
+      "insert_cpu": {
+        "baseline": 3450.97607421875,
+        "write": 3757.125,
+        "median_change_pct": 8.8713720175692,
+        "paired_change_pct": 5.50828092226201,
+        "pairs_favoring_write": 3,
+        "blocks_favoring_write": 1,
+        "block_changes_pct": [
+          4.957076125026028,
+          2.026530878567012,
+          -6.882212978844892,
+          10.57576564956011
+        ]
+      },
+      "set_rate": {
+        "baseline": 170127.97881389165,
+        "write": 169402.28662825038,
+        "median_change_pct": -0.42655663736246296,
+        "paired_change_pct": -0.4298063443020306,
+        "pairs_favoring_write": 4,
+        "blocks_favoring_write": 2,
+        "block_changes_pct": [
+          -1.386719705047268,
+          0.09332028075128562,
+          2.446185540019896,
+          -1.6214129541864297
+        ]
+      },
+      "set_cpu": {
+        "baseline": 3401.108543395996,
+        "write": 3431.4400634765625,
+        "median_change_pct": 0.8918127632080886,
+        "paired_change_pct": 0.8387547187825639,
+        "pairs_favoring_write": 3,
+        "blocks_favoring_write": 1,
+        "block_changes_pct": [
+          1.0532747455576752,
+          0.06494966806940283,
+          -0.7709797979006505,
+          2.145056490625996
+        ]
+      },
+      "get_rate": {
+        "baseline": 173433.1102355008,
+        "write": 174750.48314615514,
+        "median_change_pct": 0.759585588279843,
+        "paired_change_pct": -0.8184157413201554,
+        "pairs_favoring_write": 4,
+        "blocks_favoring_write": 2,
+        "block_changes_pct": [
+          -2.2393817988279663,
+          0.47143212998979056,
+          3.7856013149265566,
+          -1.0251485211385747
+        ]
+      },
+      "get_cpu": {
+        "baseline": 3277.5960693359375,
+        "write": 3267.1869506835938,
+        "median_change_pct": -0.3175839375000433,
+        "paired_change_pct": -0.056734504380706596,
+        "pairs_favoring_write": 4,
+        "blocks_favoring_write": 2,
+        "block_changes_pct": [
+          1.5565113696517585,
+          -1.200649927838282,
+          -2.1562504198913146,
+          1.1322299625393217
+        ]
+      }
+    },
+    {
+      "keys": 1024,
+      "bytes": 256,
+      "depth": 64,
+      "insert_rate": {
+        "baseline": 392312.356121205,
+        "write": 390966.63494581793,
+        "median_change_pct": -0.3430228883668729,
+        "paired_change_pct": 5.549333705045534,
+        "pairs_favoring_write": 5,
+        "blocks_favoring_write": 2,
+        "block_changes_pct": [
+          7.390523381369696,
+          -13.306285109672377,
+          5.536856712197924,
+          -1.6462935669797618
+        ]
+      },
+      "insert_cpu": {
+        "baseline": 2089.04931640625,
+        "write": 2117.93896484375,
+        "median_change_pct": 1.382908876809008,
+        "paired_change_pct": -2.997754632669869,
+        "pairs_favoring_write": 4,
+        "blocks_favoring_write": 2,
+        "block_changes_pct": [
+          -3.7762301163539846,
+          14.26478327726306,
+          -5.912762445153552,
+          1.8365374759917508
+        ]
+      },
+      "set_rate": {
+        "baseline": 469598.32476652367,
+        "write": 459624.3769968845,
+        "median_change_pct": -2.123931718580574,
+        "paired_change_pct": 0.1470653931000765,
+        "pairs_favoring_write": 4,
+        "blocks_favoring_write": 1,
+        "block_changes_pct": [
+          -7.972715494655402,
+          -0.6265597653644761,
+          0.9376722026932072,
+          -1.2409146916613767
+        ]
+      },
+      "set_cpu": {
+        "baseline": 1699.6239700317383,
+        "write": 1725.4207229614258,
+        "median_change_pct": 1.5177917812730035,
+        "paired_change_pct": -2.09279067475856,
+        "pairs_favoring_write": 5,
+        "blocks_favoring_write": 2,
+        "block_changes_pct": [
+          6.467686584359678,
+          -0.43070226665927747,
+          -2.211382641856219,
+          0.9765840087361921
+        ]
+      },
+      "get_rate": {
+        "baseline": 625159.1151740376,
+        "write": 623654.9415595515,
+        "median_change_pct": -0.24060652367955404,
+        "paired_change_pct": 2.6357299498681375,
+        "pairs_favoring_write": 5,
+        "blocks_favoring_write": 2,
+        "block_changes_pct": [
+          -0.5205961677117732,
+          0.2643744061461062,
+          4.770381210336283,
+          -3.8416818840422695
+        ]
+      },
+      "get_cpu": {
+        "baseline": 957.3433609008789,
+        "write": 946.6051559448242,
+        "median_change_pct": -1.12166704179677,
+        "paired_change_pct": -2.945484668058196,
+        "pairs_favoring_write": 5,
+        "blocks_favoring_write": 2,
+        "block_changes_pct": [
+          1.315652483268459,
+          -0.5723986801996261,
+          -3.8078398364212784,
+          3.813220920157301
+        ]
+      }
+    },
+    {
+      "keys": 65536,
+      "bytes": 32,
+      "depth": 16,
+      "insert_rate": {
+        "baseline": 159481.31143438784,
+        "write": 157043.92870343378,
+        "median_change_pct": -1.528318715862098,
+        "paired_change_pct": -2.8390255783069307,
+        "pairs_favoring_write": 3,
+        "blocks_favoring_write": 3,
+        "block_changes_pct": [
+          -4.313417301114397,
+          0.13686067287437265,
+          1.8383716545799178,
+          0.03834849063695245
+        ]
+      },
+      "insert_cpu": {
+        "baseline": 3790.088821411133,
+        "write": 3935.4044036865234,
+        "median_change_pct": 3.834094374107222,
+        "paired_change_pct": 4.6076413580420805,
+        "pairs_favoring_write": 3,
+        "blocks_favoring_write": 2,
+        "block_changes_pct": [
+          4.812304308118209,
+          -0.21287122870883302,
+          -1.5369648201281727,
+          0.7343121297927802
+        ]
+      },
+      "set_rate": {
+        "baseline": 158700.59622987796,
+        "write": 158563.8894992364,
+        "median_change_pct": -0.08614128358002127,
+        "paired_change_pct": 2.0786635229971484,
+        "pairs_favoring_write": 5,
+        "blocks_favoring_write": 2,
+        "block_changes_pct": [
+          -3.2317805820774814,
+          1.2392849103616044,
+          3.6792726283606525,
+          -0.004479186395811574
+        ]
+      },
+      "set_cpu": {
+        "baseline": 3840.635757446289,
+        "write": 3851.5028800964355,
+        "median_change_pct": 0.28295113977099273,
+        "paired_change_pct": -2.4326162273722973,
+        "pairs_favoring_write": 5,
+        "blocks_favoring_write": 2,
+        "block_changes_pct": [
+          4.304141019781094,
+          -0.9638599723597707,
+          -3.6987035420813275,
+          0.8450738491792453
+        ]
+      },
+      "get_rate": {
+        "baseline": 163046.15178795613,
+        "write": 163879.12341215543,
+        "median_change_pct": 0.5108808856050695,
+        "paired_change_pct": 1.2972303179688227,
+        "pairs_favoring_write": 7,
+        "blocks_favoring_write": 3,
+        "block_changes_pct": [
+          -3.0262074309083897,
+          1.2970246341219793,
+          7.266306253380406,
+          1.7313738349064023
+        ]
+      },
+      "get_cpu": {
+        "baseline": 3659.7581748962402,
+        "write": 3658.454860687256,
+        "median_change_pct": -0.035612030814613505,
+        "paired_change_pct": -0.9420783789802933,
+        "pairs_favoring_write": 5,
+        "blocks_favoring_write": 3,
+        "block_changes_pct": [
+          3.186472878649993,
+          -0.9425744818412851,
+          -7.0164057180464035,
+          -1.432352545672988
+        ]
+      }
+    },
+    {
+      "keys": 65536,
+      "bytes": 32,
+      "depth": 64,
+      "insert_rate": {
+        "baseline": 502021.3321887841,
+        "write": 499355.40698657086,
+        "median_change_pct": -0.5310382311026429,
+        "paired_change_pct": 0.07091759334620917,
+        "pairs_favoring_write": 4,
+        "blocks_favoring_write": 1,
+        "block_changes_pct": [
+          -5.422215309462519,
+          -0.5314071812488774,
+          4.2973436945038745,
+          -5.117876579314928
+        ]
+      },
+      "insert_cpu": {
+        "baseline": 1347.4872665405273,
+        "write": 1350.6402587890625,
+        "median_change_pct": 0.23399050416483824,
+        "paired_change_pct": -0.8683144461194559,
+        "pairs_favoring_write": 5,
+        "blocks_favoring_write": 1,
+        "block_changes_pct": [
+          4.1267350479382126,
+          0.23320620892293142,
+          -4.208486075712026,
+          6.011588611714669
+        ]
+      },
+      "set_rate": {
+        "baseline": 473246.01690810133,
+        "write": 479387.4809223518,
+        "median_change_pct": 1.2977317916746722,
+        "paired_change_pct": 1.7774003893213486,
+        "pairs_favoring_write": 5,
+        "blocks_favoring_write": 3,
+        "block_changes_pct": [
+          0.04481887517933103,
+          -2.606822272846898,
+          11.863330389985794,
+          2.296015810327501
+        ]
+      },
+      "set_cpu": {
+        "baseline": 1469.5627365112305,
+        "write": 1447.612865447998,
+        "median_change_pct": -1.4936328009610422,
+        "paired_change_pct": -1.5041876551939115,
+        "pairs_favoring_write": 5,
+        "blocks_favoring_write": 3,
+        "block_changes_pct": [
+          -0.24022490862646295,
+          4.349516897238681,
+          -11.813251185388873,
+          -2.8221913176796343
+        ]
+      },
+      "get_rate": {
+        "baseline": 517848.49088618084,
+        "write": 519099.3639289479,
+        "median_change_pct": 0.24155193358321725,
+        "paired_change_pct": 1.8909704188544207,
+        "pairs_favoring_write": 5,
+        "blocks_favoring_write": 3,
+        "block_changes_pct": [
+          -2.5464394405583457,
+          5.7797882999451655,
+          3.167005429997971,
+          3.38558776212603
+        ]
+      },
+      "get_cpu": {
+        "baseline": 1293.9574966430664,
+        "write": 1294.9690170288086,
+        "median_change_pct": 0.07817261296190203,
+        "paired_change_pct": -1.6169876422860163,
+        "pairs_favoring_write": 4,
+        "blocks_favoring_write": 3,
+        "block_changes_pct": [
+          3.2401594167784875,
+          -7.284864425650084,
+          -1.6960386979098296,
+          -4.225217883076226
+        ]
+      }
+    },
+    {
+      "keys": 65536,
+      "bytes": 256,
+      "depth": 16,
+      "insert_rate": {
+        "baseline": 153084.79481894686,
+        "write": 157232.43162615946,
+        "median_change_pct": 2.7093721568611784,
+        "paired_change_pct": 0.5328447876684184,
+        "pairs_favoring_write": 4,
+        "blocks_favoring_write": 4,
+        "block_changes_pct": [
+          0.2244252594465257,
+          0.6447985303503767,
+          2.818180672115944,
+          1.3614417349565366
+        ]
+      },
+      "insert_cpu": {
+        "baseline": 3958.3351821899414,
+        "write": 3902.028450012207,
+        "median_change_pct": -1.422485201128998,
+        "paired_change_pct": 0.8035099869940554,
+        "pairs_favoring_write": 4,
+        "blocks_favoring_write": 2,
+        "block_changes_pct": [
+          0.9427714186128533,
+          0.5550320871609227,
+          -3.5447193610138483,
+          -3.1939263405371343
+        ]
+      },
+      "set_rate": {
+        "baseline": 149424.83694736578,
+        "write": 151732.58977304498,
+        "median_change_pct": 1.544423854042476,
+        "paired_change_pct": 0.018917855679934092,
+        "pairs_favoring_write": 4,
+        "blocks_favoring_write": 3,
+        "block_changes_pct": [
+          -0.7704567342168955,
+          1.0989147358575035,
+          0.9674161024627592,
+          3.732406246572162
+        ]
+      },
+      "set_cpu": {
+        "baseline": 4161.750522613525,
+        "write": 4123.935897827148,
+        "median_change_pct": -0.9086230561131781,
+        "paired_change_pct": 0.3592717130894263,
+        "pairs_favoring_write": 4,
+        "blocks_favoring_write": 1,
+        "block_changes_pct": [
+          1.4556678588103278,
+          0.07005010441212267,
+          0.17115585630869123,
+          -4.826451121897235
+        ]
+      },
+      "get_rate": {
+        "baseline": 155521.6473262654,
+        "write": 157103.50219556165,
+        "median_change_pct": 1.0171284168420058,
+        "paired_change_pct": 1.4699168453051303,
+        "pairs_favoring_write": 6,
+        "blocks_favoring_write": 3,
+        "block_changes_pct": [
+          -0.29650083089577395,
+          1.469879411754027,
+          2.362212547354381,
+          3.123270399613709
+        ]
+      },
+      "get_cpu": {
+        "baseline": 3920.823741912842,
+        "write": 3892.016860961914,
+        "median_change_pct": -0.7347150202899444,
+        "paired_change_pct": -1.1988314881971052,
+        "pairs_favoring_write": 6,
+        "blocks_favoring_write": 4,
+        "block_changes_pct": [
+          -0.0030518535155565907,
+          -1.1988532778759886,
+          -1.2357469895725726,
+          -4.041970426665253
+        ]
+      }
+    },
+    {
+      "keys": 65536,
+      "bytes": 256,
+      "depth": 64,
+      "insert_rate": {
+        "baseline": 321618.81849036,
+        "write": 323492.7326307688,
+        "median_change_pct": 0.5826506512289109,
+        "paired_change_pct": 3.432908696855641,
+        "pairs_favoring_write": 4,
+        "blocks_favoring_write": 2,
+        "block_changes_pct": [
+          -2.1814288771179635,
+          -0.031883031289181574,
+          3.2820374374892936,
+          4.025642443417277
+        ]
+      },
+      "insert_cpu": {
+        "baseline": 2525.868133544922,
+        "write": 2504.13289642334,
+        "median_change_pct": -0.8605056151952728,
+        "paired_change_pct": -2.5993145412820162,
+        "pairs_favoring_write": 4,
+        "blocks_favoring_write": 3,
+        "block_changes_pct": [
+          2.3850748045080694,
+          -0.17278316054955,
+          -4.027691509608511,
+          -0.602183652635091
+        ]
+      },
+      "set_rate": {
+        "baseline": 302932.53853032377,
+        "write": 310501.16738377034,
+        "median_change_pct": 2.4984535798517227,
+        "paired_change_pct": 3.143879763192947,
+        "pairs_favoring_write": 6,
+        "blocks_favoring_write": 3,
+        "block_changes_pct": [
+          3.2227312297572475,
+          -0.4381668090844504,
+          2.9501028029810916,
+          3.1438489807231074
+        ]
+      },
+      "set_cpu": {
+        "baseline": 2714.312774658203,
+        "write": 2638.748207092285,
+        "median_change_pct": -2.7839299977296617,
+        "paired_change_pct": -3.3531706722395027,
+        "pairs_favoring_write": 6,
+        "blocks_favoring_write": 3,
+        "block_changes_pct": [
+          -3.763849188799706,
+          0.7164662842935821,
+          -3.1749417915167277,
+          -3.5139992632432504
+        ]
+      },
+      "get_rate": {
+        "baseline": 448633.80818910873,
+        "write": 461766.2299540121,
+        "median_change_pct": 2.9272028824380847,
+        "paired_change_pct": 0.900175881470533,
+        "pairs_favoring_write": 5,
+        "blocks_favoring_write": 4,
+        "block_changes_pct": [
+          0.65157103288358,
+          0.6582281007238233,
+          0.8993587902169198,
+          2.5040309812303985
+        ]
+      },
+      "get_cpu": {
+        "baseline": 1533.5167121887207,
+        "write": 1487.9203338623047,
+        "median_change_pct": -2.9733212533000875,
+        "paired_change_pct": -0.8171910494908063,
+        "pairs_favoring_write": 5,
+        "blocks_favoring_write": 4,
+        "block_changes_pct": [
+          -0.29822154833702985,
+          -1.250206059800807,
+          -0.5181128209541197,
+          -3.8619232154394
+        ]
+      }
+    }
+  ],
+  "verified": {
+    "insert": 4259840,
+    "set": 12582912,
+    "get": 12582912
+  },
+  "cpustat_delta": {
+    "usage_usec": 144539911,
+    "user_usec": 33520333,
+    "system_usec": 111019578,
+    "nice_usec": 0,
+    "nr_periods": 1421,
+    "nr_throttled": 0,
+    "throttled_usec": 0,
+    "nr_bursts": 0,
+    "burst_usec": 0
+  }
+}
