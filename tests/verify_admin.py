@@ -34,7 +34,7 @@ def verify(executable):
             details = control.client_info()
             assert details["name"] == "observer" and details["lib-name"] == "redis-py"
             assert str(details["resp"]) == "3" and details["cmd"] == "client|info"
-            assert [int(row["id"]) for row in control.client_list(_id=[details["id"]])] == [details["id"]]
+            assert [int(row["id"]) for row in control.client_list(client_id=[details["id"]])] == [details["id"]]
             assert control.config_set("slowlog-log-slower-than", 0)
             assert control.config_set("slowlog-max-len", 4)
             control.set("watched", "x")
