@@ -96,6 +96,13 @@ pub(super) fn data_command(op: Op) -> bool {
                 | Rename
                 | Renamenx
                 | Copy
+                | Ftcreate
+                | Ftalter
+                | Ftdropindex
+                | Ftsearch
+                | Ftlist
+                | Fttagvals
+                | Ftinfo
                 | Flushdb
                 | Lpush
                 | Rpush

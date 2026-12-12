@@ -623,6 +623,30 @@ impl Registry {
     pub fn enabled(&self, user: &Bytes) -> bool {
         self.users.read().get(user).is_some_and(|r| r.on)
     }
+    pub(super) fn document_access(
+        &self,
+        user: &Bytes,
+        op: Op,
+        write: bool,
+    ) -> impl Fn(&Bytes) -> bool + use<> {
+        let rules = self.users.read().get(user).cloned();
+        let command = op.name().to_ascii_lowercase();
+        move |key| {
+            rules.as_ref().is_some_and(|user| {
+                std::iter::once(&user.main).chain(&user.selectors).any(|s| {
+                    s.allows(&command)
+                        && s.key(
+                            key,
+                            if write {
+                                keys::Access::Write
+                            } else {
+                                keys::Access::Read
+                            },
+                        )
+                })
+            })
+        }
+    }
     pub fn inspect(&self, user: &Bytes, op: Op, args: &[Bytes]) -> bool {
         self.users
             .read()

@@ -10,6 +10,7 @@ pub(super) struct Savepoint {
     previous_journal: Option<HashMap<Bytes, super::JournalValue>>,
     elements: super::elements::ElementLog,
     previous_replica: Option<HashMap<Bytes, super::JournalValue>>,
+    searches: super::search::Indexes,
     series_index: super::series::LabelIndex,
     crdt_keys: imbl::OrdSet<Bytes>,
     previous: HashMap<Bytes, (Option<Entry<Object>>, Option<i64>)>,
@@ -39,6 +40,7 @@ impl Db {
             previous_journal: self.journal_keys.as_mut().map(std::mem::take),
             elements: self.element_log.clone(),
             previous_replica: self.replica_keys.as_mut().map(std::mem::take),
+            searches: self.searches.clone(),
             series_index: self.series_index.clone(),
             crdt_keys: self.crdt_keys.clone(),
             previous: HashMap::new(),
@@ -92,6 +94,7 @@ impl Db {
                 pending.truncate(tx.pending_invalidations);
             }
             self.element_log = tx.elements;
+            self.searches = tx.searches;
             self.series_index = tx.series_index;
             self.crdt_keys = tx.crdt_keys;
             for (key, (old, ttl)) in tx.previous {

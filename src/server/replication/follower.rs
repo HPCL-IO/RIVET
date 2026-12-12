@@ -87,7 +87,8 @@ fn read_batch(source: impl Read) -> io::Result<Vec<Change>> {
             .with_limit(super::HISTORY_LIMIT as u64)
             .deserialize_from(&mut source)
             .map_err(io::Error::other)?;
-        if usize::from(change.db) > crate::server::triggers::TRIGGER_DB
+        if usize::from(change.db) > crate::server::search::CATALOG_DB
+            || usize::from(change.db) == crate::server::cluster::RECEIPT_DB
             || (change.value.is_none() && change.expires.is_some())
         {
             return Err(io::Error::other("invalid replicated change"));
@@ -169,6 +170,9 @@ impl Connection {
         crate::server::triggers::validate_catalog(
             &staging.dbs[crate::server::triggers::TRIGGER_DB],
         )?;
+        let definitions =
+            crate::server::search::validate(&staging.dbs[crate::server::search::CATALOG_DB])?;
+        crate::server::search::rebuild(&mut staging.dbs, definitions);
         staging.track_memory(true);
         if let Some(old) = old {
             for (next, previous) in staging.dbs.iter_mut().zip(old) {
@@ -263,6 +267,9 @@ impl Connection {
             }
             Some(catalog)
         };
+        let definitions = stage_catalog(crate::server::search::CATALOG_DB)
+            .map(|db| crate::server::search::validate(&db))
+            .transpose()?;
         if let Some(catalog) = stage_catalog(crate::server::triggers::TRIGGER_DB) {
             crate::server::triggers::validate_catalog(&catalog)?;
         }
@@ -286,6 +293,9 @@ impl Connection {
             }
         }
         committed(&mut engine, epoch, revision, origin)?;
+        if let Some(items) = definitions {
+            crate::server::search::rebuild(&mut engine.dbs, items)
+        }
         engine.replication.retain_batch(record_history, changes);
         Ok(())
     }

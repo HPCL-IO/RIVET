@@ -5,6 +5,7 @@ import os
 import secrets
 
 import redis
+import search_migration
 from module_dump import fields as module_fields
 
 READ_KEY = """
@@ -181,7 +182,8 @@ def read(client, key):
     return kind, expires, val
 
 
-def copy(source, target):
+def copy(source, target, include_indexes=False):
+    indexes = search_migration.plan(source, target) if include_indexes else {}
     count = 0
     can_expire_fields = None
     can_store_json = None
@@ -273,12 +275,14 @@ def copy(source, target):
             a, b = read(left, key), read(right, key)
             if a != b and read(left, key) != read(right, key):
                 raise ValueError(f"verification failed for {key!r}")
+    search_migration.apply(target, indexes)
     return count
 
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--db", type=int, required=True, help="logical database (0..15)")
+    p.add_argument("--skip-search-indexes", action="store_true", help="copy only data keys")
     args = p.parse_args()
     if not 0 <= args.db < 16:
         p.error("--db must be in 0..15")
@@ -291,5 +295,5 @@ if __name__ == "__main__":
             p.error("choose the database using --db")
         pool.connection_kwargs["db"] = args.db
         return redis.Redis(connection_pool=pool, protocol=2)
-    print(f"Copied {copy(endpoint('RIVET_SOURCE_URL'), endpoint('RIVET_TARGET_URL'))} keys. Both directions verified.")
+    print(f"Copied {copy(endpoint('RIVET_SOURCE_URL'), endpoint('RIVET_TARGET_URL'), include_indexes=not args.skip_search_indexes)} keys. Both directions verified.")
 

@@ -377,7 +377,14 @@ commands!(
     Tdigesttrimmedmean = "TDIGEST.TRIMMED_MEAN",
     Rvcrdt,
     Rvcrdtread,
-    Rvcrdtpage
+    Rvcrdtpage,
+    Ftcreate = "FT.CREATE",
+    Ftalter = "FT.ALTER",
+    Ftdropindex = "FT.DROPINDEX",
+    Ftsearch = "FT.SEARCH",
+    Ftinfo = "FT.INFO",
+    Ftlist = "FT._LIST",
+    Fttagvals = "FT.TAGVALS"
 );
 #[derive(Clone, Debug)]
 pub struct Request {
