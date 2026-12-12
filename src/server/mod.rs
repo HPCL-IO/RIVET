@@ -699,6 +699,11 @@ impl Engine {
         {
             return smallvec::smallvec![Reply::error("ERR command not allowed in subscribed mode")];
         }
+        let now = if self.admin.monitors.is_empty() && self.cluster.is_none() {
+            now
+        } else {
+            self.now()
+        };
         if self.readonly_replica(op, a) {
             if s.queue.is_some() {
                 s.dirty = true;

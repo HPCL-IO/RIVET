@@ -598,9 +598,13 @@ fn framed<const NATIVE: bool>(
             .map(|&(start, end)| frame.slice(start as usize..end as usize)),
     );
     if let Some(r) = last {
-        frame.truncate(r.end);
-        frame.advance(r.start);
-        args.push(frame);
+        if r.is_empty() {
+            args.push(Bytes::new());
+        } else {
+            frame.truncate(r.end);
+            frame.advance(r.start);
+            args.push(frame);
+        }
     }
     Ok(Some(Request { op, args }))
 }

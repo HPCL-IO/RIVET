@@ -349,13 +349,19 @@ fn runs_lua(r: &Request) -> bool {
             .is_some_and(|s| s.eq_ignore_ascii_case(b"LOAD") || s.eq_ignore_ascii_case(b"RESTORE"))
 }
 
+enum Buffered {
+    Done,
+    Request(Request),
+    Replies(super::Replies),
+}
+
 fn drain_buffered(
     engine: &mut Engine,
     session: &mut Session,
     input: &mut BytesMut,
     output: &mut Vec<u8>,
     native: bool,
-) -> Option<Request> {
+) -> Buffered {
     for _ in 0..32 {
         let mut request = match wire::request(input, native) {
             Ok(Some(request)) => request,
@@ -369,18 +375,24 @@ fn drain_buffered(
         if !super::transactions::single_db_operation(request.op)
             || engine.pause_for(session, &request).is_some()
         {
-            return Some(request);
+            return Buffered::Request(request);
         }
         let (replies, waiting) = engine.execute(session, &mut request);
         debug_assert!(waiting.is_none());
-        for reply in &replies {
-            wire::encode(reply, session.format, output);
+        match replies.as_slice() {
+            [reply @ (Reply::Simple(_) | Reply::Int(_) | Reply::Null)] => {
+                wire::encode(reply, session.format, output);
+            }
+            [reply @ Reply::Bulk(value)] if value.len() <= 4096 => {
+                wire::encode(reply, session.format, output);
+            }
+            _ => return Buffered::Replies(replies),
         }
         if output.len() >= 65536 || input.is_empty() {
             break;
         }
     }
-    None
+    Buffered::Done
 }
 
 async fn reject(
@@ -615,7 +627,17 @@ async fn connection(
                 && cluster.is_none() && endpoint.name.is_none() && router.telemetry.is_none()
                 && let Some(mut engine) = db.try_lock()
             {
-                first = drain_buffered(&mut engine, &mut s, &mut input, &mut output, native);
+                let buffered = drain_buffered(&mut engine, &mut s, &mut input, &mut output, native);
+                drop(engine);
+                match buffered {
+                    Buffered::Done => {}
+                    Buffered::Request(request) => first = Some(request),
+                    Buffered::Replies(replies) => {
+                        for reply in &replies {
+                            wire::encode(reply, s.format, &mut output);
+                        }
+                    }
+                }
             }
             let flush_batch = !output.is_empty() && first.is_none();
             for _ in 0..128 {

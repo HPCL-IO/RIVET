@@ -336,26 +336,26 @@ fn has_subcommand(op: Op) -> bool {
     )
 }
 
-pub(super) fn stats_name(op: Op, args: &[Bytes]) -> Option<&'static str> {
-    static ROOTS: std::sync::LazyLock<Vec<Option<&'static str>>> = std::sync::LazyLock::new(|| {
+pub(super) const STAT_NAMES: &[&str] = metadata::NAMES;
+
+pub(super) fn stats_index(op: Op, args: &[Bytes]) -> Option<usize> {
+    static ROOTS: std::sync::LazyLock<Vec<Option<usize>>> = std::sync::LazyLock::new(|| {
         std::iter::once(&Op::Unknown)
             .chain(Op::ALL)
-            .map(|op| known_name(&op.name().to_ascii_lowercase()))
+            .map(|op| {
+                STAT_NAMES
+                    .binary_search(&op.name().to_ascii_lowercase().as_str())
+                    .ok()
+            })
             .collect()
     });
     if !args.is_empty() && has_subcommand(op) {
-        known_name(&name(op, args))
+        STAT_NAMES.binary_search(&name(op, args).as_str()).ok()
     } else {
         ROOTS[op as usize]
     }
 }
 
-pub(super) fn known_name(name: &str) -> Option<&'static str> {
-    metadata::NAMES
-        .binary_search(&name)
-        .ok()
-        .map(|idx| metadata::NAMES[idx])
-}
 fn millis() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)

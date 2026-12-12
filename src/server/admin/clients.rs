@@ -56,16 +56,19 @@ impl Admin {
     pub(in crate::server) fn observe_client(&mut self, s: &Session, op: Op, now: Instant) {
         if let Some(d) = self.details.get_mut(&s.id) {
             d.active = now;
+            let previous = std::mem::replace(&mut d.operation, op);
+            d.multi = s.queue.as_ref().map(Vec::len);
+            if previous != Op::Unknown && super::super::transactions::single_db_operation(op) {
+                return;
+            }
             d.name = s.name.clone().unwrap_or_default();
             d.user = s.user.clone();
             d.db = s.db;
             let sub = s.members.channels.len();
             let psub = s.members.patterns.len();
             d.subscriptions = [sub, psub, s.members.count() - sub - psub];
-            d.multi = s.queue.as_ref().map(Vec::len);
             d.watched = s.watches.len();
             d.format = s.format;
-            d.operation = op;
         }
     }
     pub(in crate::server) fn client_library(

@@ -84,3 +84,19 @@ fn bulk_replies_append_the_exact_frame_at_decimal_boundaries() {
         }
     }
 }
+
+#[test]
+fn empty_final_arguments_release_the_receive_allocation() {
+    let native = [Op::Echo as u8, 0, 1, 0, 0, 0, 0];
+    for (binary, frame) in [
+        (true, native.as_slice()),
+        (false, b"*2\r\n$4\r\nECHO\r\n$0\r\n\r\n".as_slice()),
+    ] {
+        let mut input = BytesMut::with_capacity(4096);
+        input.extend_from_slice(frame);
+        let result = request(&mut input, binary).unwrap().unwrap();
+        assert_eq!(result.op, Op::Echo);
+        assert!(result.args[0].is_empty());
+        assert!(input.try_reclaim(4096));
+    }
+}

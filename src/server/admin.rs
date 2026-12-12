@@ -234,7 +234,7 @@ pub(super) struct Admin {
     max_latency: u64,
     pub monitors: HashMap<u64, Peer>,
     pub commands: u64,
-    stats: std::collections::BTreeMap<&'static str, timings::Timings>,
+    stats: Vec<Option<Box<timings::Timings>>>,
     pub clients: HashMap<u64, (SocketAddr, Peer)>,
     details: HashMap<u64, clients::Details>,
     pause: Option<tokio::sync::watch::Sender<Option<(Instant, bool)>>>,
@@ -369,8 +369,11 @@ impl Admin {
             .duration_since(sample.start)
             .as_micros()
             .min(i64::MAX as u128) as i64;
-        if let Some(canonical) = super::acl::stats_name(request.op, &request.args) {
-            self.stats.entry(canonical).or_default().record(
+        if let Some(index) = super::acl::stats_index(request.op, &request.args) {
+            if index >= self.stats.len() {
+                self.stats.resize_with(index + 1, || None);
+            }
+            self.stats[index].get_or_insert_with(Box::default).record(
                 us as u64,
                 failed,
                 self.settings.latency_tracking,
@@ -438,8 +441,14 @@ impl Admin {
             _ => Err(SYNTAX),
         }
     }
+    fn measured_commands(&self) -> impl Iterator<Item = (&'static str, &timings::Timings)> {
+        super::acl::STAT_NAMES
+            .iter()
+            .zip(&self.stats)
+            .filter_map(|(&name, stats)| Some((name, stats.as_deref()?)))
+    }
     pub fn command_stats(&self, out: &mut String) {
-        for (name, stats) in &self.stats {
+        for (name, stats) in self.measured_commands() {
             stats.info(out, name);
         }
     }
@@ -448,8 +457,7 @@ impl Admin {
             && eq(cmd, b"HISTOGRAM")
         {
             return Ok(Reply::Map(
-                self.stats
-                    .iter()
+                self.measured_commands()
                     .filter(|(name, _)| timings::selected(name, terms))
                     .filter_map(|(name, stats)| Some((Reply::text(name), stats.reply()?)))
                     .collect(),

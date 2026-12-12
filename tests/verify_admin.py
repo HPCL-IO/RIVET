@@ -31,6 +31,11 @@ def verify_pipeline(port, control):
         wire.sock.sendall(b"ch\r\nQUIT\r\nSET batch discarded\r\n")
         assert wire.reply() == b"80" and wire.reply() == b"+OK"
         assert wire.stream.read(1) == b""
+        value = bytes(range(256)) * 260
+        control.set("large:batch", value)
+        with control.pipeline(transaction=False) as mixed:
+            mixed.get("batch").get("large:batch").mget("large:batch", "batch").get("batch")
+            assert mixed.execute() == [b"80", value, [value, b"80"], b"80"]
     finally:
         wire.close()
 
