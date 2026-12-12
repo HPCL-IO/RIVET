@@ -103,14 +103,17 @@ impl Db {
             _ => Err(WRONG),
         }
     }
-    pub(super) fn store_hash(&mut self, key: &Bytes, h: FieldHash) {
+    pub(super) fn store_hash(&mut self, key: &Bytes, h: FieldHash, fields: &[Bytes]) {
         if h.values.is_empty() {
             self.delete(key);
-        } else if h.deadlines.is_empty() {
-            self.update(key, Object::Hash(h.values));
-        } else {
-            self.update(key, Object::HashWithExpiry(Box::new(h)));
+            return;
         }
+        let value = if h.deadlines.is_empty() {
+            Object::Hash(h.values)
+        } else {
+            Object::HashWithExpiry(Box::new(h))
+        };
+        self.store_elements(key, value, self.deadlines.get(key).copied(), Some(fields));
     }
     pub(super) fn expire_fields(&mut self, key: &Bytes, now: i64) {
         let Some(Object::HashWithExpiry(h)) = self.get(key) else {
@@ -120,14 +123,16 @@ impl Db {
             return;
         }
         let mut h = (**h).clone();
+        let mut expired = Vec::new();
         while let Some((at, field)) = h.due.get_min() {
             if *at > now {
                 break;
             }
             let field = field.clone();
             h.remove(&field);
+            expired.push(field);
         }
-        self.store_hash(key, h);
+        self.store_hash(key, h, &expired);
     }
     pub(super) fn field_command(&mut self, op: Op, args: &[Bytes], now: i64) -> Result<Reply> {
         use Op::*;
@@ -200,7 +205,7 @@ impl Db {
             out.push(Reply::Int(status));
         }
         if changed {
-            self.store_hash(key, h);
+            self.store_hash(key, h, f);
         }
         Ok(Reply::Array(out))
     }
@@ -283,7 +288,7 @@ impl Db {
             }
         }
         if changed {
-            self.store_hash(key, h);
+            self.store_hash(key, h, args);
         }
         Ok(if writing {
             Reply::Int(1)

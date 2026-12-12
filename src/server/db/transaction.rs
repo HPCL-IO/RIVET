@@ -6,6 +6,7 @@ pub(super) struct Savepoint {
     revision: u64,
     memory_bytes: Option<u64>,
     previous_journal: Option<HashMap<Bytes, super::JournalValue>>,
+    elements: super::elements::ElementLog,
     previous: HashMap<Bytes, (Option<Entry<Object>>, Option<i64>)>,
     overwritten: Vec<Change<Bytes, Object>>,
     pub(super) changes: Vec<Bytes>,
@@ -29,6 +30,7 @@ impl Db {
             revision: self.data.revision,
             memory_bytes: self.memory_bytes,
             previous_journal: self.journal_keys.as_mut().map(std::mem::take),
+            elements: self.element_log.clone(),
             previous: HashMap::new(),
             overwritten: Vec::new(),
             changes: Vec::new(),
@@ -67,6 +69,7 @@ impl Db {
             }
         } else {
             self.memory_bytes = tx.memory_bytes;
+            self.element_log = tx.elements;
             for (key, (old, ttl)) in tx.previous {
                 self.set_deadline(&key, ttl);
                 if let Some(at) = self.get(&key).and_then(Object::first_field_deadline) {

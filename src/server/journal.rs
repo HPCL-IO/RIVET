@@ -247,12 +247,14 @@ impl Journal {
                     tmp.write_all(MAGIC)?;
                     None
                 };
-                let baseline = engine.dbs.iter().enumerate().flat_map(|(i, db)| {
-                    db.data
-                        .entries
-                        .keys()
-                        .map(move |key| Effect::read(db, i, key))
-                });
+                let baseline = || {
+                    engine.dbs.iter().enumerate().flat_map(|(i, db)| {
+                        db.data
+                            .entries
+                            .keys()
+                            .map(move |key| Effect::read(db, i, key))
+                    })
+                };
                 write_frame(
                     tmp.as_file_mut(),
                     0,
@@ -288,17 +290,19 @@ impl Journal {
             .revision
             .checked_add(1)
             .ok_or_else(|| invalid("journal revision exhausted"))?;
-        let effects = dbs.iter().enumerate().flat_map(|(i, db)| {
-            db.journal_keys
-                .iter()
-                .flatten()
-                .map(move |(key, effect)| Effect {
-                    db: i as u8,
-                    key: key.clone(),
-                    value: effect.value.clone(),
-                    expires: effect.expires,
-                })
-        });
+        let effects = || {
+            dbs.iter().enumerate().flat_map(|(i, db)| {
+                db.journal_keys
+                    .iter()
+                    .flatten()
+                    .map(move |(key, effect)| Effect {
+                        db: i as u8,
+                        key: key.clone(),
+                        value: effect.value.clone(),
+                        expires: effect.expires,
+                    })
+            })
+        };
         write_frame(
             &mut self.file,
             revision,
@@ -335,14 +339,14 @@ fn write_frame<I>(
     file: &mut File,
     revision: u64,
     time: i64,
-    effects: I,
+    effects: impl Fn() -> I,
     encryption: Option<&FrameKey>,
 ) -> io::Result<()>
 where
-    I: Iterator<Item = Effect> + Clone,
+    I: Iterator<Item = Effect>,
 {
     let mut len = 16u64;
-    for effect in effects.clone() {
+    for effect in effects() {
         let size = persist::codec().serialized_size(&effect).map_err(invalid)?;
         len = len
             .checked_add(size)
@@ -361,10 +365,10 @@ where
     if let Some(key) = encryption {
         let context = key.context(revision);
         let mut encoder = Encoder::new(&mut sink, &key.key, &context)?;
-        write_effects(&mut encoder, revision, time, effects)?;
+        write_effects(&mut encoder, revision, time, effects())?;
         encoder.finish()?;
     } else {
-        write_effects(&mut sink, revision, time, effects)?;
+        write_effects(&mut sink, revision, time, effects())?;
     }
     let checksum = sink.hash.finalize();
     out.write_all(&checksum)?;

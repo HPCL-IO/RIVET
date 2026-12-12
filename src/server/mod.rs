@@ -46,7 +46,10 @@ struct Engine {
     hub: Hub,
     password: Option<Bytes>,
     snapshot: Option<PathBuf>,
-    _snapshot_lock: Option<std::fs::File>,
+    snapshot_lock: Option<std::fs::File>,
+    snapshot_job: Option<persist::SnapshotJob>,
+    snapshot_ok: bool,
+    saved_changes: u128,
     lastsave: i64,
     epoch: i64,
     started: Instant,
@@ -105,7 +108,10 @@ impl Engine {
             hub: Hub::default(),
             password: cfg.password.clone(),
             snapshot: cfg.snapshot.clone(),
-            _snapshot_lock: cfg.snapshot.as_deref().map(persist::lock).transpose()?,
+            snapshot_lock: cfg.snapshot.as_deref().map(persist::lock).transpose()?,
+            snapshot_job: None,
+            snapshot_ok: true,
+            saved_changes: 0,
             lastsave: epoch / 1000,
             epoch,
             started: Instant::now(),
@@ -131,6 +137,7 @@ impl Engine {
             .map_err(std::io::Error::other)?;
         e.functions.publish_counts(&e.running);
         e.track_memory(e.admin.memory_limit().0 > 0);
+        e.saved_changes = e.total_changes();
         Ok(e)
     }
     fn now(&self) -> i64 {
@@ -324,7 +331,10 @@ impl Engine {
                 }
                 Reply::error("ERR unsupported COMMAND subcommand")
             }
-            Lastsave => Reply::Int(self.lastsave),
+            Lastsave => {
+                self.reap_snapshot();
+                Reply::Int(self.lastsave)
+            }
             Waitaof => match Self::wait_args(a) {
                 Ok((local, _, _)) if local && self.journal.is_none() => {
                     Reply::error("ERR WAITAOF requires an enabled local journal")
@@ -332,10 +342,8 @@ impl Engine {
                 Ok(_) => self.acknowledgements(s.last_journal),
                 Err(error) => Reply::error(error),
             },
-            Save => self
-                .save()
-                .map(|_| Reply::ok())
-                .unwrap_or_else(|e| Reply::Error(format!("ERR snapshot: {e}"))),
+            Bgsave if !a.is_empty() && !eq(&a[0], b"SCHEDULE") => Reply::error(SYNTAX),
+            Save | Bgsave => Reply::ok(),
             Function => self.function_command(a).unwrap_or_else(Reply::Error),
             Script => match a.as_slice() {
                 [cmd] if eq(cmd, b"KILL") => self.running.kill(Script),
@@ -506,6 +514,7 @@ impl Engine {
                         | Auth
                         | Unwatch
                         | Save
+                        | Bgsave
                 ) || q.len() >= 4096
                     || s.queued_bytes > wire::MAX_FRAME
                 {
@@ -569,6 +578,24 @@ impl Engine {
         }
         for (tx, reply) in completed {
             let _ = tx.send((reply, committed.unwrap_or(0)));
+        }
+        if matches!(op, Op::Save | Op::Bgsave)
+            && matches!(replies.as_slice(), [Reply::Simple("OK")])
+        {
+            return match self.start_snapshot() {
+                Err(error) => (vec![Reply::Error(format!("ERR snapshot: {error}"))], None),
+                Ok(_) if op == Op::Bgsave => {
+                    (vec![Reply::Simple("Background saving started")], None)
+                }
+                Ok(response) => (
+                    Vec::new(),
+                    Some(blocking::Waiting {
+                        response: Some(response),
+                        deadline: None,
+                        empty: Reply::Null,
+                    }),
+                ),
+            };
         }
         if let Some((local, replicas, deadline)) = waitaof
             && matches!(replies.as_slice(), [Reply::Array(_)])
@@ -678,6 +705,9 @@ fn bounds(op: Op) -> (usize, usize) {
         Xreadgroup => (6, any),
         Xclaim | Xautoclaim | Xackdel => (5, any),
         Xdelex => (4, any),
+        Rvelemrev => (2, 2),
+        Rvelemsnapshot => (1, 1),
+        Rvelemchanges => (4, 4),
         Hexpire | Hpexpire | Hexpireat | Hpexpireat | Hsetex => (5, any),
         Httl | Hpttl | Hexpiretime | Hpexpiretime | Hpersist | Hgetex | Hgetdel => (4, any),
         Info => (0, any),
@@ -688,6 +718,7 @@ fn bounds(op: Op) -> (usize, usize) {
         Restore => (3, any),
         Function => (1, any),
         Fcall | FcallRo | EvalRo | EvalshaRo => (2, any),
+        Bgsave => (0, 1),
         Get | Getdel | Ttl | Pttl | Persist | Type | Hgetall | Hkeys | Hvals | Hlen | Smembers
         | Scard | Incr | Decr | Select | Echo | Strlen | Keys | Expiretime | Pexpiretime => (1, 1),
         Set => (2, any),
@@ -847,6 +878,9 @@ fn read_only(op: Op) -> bool {
             | Pfcount
             | Rvrev
             | Rvget
+            | Rvelemrev
+            | Rvelemsnapshot
+            | Rvelemchanges
             | Httl
             | Hpttl
             | Hexpiretime

@@ -155,7 +155,7 @@ python tools/backup.py --repository s3://rivet-backups/production restore <manif
 
 Each backup records a complete committed prefix through `RVBACKUP` while the server continues accepting writes. The tool uploads missing SHA-256-addressed 4 MiB blocks, then publishes the manifest and prints its ID and journal revision. A previous manifest from the same server process also avoids rereading complete blocks over the database connection. Restores validate the manifest and every block before publishing a new local file. Start the server with `RIVET_JOURNAL` pointing to the restored journal.
 
-Manual SAVE, periodic saves and graceful shutdown write a temporary file, sync it to disk and atomically replace the previous snapshot. An exclusive lock keeps two servers from sharing one snapshot file. On start, the server restores values, types and absolute TTLs. A shorter `RIVET_SNAPSHOT_SECONDS` keeps the snapshot closer to live state.
+SAVE, BGSAVE and periodic saves capture shared roots for the key and deadline indexes of all databases. A background writer serializes that point in time, syncs the temporary file to disk and atomically replaces the previous snapshot. Clients can continue reading and writing during serialization and disk I/O. BGSAVE returns once the writer starts. SAVE waits for the new file to be published. One writer runs at a time. INFO PERSISTENCE reports its progress and last result. Graceful shutdown waits for the writer and saves the final state. An exclusive lock keeps two servers from sharing one snapshot file. On start, the server restores values, types and absolute TTLs. A shorter `RIVET_SNAPSHOT_SECONDS` keeps the snapshot closer to live state.
 
 Pub/Sub follows Redis delivery semantics. Every subscriber has a bounded delivery queue, so publishers stay fast: a subscriber that cannot keep up is disconnected instead of slowing everyone else, and can reconnect.
 
@@ -192,6 +192,12 @@ RVT/1 opens with four bytes `52 56 54 01`. Each request contains a one-byte opco
 For a consistent view and subsequent changes, call RVSNAPSHOT once. It returns `[epoch, revision, values]`. RVREV returns `[epoch, revision]` without copying the database. RVCHANGES accepts `epoch revision limit` and returns ordered `[revision, key, value]` rows. A null value marks deletion. Advance to the last revision consumed. On LAGGED, acquire a fresh snapshot. Epochs distinguish server restarts and logical databases. Cursors describe data values. Use PTTL or PEXPIRETIME when an application also needs the expiration deadline.
 
 Python, Go, Node.js and Java clients provide snapshot and change-feed calls on the native port. Their APIs, binary types and connection examples are in [Language bindings](bindings/README.md).
+
+### Element revisions
+
+`RVELEMSNAPSHOT key` returns `[epoch, database_revision, type, elements]` in one read. Each element is `[name, last_changed_revision, value, field_expiry_ms]`. Hashes use field names. Sets and sorted sets use members, with a value of 1 or the score. Lists use zero-based decimal positions, so moving a value to another position can change both revisions. Streams use full entry IDs and preserve the ordered field/value pairs. Hash field deadline changes advance an element revision. Rewriting the same value and deadline keeps the existing revision.
+
+`RVELEMREV key name` returns the last change revision of a live element, or null for a missing element. `RVELEMCHANGES key epoch revision limit` returns `[next_revision, batches]`. Each batch contains `[revision, type_after, changes]` and each change contains `[name, value, field_expiry_ms]`. A deletion has a null value and -2 expiry. Persistent values use -1. The limit counts whole revisions, from 1 through 4096. Advance to the returned cursor even when the batch list is empty. A LAGGED error requires a fresh element snapshot. Live element revisions remain available after history rolls over. A server restart starts a new epoch.
 
 ## Migrate from Redis
 
@@ -233,6 +239,7 @@ python tests/verify_sorted.py --server target/release/rivet-server --reference-p
 python tests/verify_streams.py --server target/release/rivet-server --reference-port 16379
 python tests/verify_field_expiry.py --server target/release/rivet-server --reference-port 16379
 python tests/verify_functions.py --server target/release/rivet-server --disposable-redis-port 16379
+python tests/verify_elements.py --server target/release/rivet-server --cli target/release/rivet-cli
 ~~~
 
 The migration test requires a **disposable** Redis 7+ on loopback, with empty databases 13 and 14. The network test runs two LiveKit nodes, a RIVET instance and clients on temporary local ports, and verifies the room lifecycle through both nodes.

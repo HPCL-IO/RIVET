@@ -258,7 +258,11 @@ commands!(
     Memory,
     ObjectInfo = "OBJECT",
     Rvhotkeys,
-    Rvbigkeys
+    Rvbigkeys,
+    Bgsave,
+    Rvelemrev,
+    Rvelemsnapshot,
+    Rvelemchanges
 );
 #[derive(Clone, Debug)]
 pub struct Request {

@@ -2,6 +2,7 @@ use super::wire::{Op, Reply};
 mod bitmap;
 pub(super) mod data_commands;
 mod decimal;
+mod elements;
 pub(super) mod field_expiry;
 mod geo;
 mod hll;
@@ -74,10 +75,11 @@ pub(super) struct Db {
     pub(super) sequence: u64,
     pub(super) observing: bool,
     pub(super) memory_bytes: Option<u64>,
-    pub data: State<Bytes, Object>,
-    pub deadlines: HashMap<Bytes, i64>,
+    pub data: State<Bytes, Object, Fields<Bytes, crate::Entry<Object>>>,
+    pub deadlines: Fields<Bytes, i64>,
     due: BTreeSet<(i64, Bytes)>,
     field_due: BTreeSet<(i64, Bytes)>,
+    element_log: elements::ElementLog,
     watches: HashMap<Bytes, Weak<AtomicBool>>,
     pub(super) blocked: super::blocking::Blocked,
     transaction: Option<transaction::Savepoint>,
@@ -182,7 +184,7 @@ impl Db {
         Self {
             epoch,
             data: State {
-                entries: HashMap::new(),
+                entries: Fields::new(),
                 events: VecDeque::new(),
                 capacity,
                 revision: 0,
@@ -191,9 +193,10 @@ impl Db {
             sequence: 0,
             observing: false,
             memory_bytes: None,
-            deadlines: HashMap::new(),
+            deadlines: Fields::new(),
             due: BTreeSet::new(),
             field_due: BTreeSet::new(),
+            element_log: Default::default(),
             watches: HashMap::new(),
             blocked: Default::default(),
             journal_keys: None,
@@ -234,8 +237,18 @@ impl Db {
         }
     }
     pub fn store(&mut self, k: &Bytes, v: Object, until: Option<i64>) {
+        self.store_elements(k, v, until, None);
+    }
+    fn store_elements(
+        &mut self,
+        k: &Bytes,
+        v: Object,
+        until: Option<i64>,
+        fields: Option<&[Bytes]>,
+    ) {
         self.capture(k);
         self.resize_key(k, Some(&v));
+        self.record_elements(k, Some(&v), fields);
         if let Some(old) = self.get(k).and_then(Object::first_field_deadline) {
             self.field_due.remove(&(old, k.clone()));
         }
@@ -253,7 +266,10 @@ impl Db {
                 },
             );
         }
-        self.data.put(k.clone(), v);
+        let revision = self.data.append(k.clone(), Some(v.clone()));
+        self.data
+            .entries
+            .insert(k.clone(), crate::Entry { revision, value: v });
         self.record_access(k);
     }
     fn update(&mut self, k: &Bytes, v: Object) {
@@ -267,18 +283,20 @@ impl Db {
     }
     pub(super) fn delete(&mut self, k: &Bytes) -> bool {
         self.resize_key(k, None);
-        if self.transaction.is_some() && self.data.entries.contains_key(k) {
+        if self.data.entries.contains_key(k) {
             self.capture(k);
+            self.record_elements(k, None, None);
         }
         if let Some(old) = self.get(k).and_then(Object::first_field_deadline) {
             self.field_due.remove(&(old, k.clone()));
         }
-        if self.data.take(k).is_none() {
+        if self.data.entries.remove(k).is_none() {
             return false;
         }
         if self.transaction.is_none() {
             self.heat.remove(k);
         }
+        self.data.append(k.clone(), None);
         self.set_deadline(k, None);
         self.changed(k);
         if let Some(keys) = &mut self.journal_keys {
@@ -388,6 +406,7 @@ impl Db {
                     Reply::Int(self.data.revision as i64),
                 ]))
             }
+            Rvelemrev | Rvelemsnapshot | Rvelemchanges => self.element_command(op, a),
             Hexpire | Hpexpire | Hexpireat | Hpexpireat | Httl | Hpttl | Hexpiretime
             | Hpexpiretime | Hpersist | Hgetex | Hsetex | Hgetdel => self.field_command(op, a, now),
             Xadd | Xlen | Xrange | Xrevrange | Xdel | Xtrim | Xsetid | Xgroup | Xinfo | Xread
@@ -759,7 +778,7 @@ impl Db {
                     hash.set_expiry(&p[0], None);
                     added += i64::from(hash.values.insert(p[0].clone(), p[1].clone()).is_none());
                 }
-                self.store_hash(k, hash);
+                self.store_hash(k, hash, &a[1..]);
                 Ok(if op == Hmset {
                     Reply::ok()
                 } else {
@@ -775,13 +794,13 @@ impl Db {
                     .checked_add(integer(&a[2])?)
                     .ok_or(INTEGER)?;
                 hash.values.insert(a[1].clone(), next.to_string().into());
-                self.store_hash(k, hash);
+                self.store_hash(k, hash, &a[1..2]);
                 Ok(Reply::Int(next))
             }
             Hdel if a.len() >= 2 => {
                 let n = a[1..].iter().filter(|f| hash.remove(f).is_some()).count() as i64;
                 if n > 0 {
-                    self.store_hash(k, hash);
+                    self.store_hash(k, hash, &a[1..]);
                 }
                 Ok(Reply::Int(n))
             }
@@ -822,7 +841,12 @@ impl Db {
                     if s.is_empty() {
                         self.delete(k);
                     } else {
-                        self.update(k, Object::Set(s));
+                        self.store_elements(
+                            k,
+                            Object::Set(s),
+                            self.deadlines.get(k).copied(),
+                            Some(&a[1..]),
+                        );
                     }
                 }
                 Ok(Reply::Int(n))
