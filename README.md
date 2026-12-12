@@ -135,9 +135,11 @@ The dedicated executable builds with only the `native-server` feature. Each data
 
 ## Performance
 
-On the full 0.4 server, switching off an idle RESP listener changed RVT/2 throughput by **−0.21% to +0.37%** across four loopback workloads. RVT/2 batches carry an atomic commit and per-item revisions. A single GET and a batch of 64 GETs showed different relative results. [Ten paired rounds on five configurations](benches/RVT2.md)
+With 16,384 unrelated keys, two-key cross-shard MGET was **35.52× faster than RC1** in six paired rounds. With only the two requested keys present, the ratio was 0.99×. [Workload and raw results](benches/RVT2.md#two-key-reads-across-local-shards)
 
-For 768-element vectors, runtime-selected AVX2 accelerated the dot product by **6.07× on Linux** and **4.19× on Windows** relative to the portable implementation on each test machine. These figures measure computation on warm data. [Vector measurements](benches/RVT2.md#vector-computation)
+On the full 0.4.0-rc.2 server, switching off an idle RESP listener changed RVT/2 throughput by **-0.61% to +0.27%** across four loopback workloads. [Ten paired rounds on five configurations](benches/RVT2.md)
+
+For 768-element vectors, runtime-selected AVX2 accelerated the dot product by **6.06× on Linux** and **4.15× on Windows** relative to the portable implementation on each test machine. These figures measure computation on warm data. [Vector measurements](benches/RVT2.md#vector-computation)
 
 ### Earlier comparisons with other servers
 
@@ -162,7 +164,7 @@ At 128 connections and depth 64, RC3 reached **2,985,292 SET/s and 3,460,802 GET
 
 ## Redis compatibility
 
-The first 0.4.0-rc.1 run matched **1,791 of 2,288 passing Redis 8.0.4 assertions (78.28%)**. The 13 dedicated comparison suites passed on each of Redis 8.0.4 and 8.10.5. The [verification report](VERIFICATION.md) separates the initial run, rechecks and known gaps.
+The 0.4.0-rc.2 external run matched **2,200 of 2,288 passing Redis 8.0.4 assertions (96.15%)**. Only 39 of the 93 units produced reference passes. Both Redis 8.0.4 and 8.10.5 passed 14 dedicated comparison suites each. The [verification report](VERIFICATION.md) explains the scope, repeat runs and remaining differences.
 
 RC5 matched **1,794 of 2,288 passing Redis 8.0.4 assertions (78.41%)** in the 93-unit external run, up from 582 on RC4. The runner counted matching test names within each unit. Only 39 units produced reference passes. This measures the selected tests and does not establish full drop-in compatibility. All 13 separate comparison suites passed against both Redis 8.0.4 and 8.10.5. [Results and limitations](VERIFICATION.md#official-redis-functional-tests) · [Command guide](SERVER.md#redis-compatibility)
 

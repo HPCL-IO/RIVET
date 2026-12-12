@@ -1,5 +1,65 @@
 # Compatibility and verification
 
+## RIVET 0.4.0-rc.2
+
+Product `fcd86b83` was built on both platforms. Verification revision `16ad246d` updates only the snapshot fixture. The test opens two loopback connections before SAVE and sets a temporary writer delay so a 50 ms polling interval can observe concurrent reads on fast storage. The separate RSS measurement keeps the default writer settings. The [cluster fixture](tests/verify_cluster.py) distinguishes an invalid request without an epoch from a revision conflict with a valid epoch. [Artifact digests, integration suites, dependency list and Redis results](tests/results/release-fcd86b83.json)
+
+| Platform | Rust tests passed | Opt-in measurements skipped | Integration suites passed | Clippy with warnings denied |
+|---|---:|---:|---:|---|
+| Linux x86-64 | 94 | 2 | 38 | Pass |
+| Windows x64 | 93 | 2 | 29 | Pass |
+
+The Linux build also tested the kernel, codec and dedicated executable separately. Its standalone dependency tree excludes the Redis dispatch layer, both legacy codecs, scripting runtimes and TLS stack. It includes ring for SHA-256. Both hosts ran the vector measurement separately from the normal tests. See the [protocol, cluster and vector results](benches/RVT2.md).
+
+### Native behavior
+
+- [Durable storage](tests/verify_native_persistence.py) covered acknowledgement after synchronization, exclusive directory ownership, abrupt process loss, reassignment of database owners, seven torn journal tails, detection of complete corrupt records, checkpoint replacement, changing history length and fault handling. An open destination file blocked checkpoint replacement on Windows during development. Repeating this test on both platforms passed after closing the old handle under the directory lock.
+- [Access checks](tests/verify_native_access.py) covered revocation during an open session, policy reload failure, tenant isolation, database grants and compatibility with existing command permissions. [Shared access](tests/verify_rvt2.py) and [replication](tests/verify_rvt2_replication.py) tested visibility across protocols and followers.
+- Three local primaries exercised mixed operations, simultaneous guarded commits, one feed revision for a coordinated decision, memory rejection, reads of 2, 64 and 65 items, denied and migrating keys, atomic transfer and encrypted restart. This fixture runs multiple shards in one process. It does not simulate independent host loss.
+- [MIGRATE](tests/verify_migrate.py), [background rewrite](tests/verify_aof_rewrite.py), [shutdown](tests/verify_shutdown.py), [replica disconnection](tests/verify_replica_stale.py), [expiry while paused](tests/verify_pause_expiry.py) and [consumer groups](tests/verify_stream_groups.py) ran on both platforms. Linux also tested live TLS identity and trust rotation, socket handoff and a stock Redis follower.
+- Four additional Linux suites checked [migration and rollback](tests/verify_migration.py) with Redis 8.0.4, [encrypted background snapshots](tests/verify_background_save.py), [regional convergence](tests/verify_regions.py) after partition and replay, and [fragmented requests](tests/verify_fragmented.py). The Windows build also passed the snapshot, regional and fragmentation checks. The last suite verified 7,804 replies on Linux and 3,902 on Windows with polling set to zero and 300 microseconds. Linux used both a small and the default TCP maximum segment size.
+
+### Redis 8 comparisons
+
+Both reference servers passed all 14 dedicated comparisons. Ten data suites matched **9,671 replies on Redis 8.0.4** and **9,753 on Redis 8.10.5**, including 24 HyperLogLog responses per protocol per server. Each version also passed 44 sorted-set storage transitions plus the client tracking, functions and wire suites. The approximate vector index recovered 238 of 240 exact neighbors on each reference workload.
+
+The [93-unit Redis 8.0.4 external run](tests/results/redis-8.0.4-fcd86b83.json) matched **2,200 of 2,288 reference passes (96.15%)**. Each unit starts with fresh servers and has a 120-second timeout. The [runner](tests/upstream_matrix.py) counts matching passing names within each unit, preserving duplicate names. A unit can stop early with an error after partial success. Only 39 units produced passing reference cases. Of those, 28 matched every reference pass. The 54 units with zero reference passes contribute no evidence of compatibility. This metric covers observed names in the external test mode and cannot quantify command coverage.
+
+| Unit | RC1 matches | RC2 matches | RC2 reference passes |
+|---|---:|---:|---:|
+| Scripting | 45 | 307 | 307 |
+| Functions | 93 | 96 | 96 |
+| Stream consumer groups | 43 | 62 | 62 |
+| Streams | 77 | 82 | 82 |
+| MULTI | 42 | 60 | 60 |
+| Geo | 63 | 64 | 64 |
+| DUMP | 5 | 13 | 13 |
+| INFO KEYSIZES | 0 | 17 | 17 |
+| Introspection | 2 | 29 | 39 |
+| Sorted sets | 320 | 322 | 324 |
+
+A [paired repeat of CLI and string tests](tests/results/redis-8.0.4-fcd86b83-recheck.json) used the original RC1 and RC2 server binaries in separate containers. The CLI reported 41 matches out of 51 on both servers. Earlier development builds incorrectly exposed the Rivet product release as the Redis interface version. The fixed server identifies itself as Rivet and reports 8.0.0 in the compatibility field. Both version-sensitive command hint tests passed. The string rerun reported 81 of 82 on RC1 and 80 of 82 on RC2. The 1 ms TTL boundary has varied across runs. The figures above retain the first full run on the packaged binary.
+
+### Remaining differences in the external run
+
+The following units account for the 88 unmatched reference passes. Some cases never ran after a previous command stopped the unit.
+
+| Unit | Unmatched | Observed difference |
+|---|---:|---|
+| Tracking | 26 | The fixture relies on a SETBIT temporarily exceeding maxmemory before eviction on the next read. RIVET rejects the oversized write before publication. |
+| HyperLogLog | 13 | A malformed sparse value above 32 MiB exceeds the 16 MiB frame limit and the connection closes. |
+| Interactive CLI | 10 | Subscription mode and changing the diskless replication setting differ. |
+| SLOWLOG | 11 | Changing masteruser at runtime stops the fixture. |
+| Introspection | 10 | The configured listening port cannot be changed at runtime. |
+| Latency | 6 | A script with a million SADD calls reaches the configured invocation deadline. |
+| List | 4 | Blocked operation propagation, dirty counters and a list encoding transition differ. |
+| Expiration | 3 | Expiration propagation and transaction boundaries differ on the Redis replica stream. |
+| Sorted sets | 2 | Encoding after DEBUG RELOAD and blocked pop propagation differ. |
+| Query buffer | 1 | The server grows the input allocation as bytes arrive. |
+| String | 2 | The reference harness enables a trimming assertion only under jemalloc. The GETEX PXAT timing check observed 10,001 ms against a 10,000 ms upper bound. |
+
+The set unit matched all 107 reference passes but later stopped on a fixture-only save delay. The supported Redis follower mode uses full SYNC. Native followers provide revision-based partial synchronization. See the [server limits](SERVER.md#redis-compatibility) before deployment.
+
 ## RIVET 0.4.0-rc.1
 
 The measured production revision is `2fd7e595`. A subsequent test-only move in `e3d35627` put topology tests below the platform declarations to satisfy Windows Clippy. The distribution carries the reports and an additional cluster check. [Binary hashes, commands and test summaries](tests/results/release-2fd7e595.json)

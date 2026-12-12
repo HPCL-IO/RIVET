@@ -1,4 +1,23 @@
-# RIVET 0.4.0-rc.1
+# RIVET 0.4.0-rc.2
+
+The dedicated [RVT/2 server](NATIVE.md) can now keep its data and database epochs across restarts. Set `RIVET_NATIVE_DATA_DIR` to an empty directory for the first launch. Each database has a journal and periodic checkpoints. A write is acknowledged after the journal has been synchronized to disk. The default remains in-memory operation. Keep separate storage directories for the dedicated and full servers.
+
+The full server accepts [coordinated RVT/2 batches](RVT2.md#coordinated-batches) across its local shards. Use `Client::cluster_batch` or `rivet-cli --rvt2 --cluster`. The existing batch remains scoped to one database on one owner. Check the recorded revisions before repeating a counter increment if the connection drops during a commit. The full server can keep serving existing RESP2, RESP3 and RVT/1 clients against the same data, or start with `RIVET_RESP=off`.
+
+Both servers support [explicit native grants](ACCESS.md) through `RIVET_NATIVE_ACCESS_FILE`. On the full server existing account authentication and tenant boundaries still apply. Without a separate policy, existing command permissions supply the corresponding native grants.
+
+## Upgrading
+
+Redis clients that read INFO SERVER now see the target interface version 8.0.0 in `redis_version`. Use `rivet_version` for the installed release and `server_name` for the product. This lets redis-cli keep its versioned command hints.
+
+- Review Lua budgets. Invocation defaults change from 100 ms and 16 MiB to 1,500 ms and 64 MiB. Use `CONFIG SET rivet-script-timeout-ms 100 rivet-script-heap-bytes 16777216` to restore the previous limits. Library loading retains the previous limits.
+- Enable administrative shutdown only on a single-namespace standalone server that needs it. Set `RIVET_ENABLE_SHUTDOWN=1` and restrict permission to trusted administrators. Outgoing MIGRATE transfers require a destination in `RIVET_MIGRATE_TARGETS` and a trusted transport.
+- Plan space for the compact baseline created by BGREWRITEAOF. The main effects journal keeps its history and backup offsets. Keep existing rotation and retention procedures.
+- Review the [compatibility results](VERIFICATION.md) and [paired measurements](benches/RVT2.md). In particular, the full server enforces a 16 MiB frame limit and validates memory admission before publishing writes.
+
+This distribution is local. It includes the two servers, CLI, static C library, sources and Linux OCI image.
+
+## RIVET 0.4.0-rc.1
 
 The native listener now accepts RVT/2 alongside RVT/1. The new protocol carries ordered, atomic batches for one database, with an optional epoch and a revision guard per item. GET, PUT, DELETE, ADD and DOT use a common [typed execution kernel](LIBRARY.md#typed-binary-tables). The wire codec can borrow large response payloads during scatter/gather writes. Dense binary32 dot products select an AVX2 path on compatible x86-64 systems and keep the portable reduction order.
 

@@ -98,7 +98,7 @@ Build and verify local binary distributions and the OCI archive with the steps i
 The release includes a Linux amd64 OCI image with the two static executables. For a rootless instance, run from a directory containing the OCI archive and the two files from `deploy/`:
 
 ~~~sh
-podman load -i rivet-0.4.0-rc.1-linux-amd64.oci.tar
+podman load -i rivet-0.4.0-rc.2-linux-amd64.oci.tar
 mkdir -p ~/.config/containers/systemd
 cp rivet.container rivet-data.volume ~/.config/containers/systemd/
 systemctl --user daemon-reload
@@ -109,6 +109,8 @@ podman exec systemd-rivet /usr/bin/rivet-cli PING
 The container is hardened out of the box: it runs read-only as UID 65532 with all capabilities dropped and `NoNewPrivileges`. The named volume holds the snapshot and its lock, so data survives container restarts. The unit uses host networking and the default loopback listeners; set addresses and credentials per host to expose a port beyond it. The image was tested with Podman 5.7.0, including recovery of a key from the named volume after stop and start, and the Quadlet 5.4.2 generator produced both user systemd services from the supplied files. The unit format is described in the [Podman Quadlet manual](https://docs.podman.io/en/latest/markdown/podman-systemd.unit.5.html).
 
 ## Redis compatibility
+
+`INFO SERVER` distinguishes `server_name:rivet` and the actual `rivet_version` from `redis_version:8.0.0`, the target interface for Redis clients. The latter controls version-based command discovery, including redis-cli argument hints. The Redis source identifier is zero because the server runs Rivet code. Check command support and the [measured differences](VERIFICATION.md) before relying on a feature.
 
 RESP2 and RESP3 support binary bulk arguments, pipelined requests, typed replies, connection authentication, HELLO negotiation and 16 logical databases. Both protocol adapters execute the same operations. `COMMAND INFO <name>` reports the available commands.
 

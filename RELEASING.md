@@ -1,6 +1,6 @@
 # Local release packaging
 
-Build Windows and Linux from the same committed revision. For 0.4.0-rc.1 the binary revision is `2fd7e595` and the measurement file is `release-2fd7e595.json`. Package from the subsequent distribution commit containing the reports. Use the Rust version in the CI workflow, Python 3.12 or later and the native C and CMake toolchain required by the server dependencies. On Linux, install the static C and C++ runtime archives for the target. A Debian Rust build image includes these archives.
+Build Windows and Linux from the same committed revision. For 0.4.0-rc.2 the binary revision is `fcd86b83` and the measurement file is `release-fcd86b83.json`. Package from the subsequent distribution commit containing the reports. Use the Rust version in the CI workflow, Python 3.12 or later and the native C and CMake toolchain required by the server dependencies. On Linux, install the static C and C++ runtime archives for the target. A Debian Rust build image includes these archives.
 
 ## Windows x64
 
@@ -60,10 +60,10 @@ The RC2, RC3 and RC4 Linux archives and OCI images use a profile-guided server. 
 
 ## Assemble and run
 
-Make both binary directories available on the packaging host. For 0.4.0-rc.1, set `MEASUREMENTS` to the filename of the release verification report committed under `tests/results/`. From the distribution revision run these commands, substituting the local paths.
+Make both binary directories available on the packaging host. For 0.4.0-rc.2, set `MEASUREMENTS` to the filename of the release verification report committed under `tests/results/`. From the distribution revision run these commands, substituting the local paths.
 
 ```sh
-VERSION=0.4.0-rc.1
+VERSION=0.4.0-rc.2
 PACKAGE="output/rivet-$VERSION"
 python tools/release.py --windows /path/to/windows/release --linux /path/to/linux/release --out "$PACKAGE"
 python tests/verify_release.py --out "$PACKAGE" --measurements "${MEASUREMENTS:?set the report filename}" --cc cc --podman podman
@@ -71,7 +71,7 @@ python tests/verify_release.py --out "$PACKAGE" --measurements "${MEASUREMENTS:?
 
 The source ZIP takes every file from the committed Git tree. Both binary distributions include the deployment directories, gateways, high-availability tools, language clients, embedded C header and static library, migration helpers and operator scripts. The benchmark guides, drivers, raw measurements and compatibility reports accompany the binaries. Linux retains the Git executable bit on shipped scripts. `SOURCE-REVISION` records the Git commit. The OCI image carries the same revision label. The version comes from the root Cargo package.
 
-The verifier compares each executable and static C library with its platform's `artifacts_sha256` map in the measurement report. For 0.4.0-rc.1 these maps cover eight artifacts. Each binary archive also includes `BINARY-SHA256SUMS` with paths relative to its root. On Linux, extract the archive and run `sha256sum -c BINARY-SHA256SUMS`. The packaging command accepts an existing identical distribution and refuses to replace differing files.
+The verifier compares each executable and static C library with its platform's `artifacts_sha256` map in the measurement report. For 0.4.0-rc.2 these maps cover eight artifacts. Each binary archive also includes `BINARY-SHA256SUMS` with paths relative to its root. On Linux, extract the archive and run `sha256sum -c BINARY-SHA256SUMS`. The packaging command accepts an existing identical distribution and refuses to replace differing files.
 
 The packager checks the executable formats, static runtime requirements and archive contents. It rejects the packaging user's home path in UTF-8 and UTF-16 executable data. For a build performed elsewhere, pass `--exclude-build-path PATH` for each additional private checkout, dependency or target directory. It stages its files before placing them in the output directory and writes the SHA-256 manifest last. Use a separate output directory for each release revision. Archive timestamps are fixed, so repeated packaging with the same inputs and compression tools produces the same checksums.
 

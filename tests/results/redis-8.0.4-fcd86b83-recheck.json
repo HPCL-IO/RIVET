@@ -1,0 +1,103 @@
+{
+  "mode": "CLI and string units repeated on each original binary in isolated containers. Hashes cover sorted matching test names with duplicates, one UTF-8 name and LF per line.",
+  "runs": {
+    "2fd7e595": {
+      "upstream": "0ebb3381cd146c45f4ea14d5999d257a1649221d",
+      "rivet_revision": "2fd7e595",
+      "units": {
+        "integration/redis-cli": {
+          "redis": {
+            "exit": 0,
+            "ok": 51,
+            "err": 0,
+            "skip": 0,
+            "ignore": 1,
+            "exception": null
+          },
+          "rivet": {
+            "exit": 1,
+            "ok": 41,
+            "err": 1,
+            "skip": 0,
+            "ignore": 0,
+            "exception": "Executing test client: ERR value is not an integer or out of range."
+          },
+          "matching_passes": 41,
+          "matched_test_names_sha256": "271faca999f55451aa7efafb2d23546a2b4e7e4f972b358e0ba8d4dca48c4b50"
+        },
+        "unit/type/string": {
+          "redis": {
+            "exit": 0,
+            "ok": 82,
+            "err": 0,
+            "skip": 0,
+            "ignore": 0,
+            "exception": null
+          },
+          "rivet": {
+            "exit": 0,
+            "ok": 81,
+            "err": 0,
+            "skip": 0,
+            "ignore": 0,
+            "exception": null
+          },
+          "matching_passes": 81,
+          "matched_test_names_sha256": "5edde4087e56c1a1d8941db3f23398d4db7009adc0d2f408c2d2962e0a87d61a"
+        }
+      },
+      "baseline_passes": 133,
+      "matching_passes": 122,
+      "server_sha256": "f29c9f6f2a05347364d1a7d94d17177558115c5df578c09dd3e3ebc13028c3d4"
+    },
+    "fcd86b83": {
+      "upstream": "0ebb3381cd146c45f4ea14d5999d257a1649221d",
+      "rivet_revision": "fcd86b83",
+      "units": {
+        "integration/redis-cli": {
+          "redis": {
+            "exit": 0,
+            "ok": 51,
+            "err": 0,
+            "skip": 0,
+            "ignore": 1,
+            "exception": null
+          },
+          "rivet": {
+            "exit": 1,
+            "ok": 41,
+            "err": 1,
+            "skip": 0,
+            "ignore": 0,
+            "exception": "Executing test client: ERR CONFIG SET failed (possibly related to argument 'repl-diskless-sync') - value is not an integer or out of range."
+          },
+          "matching_passes": 41,
+          "matched_test_names_sha256": "271faca999f55451aa7efafb2d23546a2b4e7e4f972b358e0ba8d4dca48c4b50"
+        },
+        "unit/type/string": {
+          "redis": {
+            "exit": 0,
+            "ok": 82,
+            "err": 0,
+            "skip": 0,
+            "ignore": 0,
+            "exception": null
+          },
+          "rivet": {
+            "exit": 1,
+            "ok": 80,
+            "err": 1,
+            "skip": 0,
+            "ignore": 0,
+            "exception": null
+          },
+          "matching_passes": 80,
+          "matched_test_names_sha256": "32b7da0d30e206e0952aeb6920f90f90a5520e13d631d33fad36ac7b4331a99f"
+        }
+      },
+      "baseline_passes": 133,
+      "matching_passes": 121,
+      "server_sha256": "bb1ea0b85d5c6ecf3e6063e4d0daf2f3055bf1e4e9fc1e8235487b8032ca30ec"
+    }
+  }
+}
