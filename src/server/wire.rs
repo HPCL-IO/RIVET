@@ -341,7 +341,21 @@ commands!(
     Topkcount = "TOPK.COUNT",
     Topkquery = "TOPK.QUERY",
     Topklist = "TOPK.LIST",
-    Topkinfo = "TOPK.INFO"
+    Topkinfo = "TOPK.INFO",
+    Tdigestcreate = "TDIGEST.CREATE",
+    Tdigestreset = "TDIGEST.RESET",
+    Tdigestadd = "TDIGEST.ADD",
+    Tdigestmerge = "TDIGEST.MERGE",
+    Tdigestmin = "TDIGEST.MIN",
+    Tdigestmax = "TDIGEST.MAX",
+    Tdigestinfo = "TDIGEST.INFO",
+    Tdigestrank = "TDIGEST.RANK",
+    Tdigestrevrank = "TDIGEST.REVRANK",
+    Tdigestbyrank = "TDIGEST.BYRANK",
+    Tdigestbyrevrank = "TDIGEST.BYREVRANK",
+    Tdigestquantile = "TDIGEST.QUANTILE",
+    Tdigestcdf = "TDIGEST.CDF",
+    Tdigesttrimmedmean = "TDIGEST.TRIMMED_MEAN"
 );
 #[derive(Clone, Debug)]
 pub struct Request {

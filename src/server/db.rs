@@ -415,6 +415,9 @@ impl Db {
             | Cfinsertnx | Cfinfo | Cfscandump | Cfloadchunk | Cfcompact => {
                 self.cuckoo_command(op, a)
             }
+            Tdigestcreate | Tdigestreset | Tdigestadd | Tdigestmerge | Tdigestmin | Tdigestmax
+            | Tdigestinfo | Tdigestrank | Tdigestrevrank | Tdigestbyrank | Tdigestbyrevrank
+            | Tdigestquantile | Tdigestcdf | Tdigesttrimmedmean => self.digest_command(op, a, now),
             Topkreserve | Topkadd | Topkincrby | Topkcount | Topkquery | Topklist | Topkinfo => {
                 self.topk_command(op, a)
             }

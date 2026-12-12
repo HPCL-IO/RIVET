@@ -3,6 +3,7 @@ use imbl::Vector;
 pub(super) mod bloom;
 pub(super) mod countmin;
 pub(super) mod cuckoo;
+pub(super) mod digest;
 pub(super) mod topk;
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -11,6 +12,7 @@ pub(in crate::server) enum Sketch {
     CountMin(countmin::CountMin),
     Cuckoo(cuckoo::Cuckoo),
     TopK(topk::TopK),
+    Digest(digest::Digest),
 }
 impl Sketch {
     pub(super) fn name(&self) -> &'static str {
@@ -19,6 +21,7 @@ impl Sketch {
             Self::CountMin(_) => "CMSk-TYPE",
             Self::Cuckoo(_) => "MBbloomCF",
             Self::TopK(_) => "TopK-TYPE",
+            Self::Digest(_) => "TDIS-TYPE",
         }
     }
     pub(super) fn reply(&self) -> Reply {
@@ -27,6 +30,7 @@ impl Sketch {
             Self::CountMin(s) => s.info(),
             Self::Cuckoo(s) => s.info(),
             Self::TopK(s) => s.info(),
+            Self::Digest(s) => s.info(),
         }
     }
 }
