@@ -545,6 +545,87 @@ fn field<const NATIVE: bool>(buf: &[u8], pos: &mut usize) -> io::Result<Option<R
     Ok(Some(range))
 }
 
+pub(crate) struct StringFrame {
+    pub(crate) key: Range<usize>,
+    pub(crate) value: Option<Range<usize>>,
+    pub(crate) end: usize,
+}
+
+impl StringFrame {
+    pub(crate) fn take(self, buf: &mut BytesMut) -> Request {
+        let frame = buf.split_to(self.end).freeze();
+        match self.value {
+            Some(value) => {
+                let key = frame.slice(self.key);
+                Request {
+                    op: Op::Set,
+                    args: smallvec::smallvec![key, last_field(frame, value)],
+                }
+            }
+            None => Request {
+                op: Op::Get,
+                args: smallvec::smallvec![last_field(frame, self.key)],
+            },
+        }
+    }
+}
+
+#[inline]
+fn last_field(mut frame: Bytes, field: Range<usize>) -> Bytes {
+    if field.is_empty() {
+        return Bytes::new();
+    }
+    frame.truncate(field.end);
+    frame.advance(field.start);
+    frame
+}
+
+#[inline]
+fn string_fields<const NATIVE: bool>(
+    input: &[u8],
+    mut pos: usize,
+    set: bool,
+) -> io::Result<Option<StringFrame>> {
+    let Some(key) = field::<NATIVE>(input, &mut pos)? else {
+        return Ok(None);
+    };
+    let value = if set {
+        let Some(value) = field::<NATIVE>(input, &mut pos)? else {
+            return Ok(None);
+        };
+        Some(value)
+    } else {
+        None
+    };
+    Ok(Some(StringFrame {
+        key,
+        value,
+        end: pos,
+    }))
+}
+
+#[inline]
+pub(crate) fn string_frame(input: &[u8], native: bool) -> io::Result<Option<StringFrame>> {
+    if native {
+        return match input.first_chunk::<3>() {
+            Some(&[op, 0, 1]) if op == Op::Get as u8 => string_fields::<true>(input, 3, false),
+            Some(&[op, 0, 2]) if op == Op::Set as u8 => string_fields::<true>(input, 3, true),
+            _ => Ok(None),
+        };
+    }
+    let Some(h) = input.first_chunk::<13>() else {
+        return Ok(None);
+    };
+    if h[0] != b'*' || &h[2..8] != b"\r\n$3\r\n" || &h[11..] != b"\r\n" {
+        return Ok(None);
+    }
+    match h[1] {
+        b'2' if h[8..11].eq_ignore_ascii_case(b"GET") => string_fields::<false>(input, 13, false),
+        b'3' if h[8..11].eq_ignore_ascii_case(b"SET") => string_fields::<false>(input, 13, true),
+        _ => Ok(None),
+    }
+}
+
 fn framed<const NATIVE: bool>(
     buf: &mut BytesMut,
     mut pos: usize,
@@ -586,7 +667,7 @@ fn framed<const NATIVE: bool>(
         op = Op::parse(name);
         op == Op::Unknown && name.contains(&b'.')
     });
-    let mut frame = buf.split_to(pos).freeze();
+    let frame = buf.split_to(pos).freeze();
     let mut args = smallvec::SmallVec::with_capacity(count + usize::from(extension.is_some()));
     if let Some(r) = extension {
         op = Op::Rvextension;
@@ -598,18 +679,19 @@ fn framed<const NATIVE: bool>(
             .map(|&(start, end)| frame.slice(start as usize..end as usize)),
     );
     if let Some(r) = last {
-        if r.is_empty() {
-            args.push(Bytes::new());
-        } else {
-            frame.truncate(r.end);
-            frame.advance(r.start);
-            args.push(frame);
-        }
+        args.push(last_field(frame, r));
     }
     Ok(Some(Request { op, args }))
 }
 
 pub fn request(buf: &mut BytesMut, native: bool) -> io::Result<Option<Request>> {
+    if let Some(frame) = string_frame(buf, native)? {
+        return Ok(Some(frame.take(buf)));
+    }
+    general_request(buf, native)
+}
+
+pub(crate) fn general_request(buf: &mut BytesMut, native: bool) -> io::Result<Option<Request>> {
     if native {
         let Some(&[code, high, low]) = buf.first_chunk() else {
             return Ok(None);

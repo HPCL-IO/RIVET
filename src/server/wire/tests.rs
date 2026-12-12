@@ -100,3 +100,40 @@ fn empty_final_arguments_release_the_receive_allocation() {
         assert!(input.try_reclaim(4096));
     }
 }
+
+#[test]
+fn string_frames_match_the_general_decoder_at_every_boundary() {
+    for (native, frame) in [
+        (false, b"*2\r\n$3\r\nGeT\r\n$4\r\nk\0\r\n\r\n".as_slice()),
+        (false, b"*3\r\n$3\r\nsET\r\n$0\r\n\r\n$3\r\n\xff\0v\r\n"),
+        (true, b"\x02\0\x01\0\0\0\x01k"),
+        (true, b"\x03\0\x02\0\0\0\x03a\0b\0\0\0\0"),
+    ] {
+        for end in 0..frame.len() {
+            assert!(string_frame(&frame[..end], native).unwrap().is_none());
+            assert!(
+                general_request(&mut BytesMut::from(&frame[..end]), native)
+                    .unwrap()
+                    .is_none()
+            );
+        }
+        let mut input = BytesMut::from(frame);
+        input.extend_from_slice(b"next");
+        let mut reference = input.clone();
+        let bounds = string_frame(&input, native).unwrap().unwrap();
+        let actual = bounds.take(&mut input);
+        let expected = general_request(&mut reference, native).unwrap().unwrap();
+        assert_eq!(actual.op, expected.op);
+        assert_eq!(actual.args, expected.args);
+        assert_eq!(input, reference);
+        assert_eq!(&input[..], b"next");
+    }
+    for frame in [
+        b"*2\r\n$3\r\nGET\r\n$16777216\r\n".as_slice(),
+        b"*3\r\n$3\r\nSET\r\n$1\r\nkxx",
+        b"*3\r\n$3\r\nSET\r\n$1\r\nk\r\n$-2\r\n",
+    ] {
+        assert!(string_frame(frame, false).is_err());
+        assert!(general_request(&mut BytesMut::from(frame), false).is_err());
+    }
+}
