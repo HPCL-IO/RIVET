@@ -59,7 +59,9 @@ The repeated run on revision `e579006` measured the following median requests pe
 
 ## Redis command comparisons
 
-On final optimized revision `5c5d4c0`, nine data suites matched 9,623 replies against Redis 8.0.4 and 9,705 against Redis 8.10.5. The two runs included collections, streams, hash-field expiration, JSON, time series, probabilistic types, vector sets and indexed search. A separate 44 comparisons on each version covered sorted-set encoding thresholds, rollback, replication and configuration recovery. The HNSW fixture returned 238 of the 240 exact nearest neighbors on both runs. [Final counts by family](tests/results/data-5c5d4c0.json) · [First optimized run](tests/results/data-9429519.json) · [Previous release candidate](tests/results/data-9a6b625.json)
+The shipping Windows server at `2d200d0` matched 9,623 replies against Redis 8.0.4 and 9,705 against Redis 8.10.5. The nine data suites included collections, streams, hash-field expiration, JSON, time series, probabilistic types, vector sets and indexed search. A separate 44 comparisons on each version covered sorted-set encoding thresholds, rollback, replication and configuration recovery. The HNSW fixture returned 238 of the 240 exact nearest neighbors on both runs. [Final counts by family](tests/results/data-2d200d0.json) · [Earlier optimized run](tests/results/data-5c5d4c0.json) · [Previous release candidate](tests/results/data-9a6b625.json)
+
+The Windows and Linux workspaces passed 35 Rust tests per platform and Clippy with all features and targets. The packaged Windows executable passed 25 integration scenarios. The profile-guided Linux executable passed seven covering administration, journaling, transactions, memory limits, Lua functions, ACLs and Wasm triggers. Two deterministic tests reproduced a lost expiration event in the previous implementation. Both passed on RC2, and the Windows trigger integration passed five independent repeats. [Release checks and binary hashes](tests/results/release-2d200d0.json)
 
 ## Forkless snapshot memory
 

@@ -1,0 +1,53 @@
+{
+  "version": "0.3.0-rc.2",
+  "source_revision": "2d200d0df980135115d359fa52bd1428d17e40a6",
+  "windows": {
+    "target": "x86_64-pc-windows-msvc",
+    "server_sha256": "9876812eb8e84a33067e50cd6eb1930ccebedb0fde965e6650d6d8877e8a722b",
+    "rust_tests_passed": 35,
+    "clippy_all_features_all_targets": "pass",
+    "integration_passed": [
+      "admin",
+      "triggers",
+      "transactions",
+      "journal",
+      "cluster",
+      "memory",
+      "tenants",
+      "events",
+      "elements",
+      "functions",
+      "acl",
+      "wasm",
+      "tls",
+      "network",
+      "tier",
+      "replication",
+      "regions",
+      "gateway",
+      "memcached",
+      "resp",
+      "tracking",
+      "observability",
+      "cdc",
+      "extensions",
+      "bindings"
+    ]
+  },
+  "linux": {
+    "target": "x86_64-unknown-linux-gnu",
+    "server_build": "static PIE, profile-guided",
+    "server_sha256": "8cf78ee1a9be8ea66930c1bf2a257a39c864c54b00008e4fb8467f71ee6dd03b",
+    "rust_tests_passed": 35,
+    "clippy_all_features_all_targets": "pass",
+    "shipping_server_integration_passed": [
+      "admin",
+      "journal",
+      "transactions",
+      "memory",
+      "functions",
+      "acl",
+      "triggers"
+    ]
+  }
+}
