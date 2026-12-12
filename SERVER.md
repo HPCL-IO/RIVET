@@ -1,4 +1,4 @@
-# RIVET server 0.4.0-rc.2
+# RIVET server 0.4.0-rc.3
 
 The full server accepts RESP2 and RESP3 on port 6379, plus RVT/1 and [RVT/2](RVT2.md) on port 6380. Both ports share the same keys, expirations and revision ring. RVT/1 uses the existing command set. RVT/2 supports atomic, typed batches with a separate protocol and error model. The [standalone server](NATIVE.md), embedded store and HTTP adapter each have their own tables.
 
@@ -98,7 +98,7 @@ Build and verify local binary distributions and the OCI archive with the steps i
 The release includes a Linux amd64 OCI image with the two static executables. For a rootless instance, run from a directory containing the OCI archive and the two files from `deploy/`:
 
 ~~~sh
-podman load -i rivet-0.4.0-rc.2-linux-amd64.oci.tar
+podman load -i rivet-0.4.0-rc.3-linux-amd64.oci.tar
 mkdir -p ~/.config/containers/systemd
 cp rivet.container rivet-data.volume ~/.config/containers/systemd/
 systemctl --user daemon-reload
@@ -109,6 +109,8 @@ podman exec systemd-rivet /usr/bin/rivet-cli PING
 The container is hardened out of the box: it runs read-only as UID 65532 with all capabilities dropped and `NoNewPrivileges`. The named volume holds the snapshot and its lock, so data survives container restarts. The unit uses host networking and the default loopback listeners; set addresses and credentials per host to expose a port beyond it. The image was tested with Podman 5.7.0, including recovery of a key from the named volume after stop and start, and the Quadlet 5.4.2 generator produced both user systemd services from the supplied files. The unit format is described in the [Podman Quadlet manual](https://docs.podman.io/en/latest/markdown/podman-systemd.unit.5.html).
 
 ## Redis compatibility
+
+For existing clients, select the [standalone Redis profile](#runtime-compatibility-settings). The [test report](VERIFICATION.md) lists the Redis versions used for comparisons. Redis Cluster clients can follow MOVED and ASK with the configured primary manifest. The service manages local ownership with ADDSLOTS, ADDSLOTSRANGE, DELSLOTS, DELSLOTSRANGE, FLUSHSLOTS and SETSLOT. It rejects detaching live keys and returns CLUSTERDOWN on incomplete coverage. SAVECONFIG, SET-CONFIG-EPOCH and BUMPEPOCH persist local configuration. Dynamic Redis Cluster membership, gossip and the CLUSTER subcommands MEET, FORGET, REPLICATE, RESET and FAILOVER are outside this model. Standalone FAILOVER has a separate coordination protocol.
 
 `INFO SERVER` distinguishes `server_name:rivet` and the actual `rivet_version` from `redis_version:8.0.0`, the target interface for Redis clients. The latter controls version-based command discovery, including redis-cli argument hints. The Redis source identifier is zero because the server runs Rivet code. Check command support and the [measured differences](VERIFICATION.md) before relying on a feature.
 
@@ -133,7 +135,7 @@ RESP2 and RESP3 support binary bulk arguments, pipelined requests, typed replies
 | Pub/Sub | PUBLISH, SUBSCRIBE, UNSUBSCRIBE, PSUBSCRIBE, PUNSUBSCRIBE, PUBSUB NUMSUB / NUMPAT / CHANNELS |
 | Transactions and scripts | WATCH, UNWATCH, MULTI, EXEC, DISCARD, EVAL, EVALSHA, SCRIPT LOAD / EXISTS / FLUSH / KILL, EVAL_RO, EVALSHA_RO |
 | Function libraries | FUNCTION LOAD / LIST / STATS / DELETE / FLUSH / DUMP / RESTORE / KILL, FCALL, FCALL_RO |
-| Discovery and administration | SCAN, HSCAN, SSCAN, KEYS, DBSIZE, SELECT, FLUSHDB, FLUSHALL, SAVE, LASTSAVE, TIME, INFO, PING, ECHO, QUIT, HELLO, AUTH, CLIENT ID / SETNAME / GETNAME / SETINFO / KILL / PAUSE / UNPAUSE / UNBLOCK / REPLY / TRACKING / TRACKINGINFO, COMMAND / COUNT / INFO |
+| Discovery and administration | SCAN, HSCAN, SSCAN, KEYS, DBSIZE, SELECT, FLUSHDB, FLUSHALL, SAVE, LASTSAVE, TIME, INFO, PING, ECHO, QUIT, HELLO, AUTH, CLIENT ID / SETNAME / GETNAME / SETINFO / KILL / PAUSE / UNPAUSE / UNBLOCK / REPLY / TRACKING / TRACKINGINFO, COMMAND / COUNT / INFO / LIST / DOCS / GETKEYS / GETKEYSANDFLAGS |
 | Diagnostics | CONFIG GET / SET / RESETSTAT / REWRITE, SLOWLOG LEN / GET / RESET, LATENCY LATEST / HISTORY / RESET, MONITOR |
 
 Strings, hash fields, set members, Pub/Sub payloads and keys are binary-safe. SCAN-family commands accept MATCH and COUNT and complete in a single call. Lua 5.1 scripts can call the supported data operations and use KEYS and ARGV. The Lua environment includes `bit`, `cjson` and `cmsgpack`. Invocations default to a 64 MiB heap and a 1,500 ms deadline. Configure `rivet-script-heap-bytes` and `rivet-script-timeout-ms` with CONFIG SET. Use 16777216 and 100 to restore the previous limits. Tenant quotas can further reduce the heap. Library loading retains a separate 16 MiB and 100 ms ceiling. The only OS function is an elapsed-time `os.clock()`. Dynamic chunks run as text in the same restricted environment. A runtime error preserves writes made before the error.
@@ -148,9 +150,35 @@ Set `RIVET_CONFIG` to a dedicated configuration file to persist runtime settings
 
 ### Runtime compatibility settings
 
+Set `RIVET_REDIS_COMPAT=8.0` before starting `rivet-server` to select the standalone Redis 8.0 profile. Leave it unset for the default admission policy. The dedicated `rivet-native` executable has no RESP front end. The full service shares data across transports, so a change made by an authorized Redis client is visible to a native reader. `RIVET_RESP=off` disables the Redis listener on the full service.
+
+| Setting | Default service | Standalone Redis profile |
+|---|---|---|
+| Request limits | 16 MiB frame | RESP bulk up to 512 MiB, query buffer up to 1 GiB |
+| Memory admission | Check the resulting size before publishing a mutation | Check memory before dispatch, including each command in a pipeline |
+| Script timeout at startup | 1,500 ms | 30,000 ms |
+| Listener administration | Startup configuration | An administrator can change `port` and `maxclients` online |
+| Hash field expiry | Eager cleanup on access | Redis field visibility and lazy count semantics |
+
+Use `CONFIG SET proto-max-bulk-len` and `client-query-buffer-limit` to lower RESP limits. Native requests and requests awaiting authentication retain the 16 MiB frame limit. The expanded RESP path excludes clusters and shared tenant routing. Large bulk strings can exceed the capacities of other services, including native reads, replication or a transaction. Size the workload for every endpoint in use.
+
+A listener change binds the replacement before the old socket is closed. An occupied address rejects the configuration change. Existing sessions stay connected after an ordinary port change. Port zero stops new connections, so keep an administrative session open until the listener has been restored. Lowering `maxclients` affects new admissions. `CONFIG REWRITE` saves supported settings to the configured file.
+
+`client-output-buffer-limit` accepts normal, pubsub and replica classes, with slave as an alias. The hard limit closes the connection immediately. The soft limit tracks continuous time over the threshold and resets when output drains. PSYNC accounts for lag behind the byte backlog. Its effective hard limit is at least the backlog size. Transport safety limits still apply.
+
+Linux GNU builds with the `jemalloc` feature report allocator counters through `INFO MEMORY`. `MEMORY MALLOC-STATS` reads the allocator report and `MEMORY PURGE` requests release of unused pages. Allocator statistics include retained revisions and network buffers. The dataset charge uses a separate accounting model.
+
+With `RIVET_REDIS_COMPAT=8.0`, an unrestricted administrator on a single-namespace RESP listener can rotate `requirepass`, `masteruser`, `masterauth`, `tls-key-file-pass` and `tls-client-key-file-pass`. The incoming password belongs to the default ACL user. A configured ACL file retains ownership of its passwords. Replica login changes take effect on the next connection. A TLS key passphrase is checked against the configured key before the new setting takes effect. Encrypted PEM keys use the system `openssl pkey` command and receive the passphrase on standard input.
+
+`CONFIG REWRITE` saves the default user's password digest and the reversible credentials needed for outgoing authentication and key decryption. Protect the configuration and its directory with the service account's permissions. Unix rejects a credential file readable by the group or by other users. The server omits credentials from `CONFIG GET` and redacts sensitive arguments in monitoring and slowlog output.
+
+`client-query-buffer-limit` bounds buffered input. `maxmemory-clients` limits measured connection memory in bytes or as a percentage of `maxmemory`, with a 128 KiB minimum for an active limit. Zero disables the limit. The server closes the largest eligible clients first and honors `CLIENT NO-EVICT ON`. Replication connections are exempt. `repl-backlog-size` controls the Redis byte backlog and the budget for native change history. Shrinking it can require a full synchronization for readers outside the retained window.
+
+In Redis compatibility mode, unencrypted servers with debugging enabled and a configured snapshot use a separate directory named after that snapshot with the suffix `.redis`. `CONFIG GET dir` returns the directory for Redis RDB tools. `DEBUG RELOAD NOSAVE` loads its `dump.rdb`; a regular reload first writes the current dataset there.
+
 `CONFIG SET` accepts Redis compact encoding thresholds for lists, hashes, sets and sorted sets. `list-max-listpack-size` controls packing and `list-compress-depth` keeps the selected number of nodes uncompressed at each end. `DEBUG OBJECT` shows the policy saved on each quicklist. Existing objects can retain a different policy after a configuration change. `HSCAN NOVALUES` returns field names without values.
 
-`UNLINK`, `FLUSHDB ASYNC` and `FLUSHALL ASYNC` detach data before asynchronous reclamation. `lazyfree-lazy-server-del` enables deferred release for server-side deletes. `INFO` reports pending and completed work. `CONFIG RESETSTAT` clears the completed count while queued work remains in progress. RIVET checks the projected size of a write against the memory limit. A write that would still exceed the limit after eviction can fail earlier than on Redis.
+`UNLINK`, `FLUSHDB ASYNC` and `FLUSHALL ASYNC` detach data before asynchronous reclamation. `lazyfree-lazy-server-del` enables deferred release for server-side deletes. `INFO` reports pending and completed work. `CONFIG RESETSTAT` clears the completed count while queued work remains in progress. In the default profile RIVET checks the projected size of a write against the memory limit. A write that would still exceed the limit after eviction can fail earlier than on Redis.
 
 The administrative SHUTDOWN command requires `RIVET_ENABLE_SHUTDOWN=1` on a single-namespace, unclustered server, command permission and unrestricted key access. The default is off. SHUTDOWN closes the connection, drains the listeners, writes a configured final snapshot and synchronizes the journal. SAVE requires a configured snapshot. NOSAVE skips the final snapshot and keeps journal synchronization. A successful request closes the connection without a reply. Verify the process exit code and logs for final storage errors. SHUTDOWN cannot be queued inside MULTI.
 
@@ -187,7 +215,14 @@ A standalone primary with `RIVET_SNAPSHOT` and no fixed `RIVET_JOURNAL` can swit
 
 The active journal continues accepting writes during a rewrite and retains its complete history for point-in-time recovery and incremental backups. Its size can continue to grow. An authorized `DEBUG LOADAOF` on a standalone primary reloads the complete active journal, including writes committed after the background capture. With appendonly disabled it reloads the last published compact baseline. A corrupt source returns an error and preserves the live dataset.
 
-A Redis follower can use legacy `SYNC` on a dedicated RESP2 connection to a standalone primary. The initial Redis RDB must fit the 16 MiB frame and contain supported values. The connection then carries committed changes and heartbeats. Private catalog changes or unrepresentable values require a fresh snapshot. Redis `PSYNC` and offsets for partial resynchronization are unsupported. These readers do not count toward native `WAIT` acknowledgements. See the [stock Redis replica check](tests/verify_redis_sync.py).
+A stock Redis follower can connect to a standalone RESP2 primary using `PSYNC` or legacy `SYNC`. The replication account needs access to all keys and channels. A full synchronization sends a Redis RDB containing the supported public dataset. A returning PSYNC follower supplies its replication ID and the next RESP byte offset. The primary sends `CONTINUE` for bytes it retains and starts a new full copy when the cursor falls outside the backlog. Catalog changes and effects Redis cannot represent invalidate the stream. The default diskless RDB limit is 16 MiB or 512 MiB with the standalone Redis profile. The file-backed RDB transfer requires unencrypted storage.
+
+The Redis byte backlog uses `repl-backlog-size` with a 32 MiB ceiling, independently of revision-based native replication. If an individual RESP frame exceeds the retention budget or the reader falls behind, it reconnects to a fresh snapshot. The primary releases an unused byte backlog after one hour. `INFO replication` reports backlog boundaries and acknowledged offsets. A connected PSYNC reader's `ACK` counts toward `WAIT`. A Redis replica with append-only storage can additionally report `FACK` for `WAITAOF`. Legacy SYNC and snapshot-only downloads contribute no acknowledgements. See the [stock Redis replication checks](tests/verify_redis_psync.py) and [compound and blocking propagation checks](tests/verify_redis_sync.py).
+
+
+With `RIVET_REDIS_COMPAT=8.0`, a standalone Rivet replica can follow a Redis primary via `REPLICAOF host port` or `RIVET_REPLICAOF`. Configure `RIVET_REPL_USER` and `RIVET_REPL_PASSWORD_FILE` for the upstream account. It needs `INFO`, `REPLCONF`, `PSYNC`, and `SYNC` for older primaries. TLS uses the same `RIVET_REPL_TLS_*` settings as native replication. Rivet tries native replication first. When the server reports that it does not recognize RVREPL, Rivet verifies the Redis server identity and primary role before negotiating the Redis stream. The default profile and a pending native failover use the native protocol exclusively.
+
+Rivet validates a length-prefixed RDB and any supplied checksum in a separate dataset before replacing live data. This mode permits up to 512 MiB on the wire and a decoded dataset within 512 MiB or the configured lower `maxmemory`. Individual effect frames and buffered transactions are limited to 16 MiB, with up to 4,096 commands per transaction. Common string, list, hash, set, sorted-set, stream and expiration effects use a deterministic command allowlist. Cross-key SORT under an external ordering pattern, administrative operations and unrecognized module effects are outside this allowlist. An unsupported effect, including an unsupported member of a transaction, disconnects the stream at the last committed offset. `INFO replication` exposes the link status and Redis byte offset. Partial resynchronization preserves the database selection across reconnects. A process restart fetches a full copy. `WAIT` observes applied bytes and `WAITAOF` requires a synchronized local journal. `REPLICAOF NO ONE` promotes the last committed dataset. See the [Redis upstream integration test](tests/verify_redis_upstream.py).
 
 Set `RIVET_JOURNAL` to an append-only file for crash recovery. A new journal takes its initial state from the configured snapshot or starts empty. Once the journal exists, startup recovers from its last complete frame. Each frame records the resulting values, deletions and absolute expiry times of all keys touched by a command, including its transaction, script and any consumers it wakes. Background expirations also enter the journal. Startup discards an incomplete trailing frame and refuses a frame with a bad checksum.
 
@@ -216,6 +251,12 @@ A separate connection transfers an initial cut of all databases, TTLs and functi
 The optional quorum endpoint uses an etcd Raft group to commit RIVET data changes. It serves clients through a separate RESP2 listener. Acknowledged writes survive a single voter failure in a three-member group. [Quorum operation and configuration](ha/README.md).
 
 Regions can accept independent register, counter and set updates with native CRDT documents, then merge their states over RVT/1. [Regional synchronization](ha/REGIONS.md).
+
+#### Coordinated failover
+
+`FAILOVER [TO address port] [TIMEOUT milliseconds]` hands a standalone primary to a directly connected RIVET replica. The address must identify the advertised peer. Both nodes need a snapshot or journal path. The default timeout for reaching a common revision is 60 seconds. While waiting, the primary holds client writes. `FAILOVER ABORT` releases them if the source has not committed the handoff. `INFO replication` reports `master_failover_state`.
+
+The replica first checkpoints or synchronizes its journal at the agreed revision. The primary records its new follower role before sending the promotion decision. The replica records its primary role before accepting writes. Keep the `.failover` file beside the configured snapshot, or beside the journal for a journal-only service. A lost decision can be retried after a reconnect or process restart. If the destination is unreachable after the source commits, the source stays read-only until the destination can recover. A data-loss-forcing promotion and a handoff to a Redis PSYNC reader are unsupported.
 
 ### Committed change journal
 

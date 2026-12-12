@@ -42,10 +42,13 @@ def sha256(path):
     return h.hexdigest()
 
 
-def design(round_index, scenario):
-    arms = list(ARMS)
+def design(round_index, scenario, variants=ARMS):
+    arms = list(variants)
     period, offset = divmod(round_index, len(arms))
-    order = [arms[(offset + scenario + i) % len(arms)] for i in (0, 1, 4, 2, 3)]
+    steps = [0]
+    while len(steps) < len(arms):
+        steps.extend((len(steps) // 2 + 1, -(len(steps) // 2 + 1)))
+    order = [arms[(offset + scenario + i) % len(arms)] for i in steps[:len(arms)]]
     return order[::-1] if period % 2 else order
 
 
@@ -59,7 +62,7 @@ def receive(stream, length):
     return buf
 
 
-def probe(ports, resp):
+def probe_native(ports):
     with socket.create_connection(("127.0.0.1", ports[1]), timeout=1) as sock:
         request_id = 37
         sock.sendall(b"RVT\x02" + struct.pack(">IQHBBHH", 20, request_id, 0, 2, 0, 0, 0))
@@ -68,6 +71,11 @@ def probe(ports, resp):
             raise ValueError("unexpected RVT/2 readiness header")
         if receive(sock, epoch_len + 2)[-2:] != b"\0\0":
             raise ValueError("RVT/2 readiness batch returned items")
+
+
+def probe(ports, resp, native=True):
+    if native:
+        probe_native(ports)
     if resp:
         with socket.create_connection(("127.0.0.1", ports[0]), timeout=1) as sock:
             sock.sendall(b"*1\r\n$4\r\nPING\r\n")
@@ -84,7 +92,7 @@ def arm_env(ports, variant, resp):
         "RIVET_NATIVE_BIND": f"127.0.0.1:{ports[1]}",
         "RIVET_REDIS_BIND": f"127.0.0.1:{ports[0]}",
     }
-    if variant == "full":
+    if variant in ("full", "previous"):
         env.update(TOKIO_WORKER_THREADS="1", RIVET_NETWORK_POLL_US="0", RIVET_NETWORK_BACKEND="tokio")
         if not resp:
             env["RIVET_RESP"] = "off"
@@ -95,20 +103,27 @@ def arm_env(ports, variant, resp):
 
 @contextmanager
 def server(args, arm):
-    variant, protocol, resp = ARMS[arm]
+    variant, protocol, resp = args.arms[arm]
     ports = free_ports(2)
-    binding = arm_env(ports, variant, resp)
+    options = []
+    if variant == "redis":
+        options = ["--bind", "127.0.0.1", "--port", str(ports[0]), "--save", "", "--appendonly", "no"]
+        binding = {}
+    else:
+        binding = arm_env(ports, variant, resp)
+        if arm == "profile-resp":
+            binding["RIVET_REDIS_COMPAT"] = "8.0"
     env = {k: v for k, v in os.environ.items() if not k.startswith(("RIVET_", "TOKIO_", "OTEL_"))}
     with tempfile.TemporaryDirectory(prefix="rivet-wire-") as tmp, tempfile.TemporaryFile() as log:
         proc = subprocess.Popen(
-            ["taskset", "-c", str(args.server_cpu), str(getattr(args, variant))],
+            ["taskset", "-c", str(args.server_cpu), str(getattr(args, variant)), *options],
             cwd=tmp, stdout=log, stderr=subprocess.STDOUT, env={**env, **binding},
         )
         try:
             deadline = time.monotonic() + 15
             while proc.poll() is None and time.monotonic() < deadline:
                 try:
-                    probe(ports, resp)
+                    probe(ports, resp, variant != "redis")
                     break
                 except (ConnectionRefusedError, TimeoutError):
                     time.sleep(0.01)
@@ -151,13 +166,13 @@ def run_sample(args, arm, work, depth):
                 "started_utc": start, "server_affinity": affinity}
 
 
-def summarize(rows, depths):
+def summarize(rows, depths, arms=ARMS, pairs=PAIRS):
     summaries = []
     comparisons = []
     for depth in depths:
         for work in ("get", "set"):
             matching = [r for r in rows if r["depth"] == depth and r["operation"] == work]
-            groups = {arm: [r for r in matching if r["arm"] == arm] for arm in ARMS}
+            groups = {arm: [r for r in matching if r["arm"] == arm] for arm in arms}
             for arm, samples in groups.items():
                 rates = [s["throughput_ops_s"] for s in samples]
                 tails = [s["p99_batch_ns"] for s in samples]
@@ -166,7 +181,7 @@ def summarize(rows, depths):
                                   "throughput_range_ops_s": [min(rates), max(rates)],
                                   "p99_batch_median_ns": statistics.median(tails),
                                   "p99_batch_range_ns": [min(tails), max(tails)]})
-            for label, (lhs, rhs) in PAIRS.items():
+            for label, (lhs, rhs) in pairs.items():
                 paired = []
                 for a, b in zip(groups[lhs], groups[rhs], strict=True):
                     if a["round"] != b["round"]:
@@ -188,11 +203,15 @@ def write_report(path, report):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    for name in ("full", "native", "client"):
+    for name in ("full", "client"):
         p.add_argument("--" + name, required=True, type=Path)
+    mode = p.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--native", type=Path, help="compare all Rivet protocols")
+    mode.add_argument("--redis", type=Path, help="compare the same RESP workload with a private Redis process")
+    p.add_argument("--previous", type=Path, help="previous Rivet release for the RESP comparison")
     p.add_argument("--server-cpu", required=True, type=int)
     p.add_argument("--client-cpu", required=True, type=int)
-    p.add_argument("--revision", required=True, help="Git revision used to build the three executables")
+    p.add_argument("--revision", required=True, help="Git revision used to build the Rivet executables")
     p.add_argument("--rounds", type=int, default=10)
     p.add_argument("--depths", type=int, nargs="+", default=[1, 64])
     p.add_argument("--keys", type=int, default=1024)
@@ -219,7 +238,20 @@ def main():
         p.error(f"output already exists: {args.output}")
     args.output.parent.mkdir(parents=True, exist_ok=True)
     artifacts = {}
-    for name in ("full", "native", "client"):
+    args.arms, pairs = ARMS, PAIRS
+    if args.redis:
+        args.arms = {"full-resp": ARMS["full-resp"], "profile-resp": ARMS["full-resp"],
+                     "redis": ("redis", "resp", True)}
+        pairs = {"profile_vs_default": ("profile-resp", "full-resp"),
+                 "profile_vs_redis": ("profile-resp", "redis"),
+                 "default_vs_redis": ("full-resp", "redis")}
+        if args.previous:
+            args.arms["previous"] = ("previous", "resp", True)
+            pairs["default_vs_previous"] = ("full-resp", "previous")
+            pairs["profile_vs_previous"] = ("profile-resp", "previous")
+    elif args.previous:
+        p.error("--previous requires --redis")
+    for name in sorted({"client", *(arm[0] for arm in args.arms.values())}):
         path = getattr(args, name).resolve(strict=True)
         setattr(args, name, path)
         artifacts[name] = {"file": path.name, "sha256": sha256(path), "size_bytes": path.stat().st_size}
@@ -235,18 +267,20 @@ def main():
                               "clock_ticks_per_second": os.sysconf("SC_CLK_TCK")},
               "settings": {k: v for k, v in vars(args).items() if not isinstance(v, Path)},
               "samples": []}
+    if args.redis:
+        report["redis_version"] = subprocess.check_output([args.redis, "--version"], text=True).strip()
     scenarios = [(w, d) for d in args.depths for w in ("get", "set")]
     write_report(args.output, report)
     for i in range(args.rounds):
         for shift in range(len(scenarios)):
             j = (i + shift) % len(scenarios)
             work, depth = scenarios[j]
-            for pos, arm in enumerate(design(i, j), 1):
+            for pos, arm in enumerate(design(i, j, args.arms), 1):
                 sample = run_sample(args, arm, work, depth)
                 report["samples"].append({**sample, "round": i + 1, "position": pos})
                 write_report(args.output, report)
         print(f"Round {i + 1}/{args.rounds} verified", flush=True)
-    report["summary"], report["paired_comparisons"] = summarize(report["samples"], args.depths)
+    report["summary"], report["paired_comparisons"] = summarize(report["samples"], args.depths, args.arms, pairs)
     report["completed"] = True
     write_report(args.output, report)
 

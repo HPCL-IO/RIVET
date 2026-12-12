@@ -118,82 +118,12 @@ impl Extensions {
             }
         }
     }
-    pub(super) fn info(&self, name: &[u8]) -> Reply {
-        let Some(c) = self.find(name) else {
-            return Reply::Null;
-        };
-        Reply::Array(vec![
-            Reply::Bulk(name.to_ascii_lowercase().into()),
-            Reply::Int(-((c.keys + 1) as i64)),
-            Reply::Array(vec![Reply::text(if c.access == Access::Read {
-                "readonly"
-            } else {
-                "write"
-            })]),
-            Reply::Int(i64::from(c.keys > 0)),
-            Reply::Int(c.keys as i64),
-            Reply::Int(i64::from(c.keys > 0)),
-            Reply::Array(vec![]),
-            Reply::Array(vec![]),
-            Reply::Array(vec![]),
-            Reply::Array(vec![]),
-        ])
-    }
-    pub(super) fn command_list(&self, args: &[Bytes]) -> Reply {
-        let mut names = std::collections::BTreeSet::new();
-        for op in Op::ALL {
-            names.insert(op.name().to_ascii_lowercase());
-        }
-        names.extend(
-            super::acl::STAT_NAMES
-                .iter()
-                .filter(|n| n.contains('|') && super::acl::known(n))
-                .map(|n| n.to_string()),
-        );
-        names.extend(self.commands.keys().cloned());
-        match args {
-            [] => {}
-            [filter, kind, value] if filter.eq_ignore_ascii_case(b"FILTERBY") => {
-                let value = value.to_ascii_lowercase();
-                if kind.eq_ignore_ascii_case(b"PATTERN") {
-                    names.retain(|name| super::db::glob(&value, name.as_bytes()));
-                } else if kind.eq_ignore_ascii_case(b"ACLCAT") {
-                    names.retain(|name| {
-                        super::acl::categories(name)
-                            .iter()
-                            .any(|category| category.as_bytes() == value)
-                    });
-                } else if kind.eq_ignore_ascii_case(b"MODULE") {
-                    names.retain(|name| {
-                        self.commands.contains_key(name)
-                            && name
-                                .split_once('.')
-                                .is_some_and(|(module, _)| module.as_bytes() == value)
-                    });
-                } else {
-                    return Reply::error(super::db::SYNTAX);
-                }
-            }
-            _ => return Reply::error(super::db::SYNTAX),
-        }
-        Reply::Array(
-            names
-                .into_iter()
-                .map(|name| Reply::Bulk(name.into()))
-                .collect(),
-        )
+    pub(super) fn definition(&self, name: &[u8]) -> Option<(Access, usize)> {
+        self.find(name).map(|c| (c.access, c.keys))
     }
 
-    pub(super) fn all_info(&self) -> Vec<Reply> {
-        Op::ALL
-            .iter()
-            .copied()
-            .map(super::command_info)
-            .chain(self.commands.keys().map(|n| self.info(n.as_bytes())))
-            .collect()
-    }
-    pub(super) fn count(&self) -> usize {
-        self.commands.len() + Op::ALL.len()
+    pub(super) fn command_names(&self) -> impl Iterator<Item = &str> {
+        self.commands.keys().map(String::as_str)
     }
 }
 

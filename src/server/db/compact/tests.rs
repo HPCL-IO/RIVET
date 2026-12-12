@@ -42,6 +42,39 @@ fn compact_collections_preserve_logical_snapshots_and_shared_reads() {
 }
 
 #[test]
+fn indexed_set_memory_tracks_snapshots_and_set_operations() {
+    fn check(s: &Members) {
+        assert_eq!(s.encoding(), "hashtable");
+        assert_eq!(
+            s.memory(),
+            64 + s.iter().map(|k| 48 + k.len() as u64).sum::<u64>()
+        );
+    }
+    let limits = Limits {
+        set_entries: 0,
+        set_integers: 0,
+        ..Limits::default()
+    };
+    let mut left = Members::seeded(b"a", 3, limits);
+    for key in ["a", "abcdefgh", "abcdefgh", ""] {
+        left.insert_with(key.into(), limits);
+        check(&left);
+    }
+    let old = left.clone();
+    left.remove(&Bytes::from_static(b"abcdefgh"));
+    check(&left);
+    check(&old);
+    let mut right = left.union(old, limits);
+    right.retain(|k| !k.is_empty());
+    check(&right);
+    let mut restored: Members = bincode::deserialize(&bincode::serialize(&right).unwrap()).unwrap();
+    check(&restored);
+    restored.prepare(limits);
+    check(&restored);
+    assert_eq!(right.memory(), restored.memory());
+}
+
+#[test]
 fn integers_expand_at_signed_boundaries_and_preserve_binary_members() {
     let mut set = Members::new();
     for (v, width) in [

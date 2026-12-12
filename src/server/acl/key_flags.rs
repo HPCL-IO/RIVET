@@ -1,4 +1,4 @@
-pub(super) fn spec_flags(name: &str) -> &'static [&'static [&'static str]] {
+pub(in crate::server) fn spec_flags(name: &str) -> &'static [&'static [&'static str]] {
     match name {
         "append"
         | "hsetnx"
@@ -39,7 +39,8 @@ pub(super) fn spec_flags(name: &str) -> &'static [&'static [&'static str]] {
         | "xgroup|destroy" | "xtrim" | "zrem" | "zremrangebylex" | "zremrangebyrank"
         | "zremrangebyscore" => &[&["RW", "delete"]],
         "msetnx" | "setnx" => &[&["OW", "insert"]],
-        "pfcount" => &[&["RW", "access"]],
+        "move" => &[&["RW", "access", "update"]],
+        "pfdebug" | "pfcount" => &[&["RW", "access"]],
         "pfmerge" => &[&["RW", "access", "insert"], &["RO", "access"]],
         "rename" => &[&["RW", "access", "delete"], &["OW", "update"]],
         "renamenx" => &[&["RW", "access", "delete"], &["OW", "insert"]],

@@ -127,7 +127,13 @@ impl Db {
         }
     }
 
-    pub(super) fn data_command(&mut self, op: Op, a: &[Bytes], now: i64) -> Result<Reply> {
+    pub(super) fn data_command(
+        &mut self,
+        op: Op,
+        a: &[Bytes],
+        now: i64,
+        limit: usize,
+    ) -> Result<Reply> {
         use Op::*;
         if !super::super::arity(op, a.len()) {
             return Err(ARITY);
@@ -148,7 +154,7 @@ impl Db {
                 }
                 let end = offset
                     .checked_add(a[2].len())
-                    .filter(|n| *n <= crate::protocol::MAX_FRAME)
+                    .filter(|n| *n <= limit)
                     .ok_or("ERR string exceeds maximum allowed size")?;
                 let mut value = val.to_vec();
                 value.resize(value.len().max(end), 0);

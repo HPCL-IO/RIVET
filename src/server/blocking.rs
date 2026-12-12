@@ -13,6 +13,12 @@ use std::{
 };
 use tokio::sync::oneshot;
 
+#[derive(Default)]
+pub(super) struct PopEffects {
+    pub revisions: u64,
+    pub commands: Vec<Vec<Bytes>>,
+}
+
 struct Waiter {
     keys: Vec<Bytes>,
     take: Take,
@@ -160,6 +166,7 @@ impl Db {
         now: i64,
         active_expire: bool,
         completed: &mut Vec<(oneshot::Sender<(Reply, u64)>, Reply)>,
+        mut effects: Option<&mut PopEffects>,
     ) {
         while let Some(key) = self.blocked.ready.pop_front() {
             self.blocked.marked.remove(&key);
@@ -191,7 +198,13 @@ impl Db {
                         waiter
                             .keys
                             .iter()
-                            .find_map(|k| self.take_ready(k, &waiter.take, now).transpose())
+                            .find_map(|k| {
+                                let result = self.take_ready(k, &waiter.take, now).transpose()?;
+                                if let (Some(log), Ok(reply)) = (effects.as_deref_mut(), &result) {
+                                    waiter.take.record_pop(log, k, reply);
+                                }
+                                Some(result)
+                            })
                             .map(|result| result.unwrap_or_else(Reply::error))
                     } else {
                         None
@@ -211,6 +224,15 @@ impl Db {
 pub(super) type Completed = Vec<(oneshot::Sender<(Reply, u64)>, Reply)>;
 impl super::Engine {
     pub(super) fn wake_waiters(&mut self, all: bool, selected: usize, now: i64) -> Completed {
+        self.wake_with_effects(all, selected, now, None)
+    }
+    pub(super) fn wake_with_effects(
+        &mut self,
+        all: bool,
+        selected: usize,
+        now: i64,
+        mut effects: Option<&mut PopEffects>,
+    ) -> Completed {
         let start = if all { 0 } else { selected };
         let end = if all { 16 } else { selected + 1 };
         let mut completed = Vec::new();
@@ -226,7 +248,12 @@ impl super::Engine {
                 }
             }
             let index = completed.len();
-            self.dbs[i].serve_blocked(now, self.active_expire, &mut completed);
+            self.dbs[i].serve_blocked(
+                now,
+                self.active_expire,
+                &mut completed,
+                effects.as_deref_mut(),
+            );
             if let Some(before) = before {
                 let result = self.enforce_memory(before);
                 for db in &mut self.dbs {

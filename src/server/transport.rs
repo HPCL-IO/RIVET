@@ -16,6 +16,8 @@ use tokio::{
     time::{self, timeout},
 };
 mod buffers;
+mod listeners;
+pub(super) use listeners::Listeners;
 mod v2;
 #[derive(Clone)]
 pub struct Config {
@@ -82,6 +84,9 @@ impl Default for Config {
 }
 impl Config {
     pub fn validate(&self) -> io::Result<()> {
+        if std::env::var_os("RIVET_REDIS_COMPAT").is_some() && !super::redis_compat() {
+            return Err(io::Error::other("RIVET_REDIS_COMPAT must be 8.0 or unset"));
+        }
         if self.replica.tls_ca.is_none()
             && (self.replica.identity.is_some() || self.replica.tls_name.is_some())
         {
@@ -137,7 +142,7 @@ pub async fn serve_ready(
 }
 
 pub(super) async fn listen_router(
-    cfg: Config,
+    mut cfg: Config,
     tls: Option<ServerTls>,
     router: Arc<Router>,
     shutdown: impl Future<Output = ()>,
@@ -167,9 +172,41 @@ pub(super) async fn listen_router(
         None
     };
     let tls = match tls {
-        Some(settings) => Some(settings.start(stop.subscribe(), &mut tasks).await?),
+        Some(settings) => {
+            let passwords = {
+                let mut engine = router.root.engine.lock();
+                engine.admin.tls_key_path = Some(settings.identity.private_key.clone());
+                engine.admin.tls_key_pass.subscribe()
+            };
+            Some(
+                settings
+                    .start(passwords, stop.subscribe(), &mut tasks)
+                    .await?,
+            )
+        }
         None => None,
     };
+    let mutable = super::redis_compat()
+        && cfg.resp_enabled
+        && cfg.tenants_file.is_none()
+        && !cfg.uring_network
+        && router.root.engine.lock().cluster.is_none()
+        && std::env::var_os("RIVET_HANDOFF_FDS").is_none();
+    let (port, limit) = router.root.engine.lock().admin.configured_listener();
+    if port.is_some() || limit.is_some() {
+        if !mutable {
+            return Err(io::Error::other(
+                "saved listener settings require a standalone Redis compatibility listener",
+            ));
+        }
+        if let Some(port) = port {
+            cfg.resp_enabled = port != 0;
+            cfg.redis_bind.set_port(port);
+        }
+        if let Some(limit) = limit {
+            cfg.max_clients = limit;
+        }
+    }
     let (mut redis, mut native, mut handoff) = super::handoff::listeners(&cfg, &router).await?;
     let redis_addr = redis
         .as_ref()
@@ -179,13 +216,24 @@ pub(super) async fn listen_router(
     if replica.password.is_none() {
         replica.password = cfg.password.clone();
     }
+    let listeners = Arc::new(Listeners::new(
+        &cfg,
+        redis_addr.map_or(0, |addr| addr.port()),
+        mutable,
+    ));
+    {
+        let mut engine = router.root.engine.lock();
+        engine.listeners = Some(listeners.clone());
+        engine.update_query_limit();
+    }
     tasks.spawn(super::replication::supervise(
         router.root.engine.clone(),
         replica,
-        redis_addr.map_or(0, |addr| addr.port()),
         stop.subscribe(),
     ));
-    let clients = Arc::new(Semaphore::new(cfg.max_clients));
+    // Only this loop admits new clients. A lower limit leaves existing sessions alive.
+    let clients = Arc::new(Semaphore::new(Semaphore::MAX_PERMITS));
+    let connected = || Semaphore::MAX_PERMITS - clients.available_permits();
     let mut id = 0u64;
     #[cfg(unix)]
     let (gate, _) = watch::channel(false);
@@ -241,14 +289,16 @@ pub(super) async fn listen_router(
     tokio::pin!(shutdown);
     loop {
         let draining = handoff.draining();
-        if draining
-            && handoff
-                .step(&router, cfg.max_clients - clients.available_permits())
-                .await?
-        {
+        if draining && handoff.step(&router, connected()).await? {
             break;
         }
         let (conn, native) = tokio::select! {
+            _ = listeners.changed.notified(), if mutable && !draining => {
+                if let Some(next) = listeners.next.lock().take() {
+                    redis = next.map(super::listener::Listener::Tcp);
+                }
+                continue;
+            }
             result = handoff.request(), if !draining => { result?; continue; }
             _ = time::sleep(Duration::from_millis(5)), if draining => continue,
             _ = &mut shutdown => break,
@@ -263,10 +313,12 @@ pub(super) async fn listen_router(
                     let (interval, due) = engine.admin.cron();
                     period = period.min(interval);
                     if !due { continue; }
+                    engine.failover_tick();
                     engine.replication.redis_heartbeat();
                     engine.migration.prune();
                     if engine.cron_paused { continue; }
-                    engine.admin.maintain_buffers();
+                    engine.maintain_client_buffers();
+                    if engine.admin.failover_pause.is_some() { continue; }
                     engine.run_trigger()?;
                     let now = engine.now();
                     if engine.active_expire {
@@ -308,6 +360,17 @@ pub(super) async fn listen_router(
             result = native.accept(), if !draining => (result?, true),
             _ = tasks.join_next(), if !tasks.is_empty() => continue,
         };
+        if connected() >= listeners.limit.load(Ordering::Acquire) {
+            if !native && tls.is_none() {
+                let mut stream = conn.0;
+                let _ = timeout(
+                    Duration::from_millis(5),
+                    stream.write_all(b"-ERR max number of clients reached\r\n"),
+                )
+                .await;
+            }
+            continue;
+        }
         let Ok(limit) = clients.clone().try_acquire_owned() else {
             drop(conn);
             continue;
@@ -462,12 +525,26 @@ fn small_reply(reply: &Reply) -> bool {
     }
 }
 
+fn before_reply(
+    session: &mut Session,
+    pushes: &mut mpsc::Receiver<Delivery>,
+    output: &mut Vec<u8>,
+) {
+    for _ in 0..std::mem::take(&mut session.pre_reply_pushes) {
+        let Ok(delivery) = pushes.try_recv() else {
+            break;
+        };
+        wire::encode(&delivery.value, session.format, output);
+    }
+}
+
 fn drain_buffered(
     engine: &mut Engine,
     session: &mut Session,
     input: &mut BytesMut,
     output: &mut Vec<u8>,
     native: bool,
+    pushes: &mut mpsc::Receiver<Delivery>,
 ) -> Buffered {
     let mut remaining = 32;
     let format = session.format;
@@ -522,7 +599,12 @@ fn drain_buffered(
         consume(input, read);
     }
     for _ in 0..remaining {
-        let mut request = match wire::request_named(input, native) {
+        let parsed = if session.authed && engine.redis_session(session) {
+            wire::redis_request(input, engine.admin.bulk_limit())
+        } else {
+            wire::request_named(input, native)
+        };
+        let mut request = match parsed {
             Ok(Some(request)) => request,
             Ok(None) => return Buffered::Done,
             Err(error) => {
@@ -544,6 +626,7 @@ fn drain_buffered(
         let op = request.op;
         let (replies, waiting) = engine.execute(session, &mut request);
         debug_assert!(waiting.is_none());
+        before_reply(session, pushes, output);
         for reply in &replies {
             super::admin::ErrorStats::response(&engine.admin.errors, reply, op, session.format);
         }
@@ -592,7 +675,70 @@ async fn reject(
     );
     write(stream, &bytes).await
 }
-async fn write(stream: &mut (impl AsyncWrite + Unpin), b: &[u8]) -> io::Result<()> {
+async fn large_reply(
+    stream: &mut (impl AsyncWrite + Unpin),
+    out: &mut Vec<u8>,
+    format: Format,
+    reply: &Reply,
+    peer: &Peer,
+) -> io::Result<()> {
+    if let Reply::Bulk(value) = reply
+        && value.len() >= 65536
+    {
+        // Send large values directly from the stored bytes, preserving pipelined ordering.
+        use std::io::Write;
+        if peer.pressure.limited() {
+            peer.pressure
+                .output(out.len() + value.len() + 24, &peer.close)?;
+            if out.len() + value.len() + 24 < peer.pressure.flush_at() {
+                wire::encode_large(reply, format, out);
+                return Ok(());
+            }
+        }
+        write!(out, "${}\r\n", value.len())?;
+        write(stream, out).await?;
+        out.clear();
+        client_write(stream, value, peer).await?;
+        out.extend_from_slice(b"\r\n");
+    } else {
+        wire::encode_large(reply, format, out);
+    }
+    Ok(())
+}
+
+async fn client_write(
+    stream: &mut (impl AsyncWrite + Unpin),
+    bytes: &[u8],
+    peer: &Peer,
+) -> io::Result<()> {
+    if !peer.pressure.limited() && bytes.len() <= 16 << 10 {
+        return write(stream, bytes).await;
+    }
+    peer.pressure.output(bytes.len(), &peer.close)?;
+    let send = async {
+        stream.write_all(bytes).await?;
+        stream.flush().await
+    };
+    tokio::pin!(send);
+    let first = std::future::poll_fn(|cx| std::task::Poll::Ready(send.as_mut().poll(cx))).await;
+    let result = match first {
+        std::task::Poll::Ready(result) => result,
+        std::task::Poll::Pending => {
+            let mut close = peer.close.subscribe();
+            if *close.borrow() {
+                return Err(io::Error::other("client closed"));
+            }
+            tokio::select! {
+                result = timeout(peer.pressure.timeout(), send) => result.map_err(io::Error::other)?,
+                _ = close.changed() => Err(io::Error::other("client closed")),
+            }
+        }
+    };
+    peer.pressure.output(0, &peer.close)?;
+    result
+}
+
+pub(super) async fn write(stream: &mut (impl AsyncWrite + Unpin), b: &[u8]) -> io::Result<()> {
     let send = async {
         stream.write_all(b).await?;
         stream.flush().await
@@ -815,16 +961,35 @@ async fn connection(
     };
     let db = endpoint.engine.clone();
     let control = (&endpoint.running, &endpoint.acl);
-    let (cluster, errors) = {
+    let (cluster, errors, listeners) = {
         let engine = endpoint.engine.lock();
-        (engine.cluster.clone(), engine.admin.errors.clone())
+        (
+            engine.cluster.clone(),
+            engine.admin.errors.clone(),
+            engine.listeners.clone(),
+        )
     };
-    let (tx, mut pushes) = mpsc::channel::<Delivery>(256);
+    let large_resp = !native && super::redis_compat() && !router.shared() && cluster.is_none();
+    let input_limit = || {
+        if native {
+            return wire::MAX_FRAME;
+        }
+        let ceiling = if large_resp { 1 << 30 } else { wire::MAX_FRAME };
+        listeners.as_ref().map_or(ceiling, |state| {
+            state.query.load(Ordering::Acquire).min(ceiling)
+        })
+    };
+    let (tx, mut pushes) = mpsc::channel::<Delivery>(if large_resp { 16_384 } else { 256 });
     let (close, mut slow) = watch::channel(false);
     let peer = Peer {
         tx,
         close,
-        budget: Arc::new(Semaphore::new(16 * 1024 * 1024)),
+        budget: Arc::new(Semaphore::new(if large_resp {
+            256 << 20
+        } else {
+            16 << 20
+        })),
+        pressure: Default::default(),
     };
     let buffers = Arc::new(super::admin::Buffers::default());
     let authed = {
@@ -871,7 +1036,9 @@ async fn connection(
     let mut s = ConnectionSession {
         engine: db.clone(),
         session: Session {
+            pre_reply_pushes: 0,
             no_touch: false,
+            no_evict: false,
             reply_off: false,
             skip_next: false,
             asking: false,
@@ -881,6 +1048,8 @@ async fn connection(
             last_journal: 0,
             last_replication: 0,
             replication_stream: None,
+            failover_addresses: Box::default(),
+            redis_reader: Default::default(),
             db: 0,
             name: None,
             format: if native {
@@ -892,7 +1061,7 @@ async fn connection(
             user: Bytes::from_static(b"default"),
             quit: false,
             members: Default::default(),
-            peer,
+            peer: peer.clone(),
             watches: vec![],
             queue: None,
             queued_bytes: 0,
@@ -947,14 +1116,15 @@ async fn connection(
                 break;
             }
             output.clear();
-            if first.is_none() && !s.reply_off && !s.skip_next
+            let flush_at = peer.pressure.flush_at();
+            if first.is_none() && !peer.pressure.limited() && !s.reply_off && !s.skip_next
                 && !input.is_empty() && input.len() <= 65536
                 && cluster.is_none() && endpoint.name.is_none() && router.telemetry.is_none()
             {
                 for pass in 0..4 {
                     let buffered = {
                         let Some(mut engine) = db.try_lock() else { break };
-                        drain_buffered(&mut engine, &mut s, &mut input, &mut output, native)
+                        drain_buffered(&mut engine, &mut s, &mut input, &mut output, native, &mut pushes)
                     };
                     match buffered {
                         Buffered::More => continue,
@@ -964,6 +1134,7 @@ async fn connection(
                                 && let Some(activity) = &client.activity
                             {
                                 let extra = read_available(&mut stream, &mut input).await?;
+                                if input.len() > input_limit() { return Ok(()); }
                                 if extra > 0 {
                                     activity.received();
                                     continue;
@@ -973,7 +1144,11 @@ async fn connection(
                         Buffered::Request(request) => first = Some(request),
                         Buffered::Replies(replies) => {
                             for reply in &replies {
-                                wire::encode(reply, s.format, &mut output);
+                                if large_resp {
+                                    large_reply(&mut stream, &mut output, s.format, reply, &peer).await?;
+                                } else {
+                                    wire::encode(reply, s.format, &mut output);
+                                }
                             }
                         }
                     }
@@ -983,9 +1158,12 @@ async fn connection(
             let flush_batch = !output.is_empty() && first.is_none();
             let mut processed = 0;
             for _ in 0..128 {
-                if s.quit || flush_batch || output.len() >= 65536 { break; }
+                if s.quit || flush_batch || output.len() >= flush_at { break; }
                 let initial=first.is_some();
-                let mut r = match first.take().map(|r|Ok(Some(r))).unwrap_or_else(||wire::request_named(&mut input, native)) {
+                let mut r = match first.take().map(|r|Ok(Some(r))).unwrap_or_else(|| {
+                    if large_resp && s.authed { wire::redis_request(&mut input, listeners.as_ref().map_or(wire::MAX_FRAME, |s|s.bulk.load(Ordering::Acquire))) }
+                    else { wire::request_named(&mut input, native) }
+                }) {
                     Ok(Some(r)) => r,
                     Ok(None) => break,
                     Err(error) => {
@@ -1003,7 +1181,7 @@ async fn connection(
                 let skip = std::mem::take(&mut s.skip_next);
                 let reply_on = r.op == Op::Client && matches!(&r.args[..], [cmd, mode] if cmd.eq_ignore_ascii_case(b"REPLY") && mode.eq_ignore_ascii_case(b"ON"));
                 let mut observation = router.telemetry.as_ref().map(|t| t.observe(r.op, s.format));
-                if endpoint.name.is_some() && matches!(r.op, Op::Rvrepl | Op::Replicaof | Op::Sync | Op::Debug) {
+                if endpoint.name.is_some() && matches!(r.op, Op::Rvrepl | Op::Replicaof | Op::Sync | Op::Psync | Op::Replconf | Op::Debug) {
                     errors.lock().record("NOPERM replication control is disabled in tenant namespaces");
                     if s.queue.is_some() {s.dirty=true;}
                     if !s.reply_off && !skip {wire::encode(&Reply::error("NOPERM replication control is disabled in tenant namespaces"),s.format,&mut output);}continue;
@@ -1024,7 +1202,23 @@ async fn connection(
                     if s.queue.is_some() {s.dirty=true;}
                     if !s.reply_off && !skip {wire::encode(&Reply::error(error),s.format,&mut output);}continue;
                 }
-                let redis_sync = r.op == Op::Sync;
+                let redis_sync = matches!(r.op, Op::Sync | Op::Psync);
+                if redis_sync && s.authed && s.queue.is_none() {
+                    let delay = {
+                        let engine = acquire(&db).await;
+                        if engine.acl.full_admin(&s.user) { engine.admin.sync_delay() } else { Duration::ZERO }
+                    };
+                    if !delay.is_zero() {
+                        tokio::select! {
+                            _ = time::sleep(delay) => {},
+                            _ = stop.changed() => return Ok(()),
+                            _ = slow.changed() => return Ok(()),
+                        }
+                    }
+                }
+                if r.op == Op::Failover {
+                    s.resolve_failover(&r.args, &db).await;
+                }
                 let command = r.op;
                 let immediate = s.authed && s.queue.is_none()
                     && (s.format != Format::Resp2 || s.members.count() == 0)
@@ -1086,7 +1280,7 @@ async fn connection(
                         break result;
                     };
                     if !output.is_empty() {
-                        write(&mut stream, &output).await?;
+                        client_write(&mut stream, &output, &peer).await?;
                         output.clear();
                     }
                     tokio::select! {
@@ -1099,15 +1293,85 @@ async fn connection(
                 }};
                 if let Some(obs) = &mut observation { obs.failed = replies.iter().any(super::observability::failed); }
                 let reset = command == Op::Reset && matches!(replies.as_slice(), [Reply::Simple("RESET")]);
+                before_reply(&mut s, &mut pushes, &mut output);
                 if reset { while pushes.try_recv().is_ok() {} }
                 let replies_enabled = !s.reply_off && !s.skip_next && (reset || !skip || reply_on && matches!(replies.as_slice(), [Reply::Simple("OK")]));
+                if peer.pressure.dropped_reply() && replies_enabled {
+                    return Err(io::Error::other("client output buffer limit reached"));
+                }
                 for reply in replies {
                     super::admin::ErrorStats::response(&errors,&reply,command,s.format);
-                    if redis_sync || replies_enabled || matches!(reply, Reply::Push(_)) { wire::encode(&reply, s.format, &mut output); }
-                    if redis_sync && matches!(reply, Reply::Bulk(_)) {
-                        // Legacy SYNC uses a length-prefixed RDB without the RESP bulk terminator.
-                        output.truncate(output.len() - 2);
-                        write(&mut stream, &output).await?;
+                    if large_resp && !redis_sync && replies_enabled {
+                        large_reply(&mut stream, &mut output, s.format, &reply, &peer).await?;
+                    } else if redis_sync && (s.redis_reader.snapshot.is_some() || s.redis_reader.psync.is_some()) {
+                        if !output.is_empty() { client_write(&mut stream, &output, &peer).await?; output.clear(); }
+                    } else if redis_sync || replies_enabled || matches!(reply, Reply::Push(_)) {
+                        wire::encode(&reply, s.format, &mut output);
+                    }
+                    if redis_sync && let Some(mut session) = s.redis_reader.psync.take() {
+                        let cursor = std::sync::atomic::AtomicU64::new(session.next);
+                        let mut changes = session.changed.clone();
+                        let pressure = async {
+                            loop {
+                                let end = *changes.borrow_and_update();
+                                let start = cursor.load(Ordering::Acquire);
+                                peer.pressure.backlog(end, start, &peer.close);
+                                if changes.changed().await.is_err() { return Ok(()); }
+                            }
+                        };
+                        tokio::pin!(pressure);
+                        write(&mut stream, session.header.as_bytes()).await?;
+                        if let Some(snapshot) = s.redis_reader.snapshot.take() {
+                            tokio::select! {
+                                result = snapshot.send(&mut stream) => result?,
+                                _ = stop.changed() => return Ok(()),
+                                _ = slow.changed() => return Ok(()),
+                                result = &mut pressure, if !s.redis_reader.rdb_only => return result,
+                            }
+                        }
+                        if s.redis_reader.rdb_only { return Ok(()); }
+                        let (mut reader, mut writer) = tokio::io::split(&mut stream);
+                        let acknowledgements = async {
+                            loop {
+                                while let Some(request) = wire::request(&mut input, false)? {
+                                    if request.op != Op::Replconf || !acquire(&db).await.replication.redis_ack(s.id, &request.args) {
+                                        return Err(io::Error::other("invalid Redis replication acknowledgement"));
+                                    }
+                                }
+                                if input.len() >= 1024 { return Err(io::Error::other("oversized Redis acknowledgement")); }
+                                let room = 1024 - input.len();
+                                if reader.read_buf(&mut (&mut input).limit(room)).await? == 0 { return Ok(()); }
+                            }
+                        };
+                        let publish = async {
+                            loop {
+                                let next = acquire(&db).await.replication.redis_chunk(s.id, session.next)?;
+                                if let Some(bytes) = next {
+                                    write(&mut writer, &bytes).await?;
+                                    session.next += bytes.len() as u64;
+                                    cursor.store(session.next, Ordering::Release);
+                                    let end = *session.changed.borrow();
+                                    peer.pressure.backlog(end, session.next, &peer.close);
+                                } else if session.changed.changed().await.is_err() {
+                                    return Ok(());
+                                }
+                            }
+                        };
+                        return tokio::select! {
+                            result = acknowledgements => result,
+                            result = publish => result,
+                            result = &mut pressure => result,
+                            _ = stop.changed() => Ok(()),
+                            _ = slow.changed() => Ok(()),
+                        };
+                    }
+                    if redis_sync && let Some(snapshot) = s.redis_reader.snapshot.take() {
+                        tokio::select! {
+                            result = snapshot.send(&mut stream) => result?,
+                            _ = stop.changed() => return Ok(()),
+                            _ = slow.changed() => return Ok(()),
+                        }
+                        if s.redis_reader.rdb_only { return Ok(()); }
                         loop {
                             output.clear();
                             tokio::select! {
@@ -1117,7 +1381,7 @@ async fn connection(
                                 delivery = pushes.recv() => {
                                     let Some(delivery) = delivery else {return Ok(())};
                                     wire::encode(&delivery.value, s.format, &mut output);
-                                    write(&mut stream, &output).await?;
+                                    client_write(&mut stream, &output, &peer).await?;
                                 }
                             }
                         }
@@ -1126,7 +1390,7 @@ async fn connection(
                 if let Some(mut wait) = waiting {
                     if let Some(obs) = &mut observation { obs.failed = true; }
                     if !output.is_empty() {
-                        write(&mut stream, &output).await?;
+                        client_write(&mut stream, &output, &peer).await?;
                         output.clear();
                     }
                     let deadline = wait.deadline;
@@ -1149,6 +1413,9 @@ async fn connection(
                             } => {
                                 let (reply, revision) = result.map_err(io::Error::other)?;
                                 s.last_journal = s.last_journal.max(revision);
+                                if super::db::pop::blocking(command) || matches!(command, Op::Xread | Op::Xreadgroup) {
+                                    acquire(&db).await.admin.complete_blocked(id);
+                                }
                                 if let Some(error) = reply.error_message() {
                                     acquire(&db).await.admin.deferred_failure(command);
                                     errors.lock().record(&error);
@@ -1160,6 +1427,7 @@ async fn connection(
                             _ = &mut timer => {
                                 let mut engine = acquire(&db).await;
                                 engine.dbs[s.db].blocked.cancel(id);
+                                engine.admin.complete_blocked(id);
                                 let reply = if let Some(response) = &mut wait.response {
                                     let (reply, revision) = response.try_recv().unwrap_or((wait.empty, 0));
                                     s.last_journal = s.last_journal.max(revision);
@@ -1181,25 +1449,26 @@ async fn connection(
                                 if let Some(delivery) = delivery {
                                     let mut bytes = Vec::new();
                                     wire::encode(&delivery.value, s.format, &mut bytes);
-                                    write(&mut stream, &bytes).await?;
+                                    client_write(&mut stream, &bytes, &peer).await?;
                                 }
                             }
                             n = stream.read_buf(&mut buffer) => {
                                 if n? == 0 { return Ok(()); }
-                                if input.len() > wire::MAX_FRAME {
+                                if input.len() > input_limit() {
                                     return Err(io::Error::other("blocked connection input limit reached"));
                                 }
                             }
                         }
                     }
                 }
-                if s.quit || output.len() >= 65536 {
+                if peer.pressure.limited() { peer.pressure.output(output.len(), &peer.close)?; }
+                if s.quit || output.len() >= flush_at {
                     break;
                 }
             }
             if !output.is_empty() {
                 buffers.observe(&input, &output, 0);
-                write(&mut stream, &output).await?;
+                client_write(&mut stream, &output, &peer).await?;
                 if output.capacity() > 32 * 1024 {
                     output = Vec::with_capacity(16 * 1024);
                 } else {
@@ -1211,7 +1480,7 @@ async fn connection(
                 if let Ok(d) = pushes.try_recv() {
                     let mut bytes = Vec::new();
                     wire::encode(&d.value, s.format, &mut bytes);
-                    write(&mut stream, &bytes).await?;
+                    client_write(&mut stream, &bytes, &peer).await?;
                 }
                 if !input.is_empty() {
                     continue;
@@ -1224,6 +1493,9 @@ async fn connection(
             if s.quit { break; }
             if processed == 128 && !input.is_empty() { continue; }
             query.prepare(&mut input);
+            if !native && s.authed {
+                query.reserve_bulk(&mut input, input_limit());
+            }
             buffers.observe(&input, &output, 0);
             let wake_for_upgrade=async {
                 #[cfg(unix)]
@@ -1243,11 +1515,11 @@ async fn connection(
                 delivery = pushes.recv() => {
                     if let Some(delivery) = delivery {
                         wire::encode(&delivery.value, s.format, &mut output);
-                        write(&mut stream, &output).await?;
+                        client_write(&mut stream, &output, &peer).await?;
                     }
                 }
                 count = query.read(&mut stream, &mut input) => {
-                    if count? == 0 { break; }
+                    if count? == 0 || input.len() > input_limit() { break; }
                     if let Some(activity) = &client.activity {
                         activity.received();
                     }
@@ -1324,6 +1596,7 @@ mod tests {
     fn buffered_sets_preserve_binary_slowlog_arguments_and_unread_input() {
         for native in [false, true] {
             let mut engine = Engine::new(&Config::default()).unwrap();
+            let (_, mut pushes) = mpsc::channel(1);
             let mut session = crate::server::simple::tests::session(&mut engine);
             session.format = if native {
                 Format::Native
@@ -1366,7 +1639,14 @@ mod tests {
                 wire::encode(&Reply::ok(), session.format, &mut expected);
             }
             assert!(matches!(
-                drain_buffered(&mut engine, &mut session, &mut input, &mut output, native),
+                drain_buffered(
+                    &mut engine,
+                    &mut session,
+                    &mut input,
+                    &mut output,
+                    native,
+                    &mut pushes
+                ),
                 Buffered::Done
             ));
             assert_eq!(input.as_ref(), tail);
@@ -1398,9 +1678,14 @@ mod tests {
             write_set(&mut input, native, b"\0", b"\xff");
             input.extend_from_slice(tail);
             let revision = engine.dbs[0].data.revision;
-            let Buffered::Request(rejected) =
-                drain_buffered(&mut engine, &mut session, &mut input, &mut output, native)
-            else {
+            let Buffered::Request(rejected) = drain_buffered(
+                &mut engine,
+                &mut session,
+                &mut input,
+                &mut output,
+                native,
+                &mut pushes,
+            ) else {
                 panic!()
             };
             assert_eq!(rejected.op, Op::Set);

@@ -42,6 +42,8 @@ pub(in crate::server) struct Stored {
     #[serde(skip)]
     quick: bool,
     #[serde(skip)]
+    replacing_full_pack: bool,
+    #[serde(skip)]
     limits: Limits,
 }
 
@@ -50,6 +52,7 @@ impl From<Vector<Blob>> for Stored {
         Self {
             items,
             quick: false,
+            replacing_full_pack: false,
             limits: Limits::default(),
         }
     }
@@ -86,6 +89,22 @@ fn size(len: usize) -> usize {
 }
 
 impl Stored {
+    pub(super) fn replacement(
+        items: Vector<Blob>,
+        old: &Self,
+        added: usize,
+        limits: Limits,
+    ) -> Self {
+        let (count, bytes) = limits.capacity();
+        let mut list = Self::from(items);
+        list.replacing_full_pack = !old.quick
+            && (old.len() >= count
+                || old.iter().fold(7usize.saturating_add(added), |total, v| {
+                    total.saturating_add(size(v.len()))
+                }) > bytes);
+        list
+    }
+
     pub(in crate::server) fn encoding(&self) -> &'static str {
         if self.quick { "quicklist" } else { "listpack" }
     }
@@ -111,7 +130,8 @@ impl Stored {
     pub(in crate::server) fn prepare(&mut self, limits: Limits, old: Option<&Self>) {
         self.limits = limits;
         let (count, bytes) = limits.capacity();
-        let was_quick = old.is_some_and(|list| list.quick);
+        let was_quick =
+            std::mem::take(&mut self.replacing_full_pack) || old.is_some_and(|list| list.quick);
         let shrink = if was_quick { 2 } else { 1 };
         let mut used = 7;
         self.quick = self.len() > count / shrink

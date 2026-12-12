@@ -178,6 +178,10 @@ impl Db {
                 Memory => &[
                     "MEMORY <subcommand> [<arg> ...]",
                     "USAGE <key> [SAMPLES <count>]",
+                    "STATS",
+                    "DOCTOR",
+                    "MALLOC-STATS",
+                    "PURGE",
                 ],
                 ObjectInfo => &[
                     "OBJECT <subcommand> [<arg> ...]",
@@ -262,6 +266,48 @@ impl Db {
 }
 
 impl Engine {
+    pub(super) fn redis_session(&self, s: &Session) -> bool {
+        s.format != super::wire::Format::Native
+            && self.admin.standalone_redis
+            && self.tenant_rate.is_none()
+            && self.cluster.is_none()
+    }
+
+    pub(super) fn memory_overhead(&self) -> u64 {
+        (size_of::<Engine>() + self.dbs.capacity() * size_of::<Db>()) as u64
+    }
+
+    pub(super) fn redis_preflight(&mut self, s: &mut Session, r: &Request) -> Result<bool, Reply> {
+        if self.admin.memory_limit().0 == 0
+            || !self.redis_session(s)
+            || self.replication.upstream.is_some()
+            || s.queue.is_some()
+            || self.dbs[s.db].in_transaction()
+            || r.op.name().as_bytes().starts_with(b"Rv")
+        {
+            return Ok(false);
+        }
+        let allocate = redis_allocates(r.op, r.args.first().map(Bytes::as_ref));
+        let evicted = self.evicted_keys;
+        let overhead = r.args.iter().fold(self.memory_overhead(), |n, a| {
+            n.saturating_add(a.len() as u64)
+        });
+        let result = self.evict_to_limit(0, overhead);
+        if self.evicted_keys != evicted {
+            if let Some(revision) = self
+                .commit_journal()
+                .map_err(|e| Reply::Error(format!("MISCONF {e}")))?
+            {
+                s.last_journal = revision;
+            }
+            s.pre_reply_pushes = s.peer.tx.max_capacity() - s.peer.tx.capacity();
+        }
+        if allocate && let Err(reason) = result {
+            return Err(Reply::error(reason));
+        }
+        Ok(allocate)
+    }
+
     pub(super) fn track_memory(&mut self, enabled: bool) {
         for db in &mut self.dbs[..16] {
             db.memory_bytes = enabled.then(|| db.bytes_used());
@@ -305,11 +351,15 @@ impl Engine {
             )
     }
     pub(super) fn enforce_memory(&mut self, before: u64) -> Result<(), &'static str> {
+        self.evict_to_limit(before, 0)
+    }
+
+    fn evict_to_limit(&mut self, before: u64, overhead: u64) -> Result<(), &'static str> {
         let (limit, policy) = self.admin.memory_limit();
         if limit == 0 {
             return Ok(());
         }
-        let used = self.live_bytes();
+        let used = self.live_bytes().saturating_add(overhead);
         if used <= limit || used < before {
             return Ok(());
         }
@@ -348,7 +398,14 @@ impl Engine {
                 ));
             }
         }
-        candidates.sort_unstable();
+        let samples = self.admin.memory_samples();
+        if samples == 0 {
+            candidates.sort_unstable();
+        } else {
+            for sample in candidates.chunks_mut(samples) {
+                sample.sort_unstable();
+            }
+        }
         let mut excess = used - limit;
         let mut evicted = 0;
         for (_, _, i, key, bytes) in candidates {
@@ -385,6 +442,49 @@ impl Engine {
         }
         result.map_or_else(Reply::error, |_| reply)
     }
+}
+
+pub(super) fn redis_allocates(op: Op, sub: Option<&[u8]>) -> bool {
+    use Op::*;
+    super::compat::queue_allocates(op)
+        || matches!(
+            op,
+            RestoreAsking
+                | Bitfield
+                | Bitop
+                | Blmove
+                | Brpoplpush
+                | Decr
+                | Decrby
+                | Geoadd
+                | Georadius
+                | Georadiusbymember
+                | Geosearchstore
+                | Getset
+                | Hincrby
+                | Hincrbyfloat
+                | Hsetex
+                | Incr
+                | Incrby
+                | Incrbyfloat
+                | Lmove
+                | Lset
+                | Pfadd
+                | Pfdebug
+                | Pfmerge
+                | Rpoplpush
+                | Sdiffstore
+                | Sinterstore
+                | Sort
+                | Sunionstore
+                | Xsetid
+                | Zdiffstore
+                | Zincrby
+                | Zinterstore
+                | Zrangestore
+                | Zunionstore
+        )
+        || matches!((op, sub), (Xgroup, Some(c)) if eq(c,b"CREATE") || eq(c,b"CREATECONSUMER"))
 }
 
 #[cfg(test)]

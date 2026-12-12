@@ -2,6 +2,9 @@ use super::{Engine, Reply, eq};
 use bytes::Bytes;
 use std::fmt::Write;
 
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+mod allocator;
+
 #[cfg(unix)]
 fn cpu_times(out: &mut String) {
     for (who, suffix) in [
@@ -91,7 +94,7 @@ impl Engine {
             write!(
                 out,
                 "# Clients\r\nconnected_clients:{}\r\nmaxclients:{}\r\nblocked_clients:{}\r\ntotal_blocking_keys:{keys}\r\ntotal_blocking_keys_on_nokey:{deletion}\r\ntracking_clients:{clients}\r\n",
-                self.connections, self.max_clients, blocked
+                self.connections, self.max_clients(), blocked
             )
             .unwrap();
         }
@@ -106,8 +109,7 @@ impl Engine {
                     (a.saturating_add(p), b.saturating_add(f))
                 });
             let dataset = self.live_bytes();
-            let overhead =
-                (size_of::<Engine>() + self.dbs.capacity() * size_of::<super::db::Db>()) as u64;
+            let overhead = self.memory_overhead();
             let used = dataset.saturating_add(overhead);
             write!(
                 out,
@@ -124,11 +126,7 @@ impl Engine {
             .unwrap();
             #[cfg(all(target_os = "linux", target_env = "gnu"))]
             if self.tenant_rate.is_none() {
-                // SAFETY: mallinfo2 returns a process snapshot by value with
-                // no arguments and no ownership transfer.
-                let stats = unsafe { libc::mallinfo2() };
-                let allocated = stats.uordblks.saturating_add(stats.hblkhd);
-                write!(out, "allocator_allocated:{allocated}\r\n").unwrap();
+                allocator::describe(&mut out);
             }
         }
         if include(b"stats") {
@@ -137,10 +135,16 @@ impl Engine {
                 .iter()
                 .map(|db| db.expired_keys)
                 .fold(0_u64, u64::saturating_add);
+            let expired_fields = self
+                .dbs
+                .iter()
+                .map(|db| db.expired_subkeys)
+                .fold(0_u64, u64::saturating_add);
             let (_, items, keys, prefixes) = self.tracking.counts();
+            let (sync_full, sync_partial_ok, sync_partial_err) = self.redis_sync_counts();
             write!(
                 out,
-                "# Stats\r\ntotal_connections_received:{}\r\ntotal_commands_processed:{}\r\nevicted_keys:{}\r\nexpired_keys:{expired}\r\ntracking_total_items:{items}\r\ntracking_total_keys:{keys}\r\ntracking_total_prefixes:{prefixes}\r\n",
+                "# Stats\r\ntotal_connections_received:{}\r\ntotal_commands_processed:{}\r\nevicted_keys:{}\r\nexpired_keys:{expired}\r\nexpired_subkeys:{expired_fields}\r\nsync_full:{sync_full}\r\nsync_partial_ok:{sync_partial_ok}\r\nsync_partial_err:{sync_partial_err}\r\ntracking_total_items:{items}\r\ntracking_total_keys:{keys}\r\ntracking_total_prefixes:{prefixes}\r\n",
                 self.total_connections, self.admin.commands, self.evicted_keys
             )
             .unwrap();
@@ -222,9 +226,10 @@ impl Engine {
                         .unwrap_or(0);
                     write!(
                         out,
-                        "db{i}:keys={},expires={},avg_ttl={ttl}\r\n",
+                        "db{i}:keys={},expires={},avg_ttl={ttl},subexpiry={}\r\n",
                         db.data.entries.len(),
-                        db.deadlines.len()
+                        db.deadlines.len(),
+                        db.subexpiries()
                     )
                     .unwrap();
                 }
@@ -240,5 +245,67 @@ impl Engine {
             }
         }
         Reply::Bulk(out.into())
+    }
+}
+
+impl Engine {
+    pub(super) fn memory_diagnostics(&self, cmd: &[u8]) -> Result<Reply, &'static str> {
+        if eq(cmd, b"STATS") || eq(cmd, b"DOCTOR") {
+            let size = self.live_bytes();
+            let overhead = self.memory_overhead();
+            let total = size.saturating_add(overhead);
+            let keys: usize = self
+                .dbs
+                .iter()
+                .take(16)
+                .map(|db| db.data.entries.len())
+                .sum();
+            if eq(cmd, b"DOCTOR") {
+                let (limit, _) = self.admin.memory_limit();
+                let advice = if limit > 0 && total >= limit {
+                    "Usage has reached maxmemory. Check eviction counters and write failures."
+                } else if self.evicted_keys > 0 {
+                    "Keys have been evicted. Review memory capacity and key lifetimes."
+                } else {
+                    "No memory pressure detected."
+                };
+                return Ok(Reply::Verbatim(
+                    *b"txt",
+                    format!("{keys} keys, {size} dataset bytes. {advice}\n").into(),
+                ));
+            }
+            return Ok(Reply::Map(vec![
+                (Reply::text("total.allocated"), Reply::Int(total as i64)),
+                (Reply::text("overhead.total"), Reply::Int(overhead as i64)),
+                (Reply::text("keys.count"), Reply::Int(keys as i64)),
+                (
+                    Reply::text("keys.bytes-per-key"),
+                    Reply::Int(size.checked_div(keys as u64).unwrap_or(0) as i64),
+                ),
+                (Reply::text("dataset.bytes"), Reply::Int(size as i64)),
+                (
+                    Reply::text("dataset.percentage"),
+                    Reply::Double(100.0 * size as f64 / total.max(1) as f64),
+                ),
+            ]));
+        }
+        if self.tenant_rate.is_some() {
+            return Err("NOPERM process allocator controls are unavailable in tenant namespaces");
+        }
+        #[cfg(all(target_os = "linux", target_env = "gnu"))]
+        {
+            if eq(cmd, b"MALLOC-STATS") {
+                return Ok(Reply::Verbatim(*b"txt", allocator::report()?.into()));
+            }
+            if eq(cmd, b"PURGE") {
+                allocator::purge()?;
+                return Ok(Reply::ok());
+            }
+        }
+        #[cfg(not(all(target_os = "linux", target_env = "gnu")))]
+        if eq(cmd, b"MALLOC-STATS") || eq(cmd, b"PURGE") {
+            return Err("ERR allocator diagnostics are unavailable on this platform");
+        }
+        Err(super::SYNTAX)
     }
 }

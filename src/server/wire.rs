@@ -7,7 +7,15 @@ mod resp;
 #[path = "wire/rvt1.rs"]
 mod rvt1;
 #[cfg(feature = "server")]
-pub(super) use resp::split_arguments;
+pub(super) use resp::{pending_bulk, split_arguments};
+#[cfg(feature = "server")]
+pub(crate) fn redis_request(
+    buf: &mut BytesMut,
+    bulk_limit: usize,
+) -> io::Result<Option<NamedRequest>> {
+    resp::request::<true>(buf, bulk_limit)
+}
+pub(crate) const MAX_REDIS_BULK: usize = 512 << 20;
 #[path = "wire/lookup.rs"]
 mod lookup;
 #[cfg(test)]
@@ -424,7 +432,12 @@ commands!(
     Module,
     Shutdown,
     Migrate,
-    Reset
+    Reset,
+    Replconf,
+    RestoreAsking = "RESTORE-ASKING",
+    Lolwut,
+    Psync,
+    Failover
 );
 #[derive(Clone, Debug)]
 pub struct Request {
@@ -532,7 +545,7 @@ fn bad() -> io::Error {
 trait Arguments {
     const MIN_FIELD: usize;
     fn limit(named: bool) -> usize;
-    fn field(buf: &[u8], pos: &mut usize) -> io::Result<Option<Range<usize>>>;
+    fn field(buf: &[u8], pos: &mut usize, bulk_limit: usize) -> io::Result<Option<Range<usize>>>;
 }
 
 #[inline(always)]
@@ -541,8 +554,9 @@ fn payload<const N: usize>(
     pos: &mut usize,
     len: usize,
     trailer: &[u8; N],
+    limit: usize,
 ) -> io::Result<Option<Range<usize>>> {
-    if *pos > MAX_FRAME - N || len > MAX_FRAME - N - *pos {
+    if *pos > limit - N || len > limit - N - *pos {
         return Err(invalid("invalid bulk length"));
     }
     let end = *pos + len;
@@ -590,7 +604,13 @@ pub(crate) fn take_string_pair(
     value: Range<usize>,
 ) -> [Bytes; 2] {
     let frame = buf.split_to(end).freeze();
-    [frame.slice(key), last_field(frame, value)]
+    let key = if frame.len() >= 65536 && key.len() <= frame.len() / 16 {
+        // A short key can outlive a replaced large value.
+        Bytes::copy_from_slice(&frame[key])
+    } else {
+        frame.slice(key)
+    };
+    [key, last_field(frame, value)]
 }
 
 #[inline]
@@ -609,11 +629,11 @@ fn string_fields<A: Arguments>(
     mut pos: usize,
     set: bool,
 ) -> io::Result<Option<StringFrame>> {
-    let Some(key) = A::field(input, &mut pos)? else {
+    let Some(key) = A::field(input, &mut pos, MAX_FRAME)? else {
         return Ok(None);
     };
     let value = if set {
-        let Some(value) = A::field(input, &mut pos)? else {
+        let Some(value) = A::field(input, &mut pos, MAX_FRAME)? else {
             return Ok(None);
         };
         Some(value)
@@ -643,12 +663,13 @@ fn framed<A: Arguments>(
     mut op: Op,
     named: bool,
     implicit: CommandCase,
+    bulk_limit: usize,
 ) -> io::Result<Option<NamedRequest>> {
     if argc > A::limit(named) || named && argc == 0 {
         return Err(invalid("invalid multibulk length"));
     }
     let command = if named {
-        let Some(range) = A::field(buf, &mut pos)? else {
+        let Some(range) = A::field(buf, &mut pos, bulk_limit)? else {
             return Ok(None);
         };
         Some(range)
@@ -661,13 +682,13 @@ fn framed<A: Arguments>(
         .min((buf.len() - pos) / A::MIN_FIELD);
     let mut ranges = smallvec::SmallVec::<[(u32, u32); 4]>::with_capacity(capacity);
     for _ in 1..count {
-        let Some(range) = A::field(buf, &mut pos)? else {
+        let Some(range) = A::field(buf, &mut pos, bulk_limit)? else {
             return Ok(None);
         };
         ranges.push((range.start as u32, range.end as u32));
     }
     let last = if count > 0 {
-        let Some(range) = A::field(buf, &mut pos)? else {
+        let Some(range) = A::field(buf, &mut pos, bulk_limit)? else {
             return Ok(None);
         };
         Some(range)
@@ -683,15 +704,24 @@ fn framed<A: Arguments>(
         op == Op::Unknown && name.contains(&b'.')
     });
     let frame = buf.split_to(pos).freeze();
+    let prefix = last
+        .as_ref()
+        .filter(|r| {
+            frame.len() >= 65536
+                && r.start <= frame.len() / 16
+                && (count > 1 || extension.is_some())
+        })
+        .map(|r| Bytes::copy_from_slice(&frame[..r.start]));
+    let head = prefix.as_ref().unwrap_or(&frame);
     let mut args = smallvec::SmallVec::with_capacity(count + usize::from(extension.is_some()));
     if let Some(r) = extension {
         op = Op::Rvextension;
-        args.push(frame.slice(r));
+        args.push(head.slice(r));
     }
     args.extend(
         ranges
             .iter()
-            .map(|&(start, end)| frame.slice(start as usize..end as usize)),
+            .map(|&(start, end)| head.slice(start as usize..end as usize)),
     );
     if let Some(r) = last {
         args.push(last_field(frame, r));
@@ -730,7 +760,7 @@ pub(crate) fn general_request(
     if native {
         rvt1::request(buf)
     } else {
-        resp::request(buf)
+        resp::request::<false>(buf, MAX_FRAME)
     }
 }
 
@@ -817,7 +847,16 @@ pub(crate) fn ok(format: Format, out: &mut Vec<u8>) {
 }
 
 pub fn encode(reply: &Reply, format: Format, out: &mut Vec<u8>) {
-    const LIMIT: usize = 64 * 1024 * 1024;
+    encode_bounded::<{ 64 << 20 }>(reply, format, out);
+}
+
+#[cfg(feature = "server")]
+pub(crate) fn encode_large(reply: &Reply, format: Format, out: &mut Vec<u8>) {
+    debug_assert!(format != Format::Native);
+    encode_bounded::<{ 1 << 30 }>(reply, format, out);
+}
+
+fn encode_bounded<const LIMIT: usize>(reply: &Reply, format: Format, out: &mut Vec<u8>) {
     match reply {
         Reply::Simple("OK") => {
             ok(format, out);

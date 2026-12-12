@@ -12,12 +12,14 @@ use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc, watch};
 pub(super) struct Delivery {
     pub value: Reply,
     _bytes: OwnedSemaphorePermit,
+    _queued: super::admin::output::Queued,
 }
 #[derive(Clone)]
 pub(super) struct Peer {
     pub tx: mpsc::Sender<Delivery>,
     pub close: watch::Sender<bool>,
     pub budget: Arc<Semaphore>,
+    pub pressure: Arc<super::admin::output::Pressure>,
 }
 type Channels = HashMap<Bytes, HashMap<u64, Peer>>;
 impl Peer {
@@ -27,15 +29,21 @@ impl Peer {
         }
         if let Ok(cost) = u32::try_from(cost)
             && let Ok(bytes) = self.budget.clone().try_acquire_many_owned(cost)
-            && self
-                .tx
-                .try_send(Delivery {
-                    value: reply,
-                    _bytes: bytes,
-                })
-                .is_ok()
         {
-            return true;
+            let queued = self.pressure.queue(cost as usize, &self.close);
+            let closed = *self.close.borrow();
+            if !closed
+                && self
+                    .tx
+                    .try_send(Delivery {
+                        value: reply,
+                        _bytes: bytes,
+                        _queued: queued,
+                    })
+                    .is_ok()
+            {
+                return true;
+            }
         }
         self.close.send_replace(true);
         false

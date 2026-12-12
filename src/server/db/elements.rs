@@ -19,6 +19,7 @@ struct ElementChange {
 
 #[derive(Clone)]
 enum Names {
+    Field(Bytes),
     Fields(Arc<Vec<Bytes>>),
     List(Arc<Vec<std::ops::Range<usize>>>),
 }
@@ -26,6 +27,7 @@ enum Names {
 impl Names {
     fn ordered(&self) -> std::borrow::Cow<'_, [Bytes]> {
         match self {
+            Self::Field(name) => std::borrow::Cow::Borrowed(std::slice::from_ref(name)),
             Self::Fields(names) => std::borrow::Cow::Borrowed(names),
             Self::List(ranges) => {
                 let mut names: Vec<Bytes> = ranges
@@ -135,6 +137,39 @@ impl Db {
             }
             self.element_log
                 .record_list(key, stored(before), stored(after), revision);
+            return;
+        }
+        if matches!(before, None | Some(Object::Set(_)))
+            && let Some(Object::Set(set)) = after
+            && let Some([field]) = fields
+        {
+            let present = set.contains(field);
+            let live = self.element_log.live.entry(key.clone()).or_default();
+            if present {
+                live.insert(field.clone(), revision);
+            } else {
+                live.remove(field);
+            }
+            self.element_log.changes.push_back(ElementChange {
+                key: key.clone(),
+                revision,
+                kind: "set",
+                names: Names::Field(field.clone()),
+            });
+            return;
+        }
+        if after.is_none()
+            && let Some(Object::Set(set)) = before
+        {
+            let mut names: Vec<_> = set.iter().collect();
+            names.sort_unstable();
+            self.element_log.live.remove(key);
+            self.element_log.changes.push_back(ElementChange {
+                key: key.clone(),
+                revision,
+                kind: "none",
+                names: Names::Fields(Arc::new(names)),
+            });
             return;
         }
         let mut candidates = BTreeSet::new();

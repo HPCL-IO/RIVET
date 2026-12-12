@@ -46,6 +46,9 @@ def verify(server, directory):
         client.config_set("lazyfree-lazy-server-del", "yes")
         client.sadd("overwrite", *values)
         before = count()
+        assert client.sadd("overwrite", b"one-more-member") == 1
+        memory = client.info("memory")
+        assert memory["lazyfreed_objects"] + memory["lazyfree_pending_objects"] == before
         assert client.set("overwrite", b"new")
         wait_for(lambda: count() > before, [child])
         assert client.get("overwrite") == b"new"

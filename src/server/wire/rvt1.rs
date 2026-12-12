@@ -17,12 +17,18 @@ impl Arguments for BinaryArgs {
     }
 
     #[inline(always)]
-    fn field(buf: &[u8], pos: &mut usize) -> io::Result<Option<Range<usize>>> {
+    fn field(buf: &[u8], pos: &mut usize, _: usize) -> io::Result<Option<Range<usize>>> {
         let Some(header) = buf[*pos..].first_chunk::<4>() else {
             return Ok(None);
         };
         *pos += 4;
-        payload(buf, pos, u32::from_be_bytes(*header) as usize, b"")
+        payload(
+            buf,
+            pos,
+            u32::from_be_bytes(*header) as usize,
+            b"",
+            super::MAX_FRAME,
+        )
     }
 }
 
@@ -44,7 +50,15 @@ pub(super) fn request(buf: &mut BytesMut) -> io::Result<Option<Request>> {
         .get(code.wrapping_sub(1) as usize)
         .copied()
         .unwrap_or(Op::Unknown);
-    framed::<BinaryArgs>(buf, 3, argc, op, code == 0, CommandCase::UPPER)
+    framed::<BinaryArgs>(
+        buf,
+        3,
+        argc,
+        op,
+        code == 0,
+        CommandCase::UPPER,
+        super::MAX_FRAME,
+    )
 }
 
 pub(super) fn bytes(out: &mut Vec<u8>, tag: u8, data: &[u8]) {

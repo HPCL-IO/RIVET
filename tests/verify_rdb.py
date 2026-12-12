@@ -2,6 +2,7 @@
 import argparse
 import os
 import secrets
+import shutil
 import subprocess
 import tempfile
 import time
@@ -14,6 +15,20 @@ from verify_network import port, process, wait_for
 
 @contextmanager
 def reference(runtime, image, rdb=None):
+    if runtime is None:
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            dump = folder / "dump.rdb"
+            if rdb:
+                shutil.copyfile(rdb, dump)
+            number = port()
+            options = ["--bind", "127.0.0.1", "--port", str(number), "--dir", tmp,
+                       "--save", "", "--appendonly", "no"]
+            with process(image, options, os.environ, folder / "reference.log") as child, redis.Redis(
+                    port=number, protocol=2, socket_connect_timeout=1, socket_timeout=5) as client:
+                wait_for(client.ping, [child])
+                yield client, lambda path: shutil.copyfile(dump, path)
+        return
     name = "rivet-rdb-" + secrets.token_hex(6)
     def cli(*args):
         return subprocess.check_output([runtime, *map(str, args)], text=True).strip()
@@ -205,6 +220,9 @@ if __name__ == "__main__":
     parser.add_argument("--runtime", default="podman")
     parser.add_argument("--image", default="docker.io/library/redis:8.0.4")
     parser.add_argument("--server", type=Path, required=True)
+    parser.add_argument("--redis-server", help="local redis-server executable in place of a container")
     args = parser.parse_args()
+    if args.redis_server:
+        args.runtime, args.image = None, args.redis_server
     with tempfile.TemporaryDirectory() as tmp:
         verify(args.runtime, args.image, args.server.resolve(), Path(tmp))

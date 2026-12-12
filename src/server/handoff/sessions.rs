@@ -100,7 +100,8 @@ impl Links {
             name: s.name.clone(),
             client_flags: u8::from(s.no_touch)
                 | u8::from(s.reply_off) << 1
-                | u8::from(s.skip_next) << 2,
+                | u8::from(s.skip_next) << 2
+                | u8::from(s.no_evict) << 3,
             addr: s.addr,
             user: s.user.clone(),
             format: s.format,
@@ -239,6 +240,7 @@ impl Seed {
         session.no_touch = self.client_flags & 1 != 0;
         session.reply_off = self.client_flags & 2 != 0;
         session.skip_next = self.client_flags & 4 != 0;
+        session.no_evict = self.client_flags & 8 != 0;
         session.format = self.format;
         session.last_journal = self.last_journal;
         session.last_replication = self.last_replication;
@@ -249,6 +251,12 @@ impl Seed {
             engine.hub.restore_members(&self.members, id, &session.peer);
             session.members = self.members;
         }
+        engine.admin.observe(
+            session,
+            super::super::Op::Unknown,
+            std::time::Instant::now(),
+            false,
+        );
     }
 }
 pub(in crate::server) struct Restore {

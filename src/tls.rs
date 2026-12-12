@@ -4,6 +4,52 @@ use rustls::{
 };
 use std::{io, path::PathBuf};
 
+#[cfg(feature = "server")]
+pub(crate) fn load_key(
+    path: &std::path::Path,
+    password: Option<&[u8]>,
+) -> io::Result<PrivateKeyDer<'static>> {
+    let pem = zeroize::Zeroizing::new(std::fs::read(path)?);
+    key_with_password(&pem, path, password)
+}
+
+#[cfg(feature = "server")]
+pub(crate) fn key_with_password(
+    pem: &[u8],
+    path: &std::path::Path,
+    password: Option<&[u8]>,
+) -> io::Result<PrivateKeyDer<'static>> {
+    use std::{
+        io::Write,
+        process::{Command, Stdio},
+    };
+    if !pem.windows(b"ENCRYPTED".len()).any(|w| w == b"ENCRYPTED") {
+        return private_key(pem);
+    }
+    let pass = password
+        .filter(|p| !p.is_empty())
+        .ok_or_else(|| io::Error::other("encrypted private key requires a passphrase"))?;
+    let mut child = Command::new("openssl")
+        .arg("pkey")
+        .arg("-in")
+        .arg(path)
+        .args(["-passin", "stdin", "-outform", "DER"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()?;
+    let sent = {
+        let mut input = child.stdin.take().unwrap();
+        input.write_all(pass).and_then(|()| input.write_all(b"\n"))
+    };
+    let output = child.wait_with_output()?;
+    sent?;
+    if !output.status.success() {
+        return Err(io::Error::other("unable to decrypt private key"));
+    }
+    PrivateKeyDer::try_from(output.stdout).map_err(io::Error::other)
+}
+
 #[derive(Clone)]
 pub struct Identity {
     pub certificate: PathBuf,

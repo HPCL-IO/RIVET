@@ -126,6 +126,9 @@ impl Execution<'_> {
         self.state.clone()
     }
     pub(super) fn before_write(&self) -> mlua::Result<()> {
+        if self.state.load(Ordering::Acquire) == WRITTEN {
+            return Ok(());
+        }
         if self
             .state
             .compare_exchange(CLEAN, WRITTEN, Ordering::AcqRel, Ordering::Acquire)

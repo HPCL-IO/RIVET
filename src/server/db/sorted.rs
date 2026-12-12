@@ -67,14 +67,55 @@ impl SortedSet {
             .unwrap()
     }
     pub(super) fn put(&mut self, member: Bytes, score: f64) {
-        if let Some(old) = self.scores.get(&member) {
-            if *old == score {
+        let old = self.scores.get(&member).copied();
+        if old != Some(score) {
+            self.put_changed(member, score, old);
+        }
+    }
+    fn put_changed(&mut self, member: Bytes, score: f64, old: Option<f64>) {
+        let row = (member, score);
+        let len = self.order.len();
+        let destination = if self
+            .order
+            .back()
+            .is_none_or(|last| compare(last, &row).is_lt())
+        {
+            len
+        } else if self
+            .order
+            .front()
+            .is_some_and(|first| compare(first, &row).is_gt())
+        {
+            0
+        } else {
+            self.order
+                .binary_search_by(|item| compare(item, &row))
+                .unwrap_err()
+        };
+        self.scores.insert(row.0.clone(), score);
+        if let Some(old) = old {
+            let previous = self.rank(&row.0, old);
+            let destination = destination - usize::from(previous < destination);
+            if previous.abs_diff(destination) <= 32 {
+                let mut focus = self.order.focus_mut();
+                let mut carry = row;
+                if previous < destination {
+                    for i in (previous + 1..=destination).rev() {
+                        std::mem::swap(&mut carry, focus.index_mut(i));
+                    }
+                } else {
+                    for i in destination..previous {
+                        std::mem::swap(&mut carry, focus.index_mut(i));
+                    }
+                }
+                *focus.index_mut(previous) = carry;
                 return;
             }
-            self.order.remove(self.rank(&member, *old));
+            self.order.remove(previous);
+            self.order.insert(destination, row);
+        } else {
+            self.order.insert(destination, row);
         }
-        self.scores.insert(member.clone(), score);
-        self.order.insert_ord_by((member, score), compare);
     }
     fn remove(&mut self, member: &Bytes) -> bool {
         let Some(score) = self.scores.remove(member) else {
@@ -93,11 +134,11 @@ impl SortedSet {
         Some(row)
     }
     fn slice(&self, range: Range<usize>, rev: bool) -> Vec<Row> {
-        let rows = self.order.clone().slice(range);
+        let rows = self.order.focus().narrow(range).into_iter().cloned();
         if rev {
-            rows.into_iter().rev().collect()
+            rows.rev().collect()
         } else {
-            rows.into_iter().collect()
+            rows.collect()
         }
     }
 }
@@ -143,6 +184,7 @@ impl Db {
             return Ok(None);
         }
         let reply = if let Some(count) = count {
+            self.dirty_adjustment += count.min(z.order.len()) as i128 - 1;
             let rows = (0..count.min(z.order.len()))
                 .map(|_| {
                     let (member, score) = z.pop(maximum).unwrap();
@@ -174,10 +216,17 @@ impl Db {
                 self.expire_key(&a[1], now);
                 let source = self.sorted(&a[1])?;
                 let range = ranges::selection(op, &a[2..], &source)?;
-                let mut result = SortedSet::default();
-                for (member, score) in source.order.clone().slice(range.span) {
-                    result.put(member, score);
-                }
+                let order: Vector<_> = source
+                    .order
+                    .focus()
+                    .narrow(range.span)
+                    .into_iter()
+                    .cloned()
+                    .collect();
+                let result = SortedSet {
+                    scores: order.iter().cloned().collect(),
+                    order,
+                };
                 let len = result.order.len();
                 self.store_sorted(&a[0], result, true);
                 return Ok(Reply::Int(len as i64));
@@ -229,6 +278,7 @@ impl Db {
                 }
             };
             self.store_sorted(key, z, false);
+            self.dirty_adjustment += count as i128 - 1;
             return Ok(reply);
         }
         if op == Zrandmember {
@@ -300,6 +350,9 @@ impl Db {
                 }
             }
         };
+        if let Reply::Int(removed) = &result {
+            self.dirty_adjustment += i128::from(*removed) - 1;
+        }
         self.store_sorted(key, z, false);
         Ok(result)
     }
@@ -341,7 +394,9 @@ impl Db {
         if increment && a.len() - i != 2 {
             return Err("ERR INCR option supports a single increment-element pair");
         }
-        let mut promote = (a.len() - i) / 2 > self.zset_limits.entries;
+        let pairs = (a.len() - i) / 2;
+        let rebuild = pairs >= 32 && pairs >= z.order.len().div_ceil(4);
+        let mut promote = pairs > self.zset_limits.entries;
         let mut additions = 0;
         let mut changes = 0;
         let mut value = None;
@@ -365,16 +420,30 @@ impl Db {
             if old != value {
                 changes += 1;
                 if old.is_none()
-                    && (z.order.len() >= self.zset_limits.entries
+                    && (z.scores.len() >= self.zset_limits.entries
                         || member.len() > self.zset_limits.value)
                 {
                     promote = true;
                 }
                 additions += i64::from(old.is_none());
-                z.put(member.clone(), next);
+                if rebuild {
+                    z.scores.insert(member.clone(), next);
+                } else {
+                    z.put_changed(member.clone(), next, old);
+                }
             }
         }
         if changes > 0 {
+            if rebuild {
+                let mut rows: Vec<_> = z
+                    .scores
+                    .iter()
+                    .map(|(member, score)| (member.clone(), *score))
+                    .collect();
+                rows.sort_unstable_by(compare);
+                z.order = rows.into_iter().collect();
+            }
+            self.dirty_adjustment += i128::from(changes) - 1;
             self.store_elements(
                 &a[0],
                 self.sorted_object(&a[0], z, false, promote),

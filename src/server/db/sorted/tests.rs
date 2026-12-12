@@ -197,3 +197,22 @@ fn compact_and_indexed_sets_keep_the_snapshot_row_sequence() {
         assert_eq!(old, order);
     }
 }
+
+#[test]
+fn moved_scores_and_ranges_match_sorted_rows_at_leaf_boundaries() {
+    let mut z = SortedSet::default();
+    for i in 0..173 {
+        z.put(i.to_string().into(), (i % 13) as f64);
+    }
+    let before = z.clone();
+    for (member, score) in [(56, 7.0), (54, 1.0), (121, 99.0), (45, -99.0), (33, 5.0)] {
+        z.put(member.to_string().into(), score);
+        let mut expected: Vec<_> = z.scores.iter().map(|(k, v)| (k.clone(), *v)).collect();
+        expected.sort_unstable_by(compare);
+        assert_eq!(z.order.iter().cloned().collect::<Vec<_>>(), expected);
+        let mut reversed = expected[31..97].to_vec();
+        reversed.reverse();
+        assert_eq!(z.slice(31..97, true), reversed);
+    }
+    assert_eq!(before.scores[&Bytes::from_static(b"121")], 4.0);
+}

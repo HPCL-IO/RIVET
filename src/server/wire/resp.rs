@@ -83,9 +83,9 @@ fn long_decimal(body: &[u8], pos: &mut usize) -> io::Result<Option<usize>> {
     Ok(Some(usize::try_from(size).map_err(|_| bad())?))
 }
 
-struct BulkArgs;
+struct BulkArgs<const LARGE: bool>;
 
-impl Arguments for BulkArgs {
+impl<const LARGE: bool> Arguments for BulkArgs<LARGE> {
     const MIN_FIELD: usize = 6;
 
     fn limit(_: bool) -> usize {
@@ -93,12 +93,32 @@ impl Arguments for BulkArgs {
     }
 
     #[inline(always)]
-    fn field(buf: &[u8], pos: &mut usize) -> io::Result<Option<Range<usize>>> {
+    fn field(buf: &[u8], pos: &mut usize, bulk_limit: usize) -> io::Result<Option<Range<usize>>> {
         let Some(n) = decimal(buf, pos, b'$')? else {
             return Ok(None);
         };
-        payload(buf, pos, n, b"\r\n")
+        if LARGE && n > bulk_limit {
+            return Err(invalid("invalid bulk length"));
+        }
+        let limit = if LARGE { 1 << 30 } else { super::MAX_FRAME };
+        payload(buf, pos, n, b"\r\n", limit)
     }
+}
+
+// Walk field headers only. Never scan the bytes of an incomplete binary payload.
+#[cfg(feature = "server")]
+pub(crate) fn pending_bulk(buf: &[u8]) -> Option<usize> {
+    let mut pos = 0;
+    let count = decimal(buf, &mut pos, b'*').ok()??;
+    for _ in 0..count {
+        let n = decimal(buf, &mut pos, b'$').ok()??;
+        let end = pos.checked_add(n)?.checked_add(2)?;
+        if end > buf.len() {
+            return (n >= 32 * 1024).then_some(end);
+        }
+        pos = end;
+    }
+    None
 }
 
 #[inline]
@@ -114,13 +134,16 @@ pub(super) fn string_frame(input: &[u8]) -> io::Result<Option<StringFrame>> {
     let set = (prefix == u64::from_le_bytes(*b"*3\r\n$3\r\n"))
         & (command == u64::from_le_bytes(*b"3\r\nset\r\n"));
     if get | set {
-        string_fields::<BulkArgs>(input, 13, set)
+        string_fields::<BulkArgs<false>>(input, 13, set)
     } else {
         Ok(None)
     }
 }
 
-pub(super) fn request(buf: &mut BytesMut) -> io::Result<Option<Request>> {
+pub(super) fn request<const LARGE: bool>(
+    buf: &mut BytesMut,
+    bulk_limit: usize,
+) -> io::Result<Option<Request>> {
     if let Some(header) = buf.first_chunk::<13>()
         && matches!(&header[..2], b"*2" | b"*3")
         && &header[2..8] == b"\r\n$3\r\n"
@@ -130,7 +153,15 @@ pub(super) fn request(buf: &mut BytesMut) -> io::Result<Option<Request>> {
         if op != Op::Unknown {
             let arguments = usize::from(header[1] - b'1');
             let case = CommandCase::capture(&header[8..11]);
-            return framed::<BulkArgs>(buf, header.len(), arguments, op, false, case);
+            return framed::<BulkArgs<LARGE>>(
+                buf,
+                header.len(),
+                arguments,
+                op,
+                false,
+                case,
+                bulk_limit,
+            );
         }
     }
     loop {
@@ -162,13 +193,14 @@ pub(super) fn request(buf: &mut BytesMut) -> io::Result<Option<Request>> {
                     let Some(argc) = decimal(buf, &mut pos, b'*')? else {
                         return Ok(None);
                     };
-                    return framed::<BulkArgs>(
+                    return framed::<BulkArgs<LARGE>>(
                         buf,
                         pos,
                         argc,
                         Op::Unknown,
                         true,
                         CommandCase::UPPER,
+                        bulk_limit,
                     );
                 }
             }

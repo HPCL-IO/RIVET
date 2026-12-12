@@ -202,23 +202,12 @@ impl Engine {
         let local = match integer(local)? {
             0 => false,
             1 => true,
-            _ => return Err("ERR numlocal must be 0 or 1"),
+            _ => return Err("ERR value is out of range, value must between 0 and 1"),
         };
         let replicas = integer(replicas)?
             .try_into()
-            .map_err(|_| "ERR negative replica count")?;
-        let timeout = integer(timeout)?
-            .try_into()
-            .map_err(|_| "ERR negative timeout")?;
-        let end = if timeout == 0 {
-            None
-        } else {
-            Some(
-                std::time::Instant::now()
-                    .checked_add(std::time::Duration::from_millis(timeout))
-                    .ok_or("ERR timeout out of range")?,
-            )
-        };
+            .map_err(|_| "ERR value is out of range, must be positive")?;
+        let end = super::replication::timeout(timeout)?;
         Ok((local, replicas, end))
     }
 

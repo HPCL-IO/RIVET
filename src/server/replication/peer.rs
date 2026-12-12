@@ -1,4 +1,4 @@
-use crate::tls::{certificates, private_key, roots};
+use crate::tls::{certificates, roots};
 use bytes::Bytes;
 use std::{
     fs,
@@ -62,8 +62,18 @@ fn parse(reader: &mut impl BufRead, depth: u8) -> io::Result<Value> {
     reader.read_exact(&mut tag)?;
     match tag[0] {
         b'-' => {
-            let _ = line(reader)?;
-            Err(io::Error::other("primary rejected replication request"))
+            let reason = line(reader)?;
+            let unknown = reason.to_ascii_lowercase();
+            if unknown.starts_with(b"err unknown command 'rvrepl'")
+                || unknown.starts_with(b"err unknown command 'psync'")
+            {
+                Err(io::Error::new(
+                    io::ErrorKind::Unsupported,
+                    "primary does not implement requested replication protocol",
+                ))
+            } else {
+                Err(io::Error::other("primary rejected replication request"))
+            }
         }
         b'+' => Ok(Value::Status(line(reader)?)),
         b':' => Ok(Value::Number(number(reader)?)),
@@ -99,7 +109,12 @@ fn parse(reader: &mut impl BufRead, depth: u8) -> io::Result<Value> {
 }
 
 impl Peer {
-    pub(super) fn connect(host: &str, port: u16, cfg: &super::ReplicaConfig) -> io::Result<Self> {
+    pub(super) fn connect(
+        host: &str,
+        port: u16,
+        cfg: &super::ReplicaConfig,
+        key_pass: Option<&[u8]>,
+    ) -> io::Result<Self> {
         let mut failure = io::Error::other("primary address unavailable");
         let mut connected = None;
         for addr in (host, port).to_socket_addrs()? {
@@ -123,11 +138,10 @@ impl Peer {
             .map_err(io::Error::other)?
             .with_root_certificates(roots(&fs::read(ca)?)?);
             let config = if let Some(identity) = &cfg.identity {
-                let key = zeroize::Zeroizing::new(fs::read(&identity.private_key)?);
                 builder
                     .with_client_auth_cert(
                         certificates(&fs::read(&identity.certificate)?)?,
-                        private_key(&key)?,
+                        crate::tls::load_key(&identity.private_key, key_pass)?,
                     )
                     .map_err(io::Error::other)?
             } else {
@@ -161,7 +175,16 @@ impl Peer {
         Ok(peer)
     }
 
+    pub(super) fn reader(&mut self) -> &mut impl BufRead {
+        &mut self.0
+    }
+
     pub(super) fn call(&mut self, args: &[&[u8]]) -> io::Result<Value> {
+        self.send(args)?;
+        parse(&mut self.0, 0)
+    }
+
+    pub(super) fn send(&mut self, args: &[&[u8]]) -> io::Result<()> {
         let mut request = Vec::new();
         write!(request, "*{}\r\n", args.len())?;
         for arg in args {
@@ -170,7 +193,6 @@ impl Peer {
             request.extend_from_slice(b"\r\n");
         }
         self.0.get_mut().write_all(&request)?;
-        self.0.get_mut().flush()?;
-        parse(&mut self.0, 0)
+        self.0.get_mut().flush()
     }
 }

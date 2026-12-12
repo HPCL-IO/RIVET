@@ -1,7 +1,7 @@
 mod file;
-mod key_flags;
+pub(super) mod key_flags;
 pub(super) mod keys;
-mod metadata;
+pub(super) mod metadata;
 mod native;
 mod rules;
 use super::{
@@ -12,6 +12,9 @@ use super::{
 use bytes::Bytes;
 use parking_lot::{Mutex, RwLock};
 use rules::{Selector, User};
+pub(super) fn password_hash(bytes: &[u8]) -> String {
+    rules::hash(bytes)
+}
 use std::{
     collections::{BTreeMap, VecDeque},
     fs::{File, OpenOptions},
@@ -398,6 +401,7 @@ struct Audit {
     _lock: File,
 }
 pub(super) struct Registry {
+    public_listener: bool,
     native_access: Option<crate::kernel::access::AccessFile>,
     users: RwLock<BTreeMap<Bytes, Arc<User>>>,
     unrestricted_default: AtomicBool,
@@ -445,6 +449,8 @@ impl Registry {
             })
             .transpose()?;
         Ok(Self {
+            public_listener: (cfg.resp_enabled && !cfg.redis_bind.ip().is_loopback())
+                || !cfg.native_bind.ip().is_loopback(),
             native_access: cfg
                 .native_access_file
                 .as_deref()
@@ -460,6 +466,33 @@ impl Registry {
     }
     fn valid_name(name: &[u8]) -> bool {
         !name.is_empty() && name.len() <= 512 && name.iter().all(u8::is_ascii_graphic)
+    }
+    pub(super) fn full_admin(&self, name: &[u8]) -> bool {
+        self.users
+            .read()
+            .get(name)
+            .is_some_and(|u| u.on && Self::unrestricted(u))
+    }
+    pub(super) fn validate_default_password(&self, hash: &[u8]) -> Result<(), &'static str> {
+        if self.path.is_some() {
+            return Err("ERR an ACL file manages the default user");
+        }
+        if hash.is_empty() && self.public_listener {
+            return Err("ERR public listeners require a password");
+        }
+        Ok(())
+    }
+    pub(super) fn default_password(&self, hash: &[u8]) {
+        let mut users = self.users.write();
+        if let Some(user) = users.get_mut(b"default".as_slice()) {
+            let user = Arc::make_mut(user);
+            user.passwords.clear();
+            user.nopass = hash.is_empty();
+            if !hash.is_empty() {
+                user.passwords
+                    .insert(String::from_utf8_lossy(hash).into_owned());
+            }
+        }
     }
     pub fn credentials(&self, user: &Bytes, password: &[u8], addr: SocketAddr) -> bool {
         if self
@@ -596,6 +629,8 @@ impl Registry {
                     | Op::Replicaof
                     | Op::Rvtrigger
                     | Op::Sync
+                    | Op::Psync
+                    | Op::Replconf
                     | Op::Debug
                     | Op::Pfdebug
                     | Op::Bgrewriteaof
@@ -605,6 +640,15 @@ impl Registry {
             {
                 denial = Denial {
                     reason: "key",
+                    object: Bytes::from_static(b"*"),
+                };
+                continue;
+            }
+            if matches!(op, Op::Sync | Op::Psync)
+                && !sel.channels.iter().any(|p| p.as_ref() == b"*")
+            {
+                denial = Denial {
+                    reason: "channel",
                     object: Bytes::from_static(b"*"),
                 };
                 continue;

@@ -117,7 +117,43 @@ def verify(exe):
                 wait_for(ready, [p], 40)
             return p
 
+        initial = launch()
+        admin = Wire(ports[0])
+        try:
+            node = admin.call("CLUSTER", "MYID")
+            assert admin.call("CLUSTER", "LINKS") == []
+            assert admin.call("CLUSTER", "REPLICAS", node) == []
+            assert admin.call("CLUSTER", "SLAVES", node) == []
+            assert admin.call("CLUSTER", "COUNT-FAILURE-REPORTS", node) == 0
+            assert admin.call("CLUSTER", "BUMPEPOCH").startswith(b"+BUMPED ")
+            unchanged = admin.call("CLUSTER", "BUMPEPOCH")
+            assert unchanged.startswith(b"+STILL ")
+            assert admin.call("CLUSTER", "DELSLOTS", 1, 1).startswith(b"-ERR")
+            assert admin.call("CLUSTER", "DELSLOTSRANGE", 0, 2) == b"+OK"
+            assert b"cluster_slots_assigned:16381" in admin.call("CLUSTER", "INFO")
+            assert admin.call("CLUSTER", "ADDSLOTS", 0, 3).startswith(b"-ERR")
+            assert b"cluster_slots_assigned:16381" in admin.call("CLUSTER", "INFO")
+            assert admin.call("CLUSTER", "SAVECONFIG") == b"+OK"
+        finally:
+            admin.close()
+        initial.kill()
+        initial.wait(10)
         proc = launch()
+        admin = Wire(ports[0])
+        try:
+            assert b"cluster_state:fail" in admin.call("CLUSTER", "INFO")
+            assert admin.call("CLUSTER", "BUMPEPOCH") == unchanged
+            assert admin.call("GET", "absent").startswith(b"-CLUSTERDOWN")
+            assert admin.call("MGET", "absent", "other").startswith(b"-CLUSTERDOWN")
+            assert admin.call("CLUSTER", "SLOTS")[0][0] == 3
+            assert admin.call("CLUSTER", "ADDSLOTS", 0, 1, 2) == b"+OK"
+            assert admin.call("CLUSTER", "DELSLOTS", 0) == b"+OK"
+            assert admin.call("CLUSTER", "ADDSLOTSRANGE", 0, 0) == b"+OK"
+            assert admin.call("CLUSTER", "FLUSHSLOTS") == b"+OK"
+            assert admin.call("CLUSTER", "ADDSLOTSRANGE", 0, 5461) == b"+OK"
+            assert b"cluster_state:ok" in admin.call("CLUSTER", "INFO")
+        finally:
+            admin.close()
         clients = [
             cleanup.enter_context(redis.Redis(port=n, protocol=2, socket_timeout=15))
             for n in ports[:3]
@@ -274,6 +310,11 @@ def verify(exe):
         assert cluster.get(keys[0]) == b"-9" and cluster.get(keys[2]) == b"25"
         ids = [c.execute_command("CLUSTER", "MYID") for c in clients]
         slot = key_slot(keys[0])
+        admin = Wire(ports[0])
+        try:
+            assert admin.call("CLUSTER", "DELSLOTS", slot).startswith(b"-ERR")
+        finally:
+            admin.close()
         assert clients[0].pexpire(keys[0], 120000)
         expiry = clients[0].pexpiretime(keys[0])
         source, target = clients[0], clients[2]
@@ -296,6 +337,10 @@ def verify(exe):
             wire.call("ASKING") == b"+OK"
             and wire.call("SET", new, "imported") == b"+OK"
         )
+        assert wire.call("ASKING") == b"+OK"
+        dump = wire.call("DUMP", new)
+        assert wire.call("RESTORE-ASKING", new, 0, dump, "REPLACE") == b"+OK"
+        assert wire.call("GET", new).startswith(b"-MOVED ")
         read_imported = source.execute_command("RVCLUSTER", "GET", new)
         assert read_imported[1] > 0 and read_imported[2] == b"imported"
         version_before_move = source.execute_command("RVCLUSTER", "GET", keys[0])

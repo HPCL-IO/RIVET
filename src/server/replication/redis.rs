@@ -1,5 +1,4 @@
-//! Legacy Redis SYNC readers. They have no offset or durability acknowledgement,
-//! so they never contribute to WAIT, WAITAOF or native partial synchronization.
+//! Redis RDB negotiation and propagation of committed RESP2 effects.
 use super::{Change, Engine, Object, Replication, Session};
 use crate::server::{Format, Peer, Reply, db::rdb};
 use crate::server::{
@@ -13,6 +12,95 @@ use crate::server::{
 use bytes::Bytes;
 use std::time::{Duration, Instant};
 
+#[derive(Default)]
+pub(in crate::server) struct RedisReader {
+    functions: bool,
+    port: u16,
+    psync2: bool,
+    pub(in crate::server) psync: Option<super::psync::Session>,
+    pub(in crate::server) rdb_only: bool,
+    pub(in crate::server) snapshot: Option<Download>,
+}
+pub(in crate::server) enum Download {
+    Memory(Bytes),
+    File(std::fs::File, u64),
+}
+impl Download {
+    pub(in crate::server) async fn send(
+        self,
+        out: &mut (impl tokio::io::AsyncWrite + Unpin),
+    ) -> std::io::Result<()> {
+        use crate::server::transport::write;
+        use tokio::io::AsyncReadExt;
+        let size = match &self {
+            Self::Memory(b) => b.len() as u64,
+            Self::File(_, n) => *n,
+        };
+        write(out, format!("${size}\r\n").as_bytes()).await?;
+        match self {
+            Self::Memory(data) => {
+                for chunk in data.chunks(1 << 16) {
+                    write(out, chunk).await?;
+                }
+            }
+            Self::File(file, _) => {
+                let mut file = tokio::fs::File::from_std(file);
+                let mut buffer = vec![0; 1 << 16];
+                loop {
+                    let n = file.read(&mut buffer).await?;
+                    if n == 0 {
+                        break;
+                    }
+                    write(out, &buffer[..n]).await?;
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+impl RedisReader {
+    pub(in crate::server) fn configure(&mut self, args: &[Bytes]) -> Result<Reply, &'static str> {
+        let mut functions = self.functions;
+        let mut port = self.port;
+        let mut psync2 = self.psync2;
+        let mut rdb_only = self.rdb_only;
+        let pairs = args.chunks_exact(2);
+        if !pairs.remainder().is_empty() {
+            return Err("ERR syntax error");
+        }
+        for pair in pairs {
+            if pair[0].eq_ignore_ascii_case(b"rdb-only") {
+                rdb_only = match pair[1].as_ref() {
+                    b"0" => false,
+                    b"1" => true,
+                    _ => return Err("ERR invalid rdb-only value"),
+                };
+            } else if pair[0].eq_ignore_ascii_case(b"rdb-filter-only") {
+                functions = if pair[1].eq_ignore_ascii_case(b"functions") {
+                    true
+                } else if pair[1].is_empty() {
+                    false
+                } else {
+                    return Err("ERR unsupported RDB filter");
+                };
+            } else if pair[0].eq_ignore_ascii_case(b"listening-port") {
+                port = u16::try_from(super::integer(&pair[1])?)
+                    .map_err(|_| "ERR invalid replica port")?;
+            } else if pair[0].eq_ignore_ascii_case(b"capa") {
+                psync2 |= pair[1].eq_ignore_ascii_case(b"psync2");
+            } else {
+                return Err("ERR unsupported REPLCONF option");
+            }
+        }
+        self.port = port;
+        self.psync2 = psync2;
+        self.functions = functions;
+        self.rdb_only = rdb_only;
+        Ok(Reply::ok())
+    }
+}
+
 pub(super) struct Stream {
     peer: Peer,
     selected: Option<u8>,
@@ -24,6 +112,51 @@ fn request_args(request: &Request) -> Vec<Bytes> {
     args.push(request.op.name().to_ascii_uppercase().into());
     args.extend_from_slice(&request.args);
     args
+}
+
+impl Take {
+    pub(in crate::server) fn record_pop(
+        &self,
+        log: &mut crate::server::blocking::PopEffects,
+        key: &Bytes,
+        reply: &Reply,
+    ) {
+        let end = |e: &End| match e {
+            End::Left => Bytes::from_static(b"left"),
+            End::Right => Bytes::from_static(b"right"),
+        };
+        let op = match self {
+            Take::Single(End::Left) | Take::Multiple(End::Left, _) => "LPOP",
+            Take::Single(End::Right) | Take::Multiple(End::Right, _) => "RPOP",
+            Take::Sorted { maximum: true, .. } => "ZPOPMAX",
+            Take::Sorted { maximum: false, .. } => "ZPOPMIN",
+            Take::Move { target, from, to } => {
+                log.revisions += 1 + u64::from(target != key);
+                log.commands.push(vec![
+                    "LMOVE".into(),
+                    key.clone(),
+                    target.clone(),
+                    end(from),
+                    end(to),
+                ]);
+                return;
+            }
+            Take::Streams(_) => return,
+        };
+        let mut command = vec![op.into(), key.clone()];
+        if matches!(
+            self,
+            Take::Multiple(..) | Take::Sorted { count: Some(_), .. }
+        ) {
+            let Reply::Array(pair) = reply else { return };
+            let [_, Reply::Array(rows)] = pair.as_slice() else {
+                return;
+            };
+            command.push(rows.len().to_string().into());
+        }
+        log.revisions += 1;
+        log.commands.push(command);
+    }
 }
 
 fn command(args: Vec<Bytes>) -> Reply {
@@ -119,8 +252,9 @@ impl Engine {
 
     pub(in crate::server) fn redis_sync(
         &mut self,
-        s: &Session,
+        s: &mut Session,
         now: i64,
+        psync: Option<&[Bytes]>,
     ) -> Result<Reply, &'static str> {
         if self.replication.upstream.is_some()
             || self.cluster.is_some()
@@ -133,9 +267,80 @@ impl Engine {
         {
             return Err("ERR SYNC requires a standalone primary and a dedicated RESP2 connection");
         }
-        let image = rdb::sync_image(self, now)
-            .map_err(|_| "ERR dataset cannot be sent as a bounded Redis RDB")?;
-        self.enable_history();
+        if let Some([id, raw]) = psync {
+            let next = super::integer(raw)?;
+            if s.redis_reader.functions && !s.redis_reader.rdb_only {
+                return Err("ERR filtered snapshots require rdb-only mode");
+            }
+            if !s.redis_reader.rdb_only
+                && let Ok(next) = u64::try_from(next)
+                && self.replication.psync.resumable(id, next)
+            {
+                let feed = &mut self.replication;
+                s.redis_reader.psync = Some(feed.psync.join(
+                    s.id,
+                    s.redis_reader.port,
+                    Some(next),
+                    feed.revision,
+                    s.redis_reader.psync2,
+                ));
+                return Ok(Reply::ok());
+            }
+        }
+        let snapshot = if self.admin.diskless() {
+            Download::Memory(
+                rdb::sync_image(self, now, s.redis_reader.functions)
+                    .map_err(|_| "ERR dataset cannot be sent as a bounded Redis RDB")?,
+            )
+        } else {
+            use std::io::{BufWriter, Seek};
+            if self.storage_key.is_some() {
+                return Err("ERR encrypted storage requires diskless Redis synchronization");
+            }
+            let mut file =
+                tempfile::tempfile().map_err(|_| "ERR unable to create RDB transfer file")?;
+            rdb::write_filtered(
+                BufWriter::new(&mut file),
+                self,
+                now,
+                s.redis_reader.functions,
+            )
+            .map_err(|_| "ERR unable to write RDB transfer file")?;
+            let size = file
+                .stream_position()
+                .map_err(|_| "ERR unable to size RDB transfer file")?;
+            file.rewind()
+                .map_err(|_| "ERR unable to rewind RDB transfer file")?;
+            Download::File(file, size)
+        };
+        if let Some(args) = psync {
+            let feed = &mut self.replication;
+            if s.redis_reader.rdb_only {
+                s.redis_reader.psync = Some(feed.psync.snapshot_only(&feed.epoch));
+                s.redis_reader.snapshot = Some(snapshot);
+                return Ok(Reply::ok());
+            }
+            if args[0].as_ref() != b"?" {
+                feed.psync.missed += 1;
+            }
+            feed.psync.start(feed.revision)?;
+            s.redis_reader.psync = Some(feed.psync.join(
+                s.id,
+                s.redis_reader.port,
+                None,
+                feed.revision,
+                s.redis_reader.psync2,
+            ));
+            self.enable_redis_stream();
+            s.redis_reader.snapshot = Some(snapshot);
+            return Ok(Reply::ok());
+        }
+        self.replication.psync.full += 1;
+        s.redis_reader.snapshot = Some(snapshot);
+        if s.redis_reader.rdb_only {
+            return Ok(Reply::ok());
+        }
+        self.enable_redis_stream();
         self.replication.redis_peers.insert(
             s.id,
             Stream {
@@ -144,7 +349,7 @@ impl Engine {
                 ping: Instant::now(),
             },
         );
-        Ok(Reply::Bulk(image))
+        Ok(Reply::ok())
     }
 }
 
@@ -182,6 +387,14 @@ fn effect(change: &Change) -> Result<Vec<Bytes>, &'static str> {
 pub(super) struct Batch {
     db: u8,
     commands: Vec<Vec<Bytes>>,
+    delivery: Delivery,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Delivery {
+    Atomic,
+    Wakeups,
+    Expirations,
 }
 
 pub(super) struct Hint {
@@ -201,7 +414,7 @@ impl Replication {
     }
 
     pub(in crate::server) fn has_redis_readers(&self) -> bool {
-        !self.redis_peers.is_empty()
+        !self.redis_peers.is_empty() || self.psync.id.is_some()
     }
 
     pub(in crate::server) fn script_publication(&mut self, db: usize, op: Op, args: &[Bytes]) {
@@ -289,6 +502,9 @@ impl Replication {
             return;
         }
         match r.op {
+            Set if matches!(a.as_slice(), [_, _, flag, _] if flag.eq_ignore_ascii_case(b"PXAT")) => {
+                args = request_args(r);
+            }
             Incr | Decr | Incrby | Decrby | Hset | Hdel | Sadd | Srem | Zadd | Zrem | Lpush
             | Rpush | Lpop | Rpop | Ltrim | Lset | Persist => {
                 args.push(r.op.name().to_ascii_uppercase().into());
@@ -307,7 +523,7 @@ impl Replication {
                 args.push("PEXPIREAT".into());
                 args.push(key.clone());
             }
-            Restore => {
+            Restore | RestoreAsking => {
                 args.push("RESTORE".into());
                 args.extend_from_slice(a);
             }
@@ -348,27 +564,94 @@ impl Replication {
         self.redis_batch = Some(Box::new(Batch {
             db: db as u8,
             commands,
+            delivery: Delivery::Atomic,
+        }));
+    }
+    pub(in crate::server) fn stage_pops(
+        &mut self,
+        db: usize,
+        request: &Request,
+        mut commands: Vec<Vec<Bytes>>,
+    ) {
+        commands.insert(0, request_args(request));
+        self.redis_batch = Some(Box::new(Batch {
+            db: db as u8,
+            commands,
+            delivery: Delivery::Wakeups,
+        }));
+    }
+    pub(in crate::server) fn stage_expirations(&mut self, db: usize) {
+        self.redis_batch = Some(Box::new(Batch {
+            db: db as u8,
+            commands: Vec::new(),
+            delivery: Delivery::Expirations,
         }));
     }
 
-    pub(super) fn redis_forward(&mut self, changes: &[Change]) -> bool {
-        let Some(batch) = self.redis_batch.take() else {
+    pub(super) fn redis_forward(&mut self, changes: &[Change], publications: bool) -> bool {
+        let Some(mut batch) = self.redis_batch.take() else {
             return false;
         };
         if changes.iter().any(|c| c.db >= 16) {
             return false;
         }
-        let multi = batch.commands.len() > 1;
-        self.redis_peers.retain(|_, stream| {
-            (!multi || stream.send(vec!["MULTI".into()]))
-                && stream.select(batch.db)
-                && batch.commands.iter().all(|cmd| stream.send(cmd.clone()))
-                && (!multi || stream.send(vec!["EXEC".into()]))
-        });
+        if batch.delivery != Delivery::Atomic
+            && (publications || changes.iter().any(|c| c.db != batch.db))
+        {
+            return false;
+        }
+        if batch.delivery == Delivery::Expirations {
+            if changes.iter().any(|c| c.value.is_some()) {
+                return false;
+            }
+            batch
+                .commands
+                .extend(changes.iter().map(|c| vec!["DEL".into(), c.key.clone()]));
+        }
+        let multi = batch.delivery == Delivery::Atomic && batch.commands.len() > 1;
+        if multi {
+            self.redis_emit(vec!["MULTI".into()]);
+        }
+        self.redis_select(batch.db);
+        for args in batch.commands {
+            self.redis_emit(args);
+        }
+        if multi {
+            self.redis_emit(vec!["EXEC".into()]);
+        }
         true
     }
 
+    fn redis_emit(&mut self, args: Vec<Bytes>) {
+        self.psync.append(&args);
+        self.redis_peers.retain(|_, s| s.send(args.clone()));
+    }
+
+    fn redis_select(&mut self, db: u8) {
+        if self.psync.id.is_some() && self.psync.selected != Some(db) {
+            self.psync.append(&["SELECT".into(), db.to_string().into()]);
+            self.psync.selected = Some(db);
+        }
+        self.redis_peers.retain(|_, s| s.select(db));
+    }
+
+    pub(in crate::server) fn redis_chunk(
+        &mut self,
+        id: u64,
+        next: u64,
+    ) -> std::io::Result<Option<Bytes>> {
+        self.psync.chunk(id, next)
+    }
+    pub(in crate::server) fn redis_ack(&mut self, id: u64, args: &[Bytes]) -> bool {
+        let accepted = self.psync.ack(id, args);
+        if accepted {
+            self.wake();
+        }
+        accepted
+    }
+
     pub(super) fn redis_disconnect_all(&mut self) {
+        self.psync.reset();
         for (_, stream) in self.redis_peers.drain() {
             stream.peer.close.send_replace(true);
         }
@@ -392,7 +675,7 @@ impl Replication {
         let multi =
             changes.len() + publications.len() > 1 || hint.is_some_and(|h| !h.extra.is_empty());
         if multi {
-            self.redis_peers.retain(|_, s| s.send(vec!["MULTI".into()]));
+            self.redis_emit(vec!["MULTI".into()]);
         }
         for change in changes {
             // Private databases (e.g. the function catalog) are not valid
@@ -403,6 +686,7 @@ impl Replication {
             }
             let args = if let Some(h) = hint {
                 match h.args[0].as_ref() {
+                    b"SET" if change.value.is_none() => effect(change),
                     b"PEXPIREAT" => match (change.value.is_some(), change.expires) {
                         (true, Some(at)) => Ok(vec![
                             "PEXPIREAT".into(),
@@ -434,28 +718,39 @@ impl Replication {
                 self.redis_disconnect_all();
                 return;
             };
-            self.redis_peers
-                .retain(|_, s| s.select(change.db) && s.send(args.clone()));
-            if self.redis_peers.is_empty() {
+            self.redis_select(change.db);
+            self.redis_emit(args);
+            if !self.has_redis_readers() {
                 return;
             }
         }
         if let Some(h) = hint {
             for args in &h.extra {
-                self.redis_peers.retain(|_, s| s.send(args.clone()));
+                self.redis_emit(args.clone());
             }
         }
         for (db, args) in publications {
-            self.redis_peers
-                .retain(|_, s| s.select(*db) && s.send(args.clone()));
+            self.redis_select(*db);
+            self.redis_emit(args.clone());
         }
         if multi {
-            self.redis_peers.retain(|_, s| s.send(vec!["EXEC".into()]));
+            self.redis_emit(vec!["EXEC".into()]);
         }
     }
 
     pub(in crate::server) fn redis_heartbeat(&mut self) {
         let period = Duration::from_secs(self.ping_period.into());
+        if self
+            .psync
+            .idle_since
+            .is_some_and(|t| t.elapsed() >= Duration::from_secs(3600))
+        {
+            self.psync.reset();
+        }
+        if !self.psync.readers.is_empty() && self.psync.ping.elapsed() >= period {
+            self.psync.ping = Instant::now();
+            self.psync.append(&["PING".into()]);
+        }
         self.redis_peers.retain(|_, s| {
             if s.ping.elapsed() < period {
                 return true;

@@ -23,6 +23,31 @@ def verify(server, directory):
     with process(server, [], env, directory / "server.log") as child:
         wait_for(client.ping, [child])
         cmd = client.execute_command
+        client.config_set("list-max-listpack-size", 3)
+        client.rpush("encoding", "a", "b", "c")
+        assert client.object("ENCODING", "encoding") == b"listpack"
+        client.lset("encoding", 1, b"x\x00")
+        assert client.object("ENCODING", "encoding") == b"quicklist"
+        client.config_set("zset-max-listpack-entries", 0)
+        client.zadd("restored-rank", {b"a\x00": 1.5})
+        cmd("DEBUG", "RELOAD")
+        assert client.object("ENCODING", "encoding") == b"listpack"
+        assert client.lrange("encoding", 0, -1) == [b"a", b"x\x00", b"c"]
+        assert client.object("ENCODING", "restored-rank") == b"skiplist"
+        assert client.zscore("restored-rank", b"a\x00") == 1.5
+        client.config_set("zset-max-listpack-entries", 128)
+        client.config_set("list-max-listpack-size", -2)
+        before = client.info("persistence")["rdb_changes_since_last_save"]
+        client.config_set("maxmemory", client.info("memory")["used_memory_dataset"])
+        try:
+            client.rpush("encoding", b"large" * 400, b"second")
+        except redis.ResponseError as exc:
+            assert "OOM" in str(exc) or isinstance(exc, redis.exceptions.OutOfMemoryError)
+        else:
+            raise AssertionError("memory admission accepted an oversized list")
+        assert client.info("persistence")["rdb_changes_since_last_save"] == before
+        assert client.llen("encoding") == 3
+        client.config_set("maxmemory", 0)
         rng = random.Random(8024)
         values = []
         revisions = {}

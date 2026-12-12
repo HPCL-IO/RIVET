@@ -119,6 +119,10 @@ enum Expiration {
 }
 
 impl Db {
+    pub(in crate::server) fn subexpiries(&self) -> usize {
+        self.field_due.len()
+    }
+
     pub(super) fn field_hash(&self, key: &Bytes) -> Result<FieldHash> {
         match self.get(key) {
             None => Ok(FieldHash::default()),
@@ -149,14 +153,25 @@ impl Db {
         };
         self.store_elements(key, value, self.deadlines.get(key).copied(), Some(fields));
     }
-    pub(super) fn expire_fields(&mut self, key: &Bytes, now: i64, command: Option<(Op, &[Bytes])>) {
+    pub(super) fn expire_fields(
+        &mut self,
+        key: &Bytes,
+        now: i64,
+        command: Option<(Op, &[Bytes], super::Semantics)>,
+    ) {
         use Op::*;
-        if let Some((op, args)) = command {
+        if let Some((op, args, rules)) = command {
             let named = match op {
                 Hget | Hexists | Hstrlen | Hincrby | Hincrbyfloat => {
                     Some((&args[..args.len().min(1)], 1))
                 }
-                Hmget | Hdel => Some((args, 1)),
+                Hmget => Some((args, 1)),
+                Hdel | Hlen | Exists | Touch | Del | Unlink | Hkeys | Hvals | Hgetall | Hscan
+                    if matches!(rules, super::Semantics::Redis { .. }) =>
+                {
+                    return;
+                }
+                Hdel => Some((args, 1)),
                 Hset | Hmset | Hsetnx => Some((args, 2)),
                 Hexpire | Hpexpire | Hexpireat | Hpexpireat | Httl | Hpttl | Hexpiretime
                 | Hpexpiretime | Hpersist | Hgetex | Hsetex | Hgetdel => return,
@@ -210,6 +225,7 @@ impl Db {
     }
 
     fn store_expired_fields(&mut self, key: &Bytes, h: FieldHash, expired: &[Bytes]) {
+        self.expired_subkeys = self.expired_subkeys.saturating_add(expired.len() as u64);
         let before = self.notice_cause;
         self.notice_cause = super::super::notifications::Cause::FieldExpired;
         self.store_hash(key, h, expired);
@@ -263,6 +279,7 @@ impl Db {
                     0
                 } else if at <= now {
                     h.remove(field);
+                    self.expired_subkeys = self.expired_subkeys.saturating_add(1);
                     changed = true;
                     2
                 } else {
@@ -383,7 +400,12 @@ impl Db {
                 }
             }
             if op == Op::Hgetdel || matches!(expiry, Expiration::At(at) if at <= now) {
-                changed |= h.remove(f).is_some();
+                if h.remove(f).is_some() {
+                    changed = true;
+                    if op != Op::Hgetdel {
+                        self.expired_subkeys = self.expired_subkeys.saturating_add(1);
+                    }
+                }
             } else {
                 match expiry {
                     Expiration::Persist => changed |= h.set_expiry(f, None),

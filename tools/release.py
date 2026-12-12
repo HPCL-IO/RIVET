@@ -65,7 +65,7 @@ def tar(entries):
 
 def notices():
     cargo = ["cargo", "metadata", "--locked", "--format-version", "1", "--features",
-             "server,client,native-server,uring,uring-network"]
+             "server,client,native-server,uring,uring-network,jemalloc"]
     packages = json.loads(subprocess.check_output(cargo, cwd=ROOT))["packages"]
     text = []
     for pkg in sorted(packages, key=lambda p: (p["name"], p["version"])):
@@ -76,7 +76,7 @@ def notices():
         files = sorted(p for p in path.iterdir() if p.is_file() and p.name.upper().startswith(("LICENSE", "COPYING", "NOTICE")))
         if pkg.get("license_file"):
             files.append(path / pkg["license_file"])
-        if pkg["name"] in ("aws-lc-sys", "ring"):
+        if pkg["name"] in ("aws-lc-sys", "ring", "tikv-jemalloc-sys"):
             files.extend(p for p in path.rglob("*") if p.is_file() and p.parent != path
                          and p.name.upper().startswith(("LICENSE", "COPYING", "NOTICE")))
         for file in sorted(set(files)):

@@ -5,7 +5,16 @@ pub(super) fn categories(name: &str) -> &'static [&'static str] {
         "migrate" => &["admin", "dangerous", "write", "keyspace", "slow"],
         "ft.create" | "ft.alter" | "ft.dropindex" => &["search", "write"],
         n if n.starts_with("ft.") => &["search", "read"],
-        "cluster|setslot" | "rvcluster|move" => &["admin", "dangerous", "slow"],
+        "cluster|addslots"
+        | "cluster|addslotsrange"
+        | "cluster|bumpepoch"
+        | "cluster|delslots"
+        | "cluster|delslotsrange"
+        | "cluster|flushslots"
+        | "cluster|saveconfig"
+        | "cluster|set-config-epoch"
+        | "cluster|setslot"
+        | "rvcluster|move" => &["admin", "dangerous", "slow"],
         n if n.starts_with("cluster|") || n.starts_with("rvcluster|") => &["slow", "read"],
         "asking" | "readonly" | "readwrite" => &["connection", "fast"],
         "cf.exists" | "cf.mexists" | "cf.count" | "cf.info" | "cf.scandump" => &["cuckoo", "read"],
@@ -47,8 +56,8 @@ pub(super) fn categories(name: &str) -> &'static [&'static str] {
         | "acl|save" | "acl|setuser" | "acl|users" | "config|get" | "config|resetstat"
         | "config|rewrite" | "config|set" | "latency|doctor" | "latency|graph"
         | "latency|histogram" | "latency|history" | "latency|latest" | "latency|reset"
-        | "replicaof" | "rvrepl" | "role" | "monitor" | "rvbackup" | "save" | "slowlog|get"
-        | "slowlog|len" | "slowlog|reset" => &["admin", "dangerous", "slow"],
+        | "failover" | "replicaof" | "rvrepl" | "role" | "monitor" | "rvbackup" | "save"
+        | "slowlog|get" | "slowlog|len" | "slowlog|reset" => &["admin", "dangerous", "slow"],
         "append" | "decr" | "decrby" | "getdel" | "getex" | "getset" | "incr" | "incrby"
         | "incrbyfloat" | "rvlease" | "setnx" => &["fast", "string", "write"],
         "auth" | "echo" | "hello" | "ping" | "quit" | "reset" | "select" => &["connection", "fast"],
@@ -155,6 +164,7 @@ pub(super) fn categories(name: &str) -> &'static [&'static str] {
         "sdiffstore" | "sinterstore" | "sunionstore" => &["set", "slow", "write"],
         "sort" => &["dangerous", "list", "set", "slow", "sortedset", "write"],
         "sort_ro" => &["dangerous", "list", "read", "set", "slow", "sortedset"],
+        "lolwut" => &["fast", "read"],
         "time" => &["fast"],
         "swapdb" => &["dangerous", "keyspace", "slow", "write"],
         "rvreplrev" => &["fast", "read"],
@@ -184,13 +194,13 @@ pub(super) fn categories(name: &str) -> &'static [&'static str] {
         "zdiffstore" | "zinterstore" | "zmpop" | "zrangestore" | "zremrangebylex"
         | "zremrangebyrank" | "zremrangebyscore" | "zunionstore" => &["slow", "sortedset", "write"],
         "dump" => &["keyspace", "read", "slow"],
-        "restore" => &["dangerous", "keyspace", "slow", "write"],
+        "restore" | "restore-asking" => &["dangerous", "keyspace", "slow", "write"],
         "spublish" => &["fast", "pubsub"],
         "ssubscribe" => &["pubsub", "slow"],
         "sunsubscribe" => &["pubsub", "slow"],
-        "shutdown" | "bgrewriteaof" | "bgsave" | "debug" | "sync" | "module" | "module|list" => {
-            &["admin", "dangerous", "slow"]
-        }
+        "shutdown" | "bgrewriteaof" | "bgsave" | "debug" | "sync" | "psync" | "replconf"
+        | "slaveof" | "module" | "module|list" | "module|load" | "module|loadex"
+        | "module|unload" => &["admin", "dangerous", "slow"],
         "module|help" => &["slow"],
         "memory" => &["slow"],
         "memory|doctor" => &["slow"],
@@ -221,7 +231,7 @@ pub(super) fn categories(name: &str) -> &'static [&'static str] {
     }
 }
 
-pub(super) fn specs(name: &str) -> &'static [(Begin, Find, Access)] {
+pub(in crate::server) fn specs(name: &str) -> &'static [(Begin, Find, Access)] {
     use Access::*;
     use Begin::*;
     use Find::*;
@@ -415,11 +425,12 @@ pub(super) fn specs(name: &str) -> &'static [(Begin, Find, Access)] {
             (Index(1), Range(0, 1, 0), Write),
             (Index(2), Count(0, 1, 1), Read),
         ],
+        "pfdebug" => &[(Index(2), Range(0, 1, 0), Both)],
         "dump" => &[(Index(1), Range(0, 1, 0), Read)],
         "rvelemchanges" => &[(Index(1), Range(0, 1, 0), Read)],
         "rvelemrev" => &[(Index(1), Range(0, 1, 0), Read)],
         "rvelemsnapshot" => &[(Index(1), Range(0, 1, 0), Read)],
-        "restore" => &[(Index(1), Range(0, 1, 0), Write)],
+        "restore" | "restore-asking" => &[(Index(1), Range(0, 1, 0), Write)],
         "memory|usage" => &[(Index(2), Range(0, 1, 0), Read)],
         "object|encoding" => &[(Index(2), Range(0, 1, 0), Read)],
         "object|freq" => &[(Index(2), Range(0, 1, 0), Read)],
@@ -505,16 +516,28 @@ pub(super) const NAMES: &[&str] = &[
     "client|unblock",
     "client|unpause",
     "cluster",
+    "cluster|addslots",
+    "cluster|addslotsrange",
+    "cluster|bumpepoch",
+    "cluster|count-failure-reports",
     "cluster|countkeysinslot",
+    "cluster|delslots",
+    "cluster|delslotsrange",
+    "cluster|flushslots",
     "cluster|getkeysinslot",
     "cluster|help",
     "cluster|info",
     "cluster|keyslot",
+    "cluster|links",
     "cluster|myid",
     "cluster|myshardid",
     "cluster|nodes",
+    "cluster|replicas",
+    "cluster|saveconfig",
+    "cluster|set-config-epoch",
     "cluster|setslot",
     "cluster|shards",
+    "cluster|slaves",
     "cluster|slots",
     "cms.incrby",
     "cms.info",
@@ -554,6 +577,7 @@ pub(super) const NAMES: &[&str] = &[
     "expire",
     "expireat",
     "expiretime",
+    "failover",
     "fcall",
     "fcall_ro",
     "flushall",
@@ -665,6 +689,7 @@ pub(super) const NAMES: &[&str] = &[
     "llen",
     "lmove",
     "lmpop",
+    "lolwut",
     "lpop",
     "lpos",
     "lpush",
@@ -685,6 +710,9 @@ pub(super) const NAMES: &[&str] = &[
     "module",
     "module|help",
     "module|list",
+    "module|load",
+    "module|loadex",
+    "module|unload",
     "monitor",
     "move",
     "mset",
@@ -708,6 +736,7 @@ pub(super) const NAMES: &[&str] = &[
     "ping",
     "psetex",
     "psubscribe",
+    "psync",
     "pttl",
     "publish",
     "pubsub",
@@ -724,9 +753,11 @@ pub(super) const NAMES: &[&str] = &[
     "readwrite",
     "rename",
     "renamenx",
+    "replconf",
     "replicaof",
     "reset",
     "restore",
+    "restore-asking",
     "role",
     "rpop",
     "rpoplpush",
@@ -795,6 +826,7 @@ pub(super) const NAMES: &[&str] = &[
     "sintercard",
     "sinterstore",
     "sismember",
+    "slaveof",
     "slowlog",
     "slowlog|get",
     "slowlog|help",

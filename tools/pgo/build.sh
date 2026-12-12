@@ -77,6 +77,6 @@ case "$cargo_home$CARGO_TARGET_DIR$PWD" in
 esac
 export CFLAGS
 export CXXFLAGS="$CFLAGS"
-cargo build --locked --release --target "$target" --features server,client,uring,uring-network --bin rivet-server
+cargo build --locked --release --target "$target" --features server,client,uring,uring-network,jemalloc --bin rivet-server
 cp "$CARGO_TARGET_DIR/$target/release/rivet-server" "$output/rivet-server-$stage"
 sha256sum "$output/rivet-server-$stage"

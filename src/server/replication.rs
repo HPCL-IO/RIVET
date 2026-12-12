@@ -19,17 +19,20 @@ use std::{
 use tokio::sync::{oneshot, watch};
 
 mod embedded;
+mod failover;
 mod follower;
 mod lineage;
 pub use embedded::{EmbeddedReplica, ReplicaState, ReplicationCursor};
 mod peer;
+mod psync;
 mod quorum;
 mod redis;
+pub(super) use redis::RedisReader;
 mod transfer;
 use lineage::Lineage;
 use transfer::{Part, Transfer};
 
-const HISTORY_LIMIT: usize = 32 * 1024 * 1024;
+pub(super) const DEFAULT_BACKLOG: usize = 32 * 1024 * 1024;
 const HISTORY_BATCHES: usize = 8192;
 
 #[derive(Clone, Default)]
@@ -50,6 +53,45 @@ struct Change {
     key: Bytes,
     value: Option<Object>,
     expires: Option<i64>,
+}
+
+impl Change {
+    fn encoded_len(&self) -> Option<usize> {
+        if let Some(Object::Set(set)) = &self.value
+            && let Some(bytes) = set.indexed_payload_bytes()
+        {
+            // The fixed-width codec emits a u32 object tag and a u64 length
+            // for the sequence and every byte string. The index tracks their
+            // combined payload, so history accounting need not walk the set.
+            let header = persist::codec()
+                .serialized_size(&(self.db, &self.key, Some(0u32), 0u64, self.expires))
+                .ok()?;
+            let lengths = (set.len() as u64).checked_mul(8)?;
+            return usize::try_from(header.checked_add(lengths)?.checked_add(bytes)?).ok();
+        }
+        usize::try_from(persist::codec().serialized_size(self).ok()?).ok()
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn indexed_history_charge_matches_wire_format() {
+    let members = (0..2500)
+        .map(|n| Bytes::from(format!("member-{n}")))
+        .collect();
+    let mut change = Change {
+        db: 9,
+        key: Bytes::from_static(b"\0test"),
+        value: Some(Object::Set(members)),
+        expires: None,
+    };
+    for expiry in [None, Some(1234567)] {
+        change.expires = expiry;
+        assert_eq!(
+            change.encoded_len(),
+            Some(persist::codec().serialize(&change).unwrap().len())
+        );
+    }
 }
 
 struct Batch {
@@ -81,6 +123,7 @@ pub(super) struct Link {
     pub applied: u64,
     pub durable: Option<u64>,
     pub journal_at: Option<u64>,
+    redis: Option<follower::RedisCursor>,
     pub ancestors: Vec<Bytes>,
     pub full_syncs: u64,
     pub partial_syncs: u64,
@@ -96,6 +139,7 @@ struct Downstream {
 }
 
 pub(super) struct Replication {
+    failover: failover::Failover,
     progress: Option<Arc<embedded::Progress>>,
     quorum_owner: Option<u64>,
     pub id: Bytes,
@@ -108,9 +152,12 @@ pub(super) struct Replication {
     cdc_revisions: Vec<u64>,
     history: VecDeque<Arc<Batch>>,
     history_bytes: usize,
+    history_limit: usize,
+    redis_only: bool,
     lineage: Lineage,
     pub(super) ping_period: u32,
     redis_peers: HashMap<u64, redis::Stream>,
+    psync: psync::Feed,
     redis_hint: Option<Box<redis::Hint>>,
     pub(super) allow_script_hint: bool,
     redis_batch: Option<Box<redis::Batch>>,
@@ -142,10 +189,31 @@ struct Waiter {
     tx: oneshot::Sender<(Reply, u64)>,
 }
 
+fn target_address<'a>(host: &'a [u8], port: &[u8]) -> Result<(&'a str, u16), &'static str> {
+    let port = u16::try_from(integer(port)?).map_err(|_| "ERR invalid primary port")?;
+    let host = std::str::from_utf8(host).map_err(|_| "ERR invalid primary host")?;
+    if host.is_empty()
+        || host.len() > 255
+        || !host
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b".:-_%".contains(&b))
+    {
+        return Err("ERR invalid primary address");
+    }
+    Ok((host, port))
+}
 impl Replication {
+    pub(super) fn set_backlog_limit(&mut self, limit: usize) {
+        self.psync.resize(limit);
+        self.history_limit = limit;
+        while self.history_bytes > limit {
+            self.history_bytes -= self.history.pop_front().unwrap().size;
+        }
+    }
     pub fn new(id: Bytes) -> Self {
         Self {
             progress: None,
+            failover: Default::default(),
             quorum_owner: None,
             epoch: id.clone(),
             id,
@@ -157,8 +225,11 @@ impl Replication {
             cdc_revisions: Vec::new(),
             history: VecDeque::new(),
             history_bytes: 0,
+            history_limit: DEFAULT_BACKLOG,
+            redis_only: false,
             lineage: Lineage::default(),
             redis_peers: HashMap::new(),
+            psync: psync::Feed::default(),
             redis_hint: None,
             allow_script_hint: false,
             redis_batch: None,
@@ -215,7 +286,9 @@ impl Replication {
             }
         }
         let publications = std::mem::take(&mut self.redis_publications);
-        if !self.redis_forward(&changes) && self.upstream.is_none() && !self.redis_peers.is_empty()
+        if !self.redis_forward(&changes, !publications.is_empty())
+            && self.upstream.is_none()
+            && self.has_redis_readers()
         {
             self.redis_publish(&changes, hint.as_deref(), &publications);
         }
@@ -223,6 +296,19 @@ impl Replication {
             return;
         }
         self.advance_revision();
+        self.psync.mark(self.revision);
+        // SYNC and PSYNC consume the Redis byte stream. Until a native
+        // cursor is requested, retaining a second history of complete values
+        // only adds work. Legacy SYNC has no backlog after its reader leaves.
+        if self.redis_only {
+            if !self.has_redis_readers() {
+                for db in dbs {
+                    db.replica_keys = None;
+                }
+                self.redis_only = false;
+            }
+            return;
+        }
         if !active {
             return;
         }
@@ -245,17 +331,19 @@ impl Replication {
             .and_then(|n| n.checked_add(8));
         let size = overhead.and_then(|base| {
             changes.iter().try_fold(base, |n, change| {
-                let size = usize::try_from(persist::codec().serialized_size(change).ok()?).ok()?;
+                let size = change.encoded_len()?;
                 n.checked_add(size)?
                     .checked_add(std::mem::size_of::<Change>())
             })
         });
-        let Some(size) = size.filter(|n| *n <= HISTORY_LIMIT) else {
+        let Some(size) = size.filter(|n| *n <= self.history_limit.min(DEFAULT_BACKLOG)) else {
             self.history.clear();
             self.history_bytes = 0;
             return;
         };
-        while self.history_bytes + size > HISTORY_LIMIT || self.history.len() >= HISTORY_BATCHES {
+        while self.history_bytes > self.history_limit - size
+            || self.history.len() >= HISTORY_BATCHES
+        {
             self.history_bytes -= self.history.pop_front().unwrap().size;
         }
         self.history_bytes += size;
@@ -274,10 +362,13 @@ impl Replication {
         }
     }
     pub(super) fn downstream(&self, id: u64) -> bool {
-        self.peers.contains_key(&id) || self.redis_peers.contains_key(&id)
+        self.peers.contains_key(&id)
+            || self.redis_peers.contains_key(&id)
+            || self.psync.readers.contains_key(&id)
     }
     pub fn disconnect(&mut self, id: u64) {
         self.redis_peers.remove(&id);
+        self.psync.disconnect(id);
         self.peers.remove(&id);
         if self.quorum_owner == Some(id) {
             self.quorum_owner = None;
@@ -293,6 +384,14 @@ impl Replication {
                         .is_some_and(|n| n >= offset)
             })
             .count() as i64
+            + self
+                .psync
+                .readers
+                .values()
+                .filter(|p| {
+                    (if durable { p.durable } else { p.applied }).is_some_and(|n| n >= offset)
+                })
+                .count() as i64
     }
 
     pub(super) fn status(&self, condition: &Condition) -> (bool, Reply) {
@@ -361,6 +460,10 @@ impl Replication {
         if ready {
             return (smallvec::smallvec![reply], None);
         }
+        if matches!(condition, Condition::Replicas { .. }) && !self.psync.readers.is_empty() {
+            self.psync
+                .append(&["REPLCONF".into(), "GETACK".into(), "*".into()]);
+        }
         let (tx, rx) = oneshot::channel();
         self.waits.push(Waiter {
             condition,
@@ -385,6 +488,18 @@ impl Engine {
     }
 
     fn replication_rpc(&mut self, s: &mut Session, args: &[Bytes]) -> io::Result<Reply> {
+        if let [op, token] = args
+            && eq(op, b"FAILOVER-STATUS")
+        {
+            return Ok(Reply::Int(i64::from(
+                self.replication.upstream.is_none() && self.replication.failover.promoted(token),
+            )));
+        }
+        if let [op, token] = args
+            && eq(op, b"FAILOVER-READY")
+        {
+            return self.failover_ready(s, token);
+        }
         if args.first().is_some_and(|op| {
             [
                 b"PLAN".as_slice(),
@@ -445,6 +560,9 @@ impl Engine {
             n => Some(u64::try_from(n).map_err(io::Error::other)?),
         };
         self.enable_history();
+        if !resume && let Some(offer) = self.failover_offer(s, epoch, offset, port)? {
+            return Ok(offer);
+        }
         let feed = &mut self.replication;
         if feed.upstream.as_ref().is_some_and(|l| l.origin.is_none()) {
             return Err(io::Error::other("initial replication in progress"));
@@ -566,8 +684,15 @@ fn database_sources(dbs: &[Db]) -> io::Result<Bytes> {
         .map(Bytes::from)
         .map_err(io::Error::other)
 }
-fn timeout(arg: &[u8]) -> Result<Option<Instant>, &'static str> {
-    let ms = u64::try_from(integer(arg)?).map_err(|_| "ERR negative timeout")?;
+pub(super) fn timeout(arg: &[u8]) -> Result<Option<Instant>, &'static str> {
+    let ms = u64::try_from(integer(arg)?).map_err(|_| "ERR timeout is negative")?;
+    let wall = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis();
+    if wall + u128::from(ms) > i64::MAX as u128 {
+        return Err("ERR timeout is out of range");
+    }
     if ms == 0 {
         Ok(None)
     } else {
@@ -608,22 +733,10 @@ impl Engine {
             feed.peers.clear();
             self.enable_history();
         } else {
-            let Ok(port) =
-                integer(port).and_then(|n| u16::try_from(n).map_err(|_| "ERR invalid port"))
-            else {
-                return Reply::error("ERR invalid primary port");
+            let (host, port) = match target_address(host, port) {
+                Ok(target) => target,
+                Err(reason) => return Reply::error(reason),
             };
-            let Ok(host) = std::str::from_utf8(host) else {
-                return Reply::error("ERR invalid primary host");
-            };
-            if host.is_empty()
-                || host.len() > 255
-                || !host
-                    .bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || b".:-_%".contains(&b))
-            {
-                return Reply::error("ERR invalid primary address");
-            }
             if self
                 .replication
                 .upstream
@@ -647,6 +760,7 @@ impl Engine {
                     applied: 0,
                     durable: None,
                     journal_at: None,
+                    redis: None,
                     ancestors: Vec::new(),
                     full_syncs: 0,
                     partial_syncs: 0,
@@ -656,6 +770,7 @@ impl Engine {
                 db.blocked.close();
             }
         }
+        self.refresh_expiry_pause();
         self.replication.generation = self.replication.generation.wrapping_add(1);
         self.replication
             .updates
@@ -679,13 +794,17 @@ impl Engine {
                 Reply::Int(if link.epoch.is_empty() {
                     -1
                 } else {
-                    link.applied as i64
+                    link.redis.as_ref().map_or(link.applied, |r| r.offset) as i64
                 }),
             ]);
         }
         Reply::Array(vec![
             Reply::text("master"),
-            Reply::Int(feed.revision as i64),
+            Reply::Int(if feed.psync.id.is_some() {
+                feed.psync.offset
+            } else {
+                feed.revision
+            } as i64),
             Reply::Array(
                 feed.peers
                     .values()
@@ -697,26 +816,71 @@ impl Engine {
                             Reply::Bulk(p.applied?.to_string().into()),
                         ]))
                     })
+                    .chain(feed.psync.readers.iter().filter_map(|(id, p)| {
+                        let (addr, _) = self.admin.clients.get(id)?;
+                        Some(Reply::Array(vec![
+                            Reply::Bulk(addr.ip().to_string().into()),
+                            Reply::Bulk(p.port.to_string().into()),
+                            Reply::Bulk(p.ack?.to_string().into()),
+                        ]))
+                    }))
                     .collect(),
             ),
         ])
+    }
+
+    pub(super) fn reset_redis_sync_counts(&mut self) {
+        self.replication.psync.full = 0;
+        self.replication.psync.partial = 0;
+        self.replication.psync.missed = 0;
+    }
+
+    pub(super) fn follows_redis(&self) -> bool {
+        self.replication
+            .upstream
+            .as_ref()
+            .is_some_and(|link| link.redis.is_some())
+    }
+    pub(super) fn redis_sync_counts(&self) -> (u64, u64, u64) {
+        let f = &self.replication.psync;
+        (f.full, f.partial, f.missed)
     }
 
     pub(super) fn repl_info(&self, out: &mut String) {
         use std::fmt::Write;
         out.push_str("# Replication\r\n");
         let feed = &self.replication;
+        write!(out, "master_failover_state:{}\r\n", feed.failover.status()).unwrap();
         if let Some(link) = &feed.upstream {
-            write!(out, "role:slave\r\nmaster_host:{}\r\nmaster_port:{}\r\nmaster_link_status:{}\r\nslave_repl_offset:{}\r\nslave_priority:100\r\nslave_read_only:1\r\nrivet_full_syncs:{}\r\nrivet_partial_syncs:{}\r\n",link.host,link.port,if link.connected {"up"} else {"down"}, link.applied,link.full_syncs,link.partial_syncs).unwrap();
+            write!(out, "role:slave\r\nmaster_host:{}\r\nmaster_port:{}\r\nmaster_link_status:{}\r\nslave_repl_offset:{}\r\nslave_priority:100\r\nslave_read_only:1\r\nrivet_full_syncs:{}\r\nrivet_partial_syncs:{}\r\n",link.host,link.port,if link.connected {"up"} else {"down"}, link.redis.as_ref().map_or(link.applied, |r| r.offset),link.full_syncs,link.partial_syncs).unwrap();
         } else {
             out.push_str("role:master\r\n")
         }
+        let external = feed.upstream.as_ref().and_then(|link| link.redis.as_ref());
         write!(
             out,
             "master_replid:{}\r\nmaster_repl_offset:{}\r\nconnected_slaves:{}\r\n",
-            String::from_utf8_lossy(&feed.epoch),
-            feed.revision,
-            feed.count(0, false)
+            String::from_utf8_lossy(
+                external
+                    .map(|r| &r.id)
+                    .filter(|id| !id.is_empty())
+                    .or(feed.psync.id.as_ref())
+                    .unwrap_or(&feed.epoch)
+            ),
+            external.map_or_else(
+                || if feed.psync.id.is_some() {
+                    feed.psync.offset
+                } else {
+                    feed.revision
+                },
+                |r| r.offset
+            ),
+            feed.peers
+                .values()
+                .filter(|p| p.port != 0 && p.applied.is_some())
+                .count()
+                + feed.psync.readers.len()
+                + feed.redis_peers.len()
         )
         .unwrap();
         for (i, peer) in feed
@@ -735,10 +899,56 @@ impl Engine {
             )
             .unwrap();
         }
+        write!(
+            out,
+            "rivet_redis_full_syncs:{}\r\nrivet_redis_partial_syncs:{}\r\n",
+            feed.psync.full, feed.psync.partial
+        )
+        .unwrap();
+        write!(out, "repl_backlog_active:{}\r\nrepl_backlog_size:{}\r\nrepl_backlog_first_byte_offset:{}\r\nrepl_backlog_histlen:{}\r\n", u8::from(feed.psync.id.is_some()), feed.psync.capacity(), feed.psync.first(), feed.psync.offset + 1 - feed.psync.first()).unwrap();
+        let native = feed
+            .peers
+            .values()
+            .filter(|p| p.port != 0 && p.applied.is_some())
+            .count();
+        for (index, (id, peer)) in feed.psync.readers.iter().enumerate() {
+            if let Some((addr, _)) = self.admin.clients.get(id) {
+                write!(
+                    out,
+                    "slave{}:ip={},port={},state=online,offset={},lag={}\r\n",
+                    native + index,
+                    addr.ip(),
+                    peer.port,
+                    peer.ack.map_or(-1, |n| n as i64),
+                    peer.at.elapsed().as_secs()
+                )
+                .unwrap();
+            }
+        }
+        let native = native + feed.psync.readers.len();
+        for (index, id) in feed.redis_peers.keys().enumerate() {
+            if let Some((addr, _)) = self.admin.clients.get(id) {
+                write!(
+                    out,
+                    "slave{}:ip={},port=0,state=online,offset=-1,lag=-1\r\n",
+                    native + index,
+                    addr.ip()
+                )
+                .unwrap();
+            }
+        }
+    }
+
+    fn enable_redis_stream(&mut self) {
+        if self.dbs[0].replica_keys.is_none() {
+            self.enable_history();
+            self.replication.redis_only = true;
+        }
     }
 
     fn enable_history(&mut self) {
         if self.replication.upstream.is_none() {
+            self.replication.redis_only = false;
             for db in &mut self.dbs {
                 db.replica_keys.get_or_insert_with(Default::default);
             }
@@ -766,8 +976,7 @@ impl Engine {
             (super::Op::Wait, [count, ms]) => Ok((
                 Condition::Replicas {
                     offset: s.last_replication,
-                    count: u64::try_from(integer(count)?)
-                        .map_err(|_| "ERR negative replica count")?,
+                    count: integer(count)?.max(0) as u64,
                     durable: false,
                     local: 0,
                 },
@@ -786,6 +995,13 @@ impl Engine {
     }
 
     pub(super) fn can_accept_writes(&self) -> bool {
+        if self.admin.failover_pause.as_ref().is_some_and(|pause| {
+            pause
+                .borrow()
+                .is_some_and(|(until, _)| until > Instant::now())
+        }) {
+            return false;
+        }
         let (required, lag) = self.admin.replica_guard();
         required == 0
             || lag == 0
@@ -796,9 +1012,15 @@ impl Engine {
                 .filter(|p| {
                     p.port != 0 && p.applied.is_some() && p.acknowledged.elapsed().as_secs() <= lag
                 })
-                .take(required)
                 .count()
-                == required
+                + self
+                    .replication
+                    .psync
+                    .readers
+                    .values()
+                    .filter(|p| p.applied.is_some() && p.at.elapsed().as_secs() <= lag)
+                    .count()
+                >= required
     }
 
     pub(super) fn readonly_replica(&self, op: super::Op, args: &[Bytes]) -> bool {

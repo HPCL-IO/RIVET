@@ -191,13 +191,16 @@ pub(super) mod tests {
             tx: mpsc::channel(8).0,
             close: watch::channel(false).0,
             budget: Arc::new(Semaphore::new(65_536)),
+            pressure: Default::default(),
         };
         let addr = ([127, 0, 0, 1], 1234).into();
         engine.admin.open_client(1, addr, peer.clone(), false);
         Session {
+            pre_reply_pushes: 0,
             id: 1,
             addr,
             no_touch: false,
+            no_evict: false,
             reply_off: false,
             skip_next: false,
             asking: false,
@@ -209,6 +212,8 @@ pub(super) mod tests {
             last_journal: 0,
             last_replication: 0,
             replication_stream: None,
+            failover_addresses: Box::default(),
+            redis_reader: Default::default(),
             quit: false,
             members: Membership::default(),
             peer,

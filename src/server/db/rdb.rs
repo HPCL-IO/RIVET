@@ -202,11 +202,11 @@ impl<R: Read> Reader<R> {
     }
 }
 
-struct Payload(Vec<u8>);
+struct Payload(Vec<u8>, usize);
 
 impl Write for Payload {
     fn write(&mut self, data: &[u8]) -> io::Result<usize> {
-        if data.len() > crate::protocol::MAX_FRAME.saturating_sub(self.0.len() + 10) {
+        if data.len() > self.1.saturating_sub(self.0.len() + 10) {
             return Err(invalid("DUMP payload exceeds frame limit"));
         }
         self.0.extend_from_slice(data);
@@ -217,16 +217,33 @@ impl Write for Payload {
     }
 }
 
-pub(in crate::server) fn sync_image(engine: &Engine, now: i64) -> io::Result<Bytes> {
-    let mut buf = Payload(Vec::new());
-    write_dataset(&mut buf, engine, now)?;
+pub(in crate::server) fn sync_image(
+    engine: &Engine,
+    now: i64,
+    functions: bool,
+) -> io::Result<Bytes> {
+    let limit = if engine.admin.standalone_redis
+        && engine.tenant_rate.is_none()
+        && engine.cluster.is_none()
+    {
+        crate::protocol::MAX_REDIS_BULK
+    } else {
+        crate::protocol::MAX_FRAME
+    };
+    let mut buf = Payload(Vec::new(), limit);
+    write_filtered(&mut buf, engine, now, functions)?;
     Ok(buf.0.into())
 }
 
 pub(in crate::server) fn payload(key: &Bytes, obj: &Object) -> CommandResult<Bytes> {
-    let mut out = Payload(vec![
-        object_type(obj).map_err(|_| "ERR unsupported DUMP type")?,
-    ]);
+    sized_payload(key, obj, crate::protocol::MAX_FRAME)
+}
+
+fn sized_payload(key: &Bytes, obj: &Object, limit: usize) -> CommandResult<Bytes> {
+    let mut out = Payload(
+        vec![object_type(obj).map_err(|_| "ERR unsupported DUMP type")?],
+        limit,
+    );
     encode(&mut out, key, obj, false).map_err(|_| "ERR object exceeds DUMP limit")?;
     out.0.extend_from_slice(&version_for(obj).to_le_bytes());
     out.0.extend_from_slice(&crc64(0, &out.0).to_le_bytes());
@@ -234,7 +251,13 @@ pub(in crate::server) fn payload(key: &Bytes, obj: &Object) -> CommandResult<Byt
 }
 
 impl Db {
-    pub(super) fn dump_restore(&mut self, op: Op, a: &[Bytes], now: i64) -> CommandResult<Reply> {
+    pub(super) fn dump_restore(
+        &mut self,
+        op: Op,
+        a: &[Bytes],
+        now: i64,
+        limit: usize,
+    ) -> CommandResult<Reply> {
         if op == Op::Dump {
             let [key] = a else {
                 return Err(ARITY);
@@ -242,7 +265,7 @@ impl Db {
             let Some(obj) = self.get(key) else {
                 return Ok(Reply::Null);
             };
-            return payload(key, obj).map(Reply::Bulk);
+            return sized_payload(key, obj, limit).map(Reply::Bulk);
         }
         let [key, ttl, value, options @ ..] = a else {
             return Err(ARITY);
@@ -295,7 +318,7 @@ impl Db {
         {
             return Err(invalid_payload);
         }
-        let mut input = Reader::new(&value[1..checksum - 2], RESTORE_LIMIT);
+        let mut input = Reader::new(&value[1..checksum - 2], RESTORE_LIMIT.max(value.len()));
         let object = input
             .decode(value[0])
             .map_err(|_| "ERR Bad data format or unsupported object type")?;
@@ -330,6 +353,20 @@ pub fn import_file(source: &Path, output: &Path, cfg: Config) -> io::Result<()> 
 }
 
 pub(in crate::server) fn read_dataset(input: impl Read, engine: &mut Engine) -> io::Result<()> {
+    read_snapshot(input, engine, None).map(drop)
+}
+
+pub(in crate::server) fn read_replica(
+    input: impl Read,
+    engine: &mut Engine,
+    limit: u64,
+) -> io::Result<usize> {
+    engine.track_memory(true);
+    read_snapshot(input, engine, Some(limit))
+}
+
+fn read_snapshot(input: impl Read, engine: &mut Engine, limit: Option<u64>) -> io::Result<usize> {
+    let mut selected = 0;
     let mut data = Reader::new(CheckedIo::new(input), OBJECT_LIMIT);
     let header: [u8; 9] = data.fixed()?;
     if &header[..5] != b"REDIS" || !header[5..].iter().all(u8::is_ascii_digit) {
@@ -346,7 +383,10 @@ pub(in crate::server) fn read_dataset(input: impl Read, engine: &mut Engine) -> 
     let mut deadline = None;
     let now = engine.now();
     loop {
-        data.budget = OBJECT_LIMIT;
+        data.budget = limit.map_or(OBJECT_LIMIT, |max| {
+            max.saturating_sub(engine.live_bytes())
+                .min(OBJECT_LIMIT as u64) as usize
+        });
         let kind = data.byte()?;
         match kind {
             244 => {
@@ -371,8 +411,15 @@ pub(in crate::server) fn read_dataset(input: impl Read, engine: &mut Engine) -> 
                 data.byte()?;
             }
             250 => {
-                data.string()?;
-                data.string()?;
+                let name = data.string()?;
+                let value = data.string()?;
+                if limit.is_some() && name.as_ref() == b"repl-stream-db" {
+                    selected = std::str::from_utf8(&value)
+                        .ok()
+                        .and_then(|s| s.parse().ok())
+                        .filter(|index| *index < 16)
+                        .ok_or_else(|| invalid("invalid replication database"))?;
+                }
             }
             251 => {
                 data.len()?;
@@ -394,14 +441,21 @@ pub(in crate::server) fn read_dataset(input: impl Read, engine: &mut Engine) -> 
             _ => {
                 let key = data.string()?;
                 let object = data.decode(kind)?;
+                let delay = engine.admin.key_load_delay();
+                if !delay.is_zero() {
+                    std::thread::sleep(delay);
+                }
                 if engine.dbs[index].get(&key).is_some() {
                     return Err(invalid("duplicate RDB key"));
                 }
-                if deadline.is_none_or(|at| at > now) {
+                if limit.is_some() || deadline.is_none_or(|at| at > now) {
                     engine.dbs[index].store(&key, object, deadline);
                 }
                 deadline = None;
             }
+        }
+        if limit.is_some_and(|max| engine.live_bytes() > max) {
+            return Err(invalid("Redis snapshot exceeds replica memory limit"));
         }
     }
     let actual = data.io.crc;
@@ -412,7 +466,7 @@ pub(in crate::server) fn read_dataset(input: impl Read, engine: &mut Engine) -> 
     if data.io.read(&mut [0u8; 1])? != 0 {
         return Err(invalid("trailing Redis RDB data"));
     }
-    Ok(())
+    Ok(selected)
 }
 
 pub fn export_file(source: &Path, output: &Path, cfg: Config) -> io::Result<()> {
@@ -438,10 +492,22 @@ pub(in crate::server) fn write_dataset(
     engine: &Engine,
     now: i64,
 ) -> io::Result<()> {
+    write_filtered(output, engine, now, false)
+}
+
+pub(in crate::server) fn write_filtered(
+    output: impl Write,
+    engine: &Engine,
+    now: i64,
+    functions_only: bool,
+) -> io::Result<()> {
     let mut out = CheckedIo::new(output);
     let private = crate::server::functions::CATALOG_DB;
-    let definitions =
-        crate::server::search::validate(&engine.dbs[crate::server::search::CATALOG_DB])?;
+    let definitions = if functions_only {
+        Default::default()
+    } else {
+        crate::server::search::validate(&engine.dbs[crate::server::search::CATALOG_DB])?
+    };
     let catalog = &engine.dbs[private];
     crate::server::functions::Catalog::recover(catalog).map_err(invalid)?;
     let mut version = if catalog.data.entries.is_empty() && definitions.is_empty() {
@@ -450,6 +516,9 @@ pub(in crate::server) fn write_dataset(
         10
     };
     for db in &engine.dbs[..private] {
+        if functions_only {
+            break;
+        }
         for row in db.data.entries.values() {
             version = version.max(version_for(&row.value));
         }
@@ -466,6 +535,9 @@ pub(in crate::server) fn write_dataset(
         write_string(&mut out, &source.read().map_err(io::Error::other)?)?;
     }
     for (index, db) in engine.dbs.iter().enumerate() {
+        if functions_only {
+            break;
+        }
         if index == private
             || index == crate::server::search::CATALOG_DB
             || index == crate::server::cluster::RECEIPT_DB

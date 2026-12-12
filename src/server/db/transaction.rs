@@ -5,6 +5,8 @@ use std::collections::HashMap;
 pub(super) struct Savepoint {
     revision: u64,
     expired_keys: u64,
+    expired_subkeys: u64,
+    dirty_adjustment: i128,
     feed: Option<super::cdc::History>,
     private_floor: u64,
     memory_bytes: Option<u64>,
@@ -44,6 +46,8 @@ impl Db {
         self.transaction = Some(Savepoint {
             revision: self.data.revision,
             expired_keys: self.expired_keys,
+            expired_subkeys: self.expired_subkeys,
+            dirty_adjustment: self.dirty_adjustment,
             feed: self.feed.clone(),
             private_floor: self.private_floor,
             memory_bytes: self.memory_bytes,
@@ -101,6 +105,8 @@ impl Db {
             }
         } else {
             self.expired_keys = tx.expired_keys;
+            self.expired_subkeys = tx.expired_subkeys;
+            self.dirty_adjustment = tx.dirty_adjustment;
             self.memory_bytes = tx.memory_bytes;
             if let Some(events) = &mut self.key_events {
                 events.truncate(tx.pending_events);

@@ -77,6 +77,7 @@ impl Engine {
             s.dirty = false;
             s.rollback = false;
             s.no_touch = false;
+            s.no_evict = false;
             s.reply_off = false;
             s.skip_next = false;
             s.asking = false;
@@ -85,6 +86,7 @@ impl Engine {
             s.last_journal = 0;
             s.last_replication = 0;
             s.replication_stream = None;
+            s.redis_reader = Default::default();
             if s.format != Format::Native {
                 s.format = Format::Resp2;
             }
@@ -115,7 +117,10 @@ impl Engine {
                     | Sunsubscribe
             )
         {
-            return smallvec::smallvec![Reply::error("ERR command not allowed in subscribed mode")];
+            return smallvec::smallvec![Reply::Error(format!(
+                "ERR Can't execute '{}': only (P|S)SUBSCRIBE / (P|S)UNSUBSCRIBE / PING / QUIT / RESET are allowed in this context",
+                op.name().to_ascii_lowercase()
+            ))];
         }
         let now = if self.admin.monitors.is_empty() && self.cluster.is_none() {
             now
@@ -269,6 +274,9 @@ impl Engine {
                         | Rvtrigger
                         | Migrate
                         | Sync
+                        | Psync
+                        | Failover
+                        | Replconf
                         | Rvrepl
                 ) || (s.rollback
                     && matches!(
@@ -372,6 +380,17 @@ impl Engine {
                 );
             }
         }
+        let admitted = if s.authed && arity(op, r.args.len()) {
+            match self.redis_preflight(s, r) {
+                Ok(admitted) => admitted,
+                Err(error) => {
+                    self.admin.reject(op, &r.args);
+                    return (smallvec::smallvec![error], None);
+                }
+            }
+        } else {
+            false
+        };
         let now = self.now();
         let queuing = s.queue.is_some()
             && !matches!(
@@ -389,6 +408,7 @@ impl Engine {
             .replication
             .has_redis_readers()
             .then(|| self.dbs[initial].data.revision);
+        let prior_expirations = self.dbs[initial].expired_keys;
         self.replication.allow_script_hint = stream_revision.is_some()
             && s.queue.is_none()
             && matches!(op, Op::Eval | Op::Evalsha | Op::Fcall);
@@ -413,7 +433,9 @@ impl Engine {
             }
             (range, receiver)
         });
+        self.redis_admitted = admitted;
         let replies = self.dispatch(s, r, now);
+        self.redis_admitted = false;
         self.replication.allow_script_hint = false;
         let flush = flush.map(|(range, receiver)| {
             for db in &mut self.dbs[range] {
@@ -430,15 +452,28 @@ impl Engine {
         if !permitted || queuing && replies.iter().any(|r| r.error_message().is_some()) {
             self.admin.reject(op, &r.args);
         } else {
-            self.admin.finish(
+            self.admin.finish_request(
                 observed,
                 r,
                 finished,
                 replies.iter().any(|reply| reply.error_message().is_some()),
+                (can_block && matches!(replies.as_slice(), [Reply::Null | Reply::NullArray]))
+                    .then_some(s.id),
             );
         }
         let now = self.epoch + finished.duration_since(self.started).as_millis() as i64;
-        let mut completed = self.wake_waiters(
+        let mut pops = (stream_revision
+            .is_some_and(|v| self.dbs[initial].data.revision == v.wrapping_add(1))
+            && matches!(
+                op,
+                Op::Lpush | Op::Rpush | Op::Lpushx | Op::Rpushx | Op::Zadd
+            )
+            && self.dbs[initial].blocked.has_ready()
+            && self.dbs[initial].expired_keys == prior_expirations
+            && self.admin.memory_limit().0 == 0
+            && matches!(replies.as_slice(), [reply] if reply.error_message().is_none()))
+        .then(blocking::PopEffects::default);
+        let mut completed = self.wake_with_effects(
             matches!(
                 op,
                 Op::Exec
@@ -455,10 +490,25 @@ impl Engine {
             ),
             initial,
             now,
+            pops.as_mut(),
         );
-        if stream_revision.is_some() {
+        if let Some(before) = stream_revision {
             if !completed.is_empty() {
                 self.replication.discard_redis_batch();
+                if let Some(pops) = pops
+                    && !pops.commands.is_empty()
+                    && self.dbs[initial].data.revision
+                        == before.wrapping_add(1).wrapping_add(pops.revisions)
+                {
+                    self.replication.stage_pops(initial, r, pops.commands);
+                }
+            } else if read_only(op)
+                && !queuing
+                && self.dbs[initial].expired_keys > prior_expirations
+                && self.dbs[initial].data.revision.wrapping_sub(before)
+                    == self.dbs[initial].expired_keys - prior_expirations
+            {
+                self.replication.stage_expirations(initial);
             } else if (matches!(op, Op::Flushall | Op::Flushdb | Op::Swapdb)
                 || op == Op::Mset
                     && stream_revision.is_some_and(|before| {
@@ -597,6 +647,9 @@ impl Engine {
                 );
             }
         }
+        if can_block {
+            self.admin.complete_blocked(s.id);
+        }
         (replies, None)
     }
     pub(super) fn unwatch(&mut self, s: &mut Session) {
@@ -631,6 +684,7 @@ pub(super) fn queue_allocates(op: Op) -> bool {
             | Zadd
             | Xadd
             | Restore
+            | RestoreAsking
             | Copy
     )
 }

@@ -172,19 +172,59 @@ impl<'de> Deserialize<'de> for HashFields {
     }
 }
 
+#[derive(Clone, Default)]
+pub(in crate::server) struct IndexedMembers {
+    keys: HashSet<Bytes>,
+    bytes: u64,
+}
+
+impl IndexedMembers {
+    fn from_keys(keys: HashSet<Bytes>) -> Self {
+        let bytes = keys.iter().map(|k| k.len() as u64).sum();
+        Self { keys, bytes }
+    }
+
+    fn insert(&mut self, key: Bytes) -> Option<Bytes> {
+        let len = key.len() as u64;
+        let previous = self.keys.insert(key);
+        if previous.is_none() {
+            self.bytes += len;
+        }
+        previous
+    }
+
+    fn remove(&mut self, key: &Bytes) -> Option<Bytes> {
+        let previous = self.keys.remove(key)?;
+        self.bytes -= previous.len() as u64;
+        Some(previous)
+    }
+}
+
+impl FromIterator<Bytes> for IndexedMembers {
+    fn from_iter<T: IntoIterator<Item = Bytes>>(keys: T) -> Self {
+        Self::from_keys(keys.into_iter().collect())
+    }
+}
+
 #[derive(Clone)]
 pub(in crate::server) enum Members {
     Int(Intset),
     Packed(Listpack),
-    Tree(HashSet<Bytes>),
-    Restored(HashSet<Bytes>),
+    Tree(IndexedMembers),
+    Restored(IndexedMembers),
 }
 impl Members {
+    pub(in crate::server) fn indexed_payload_bytes(&self) -> Option<u64> {
+        match self {
+            Self::Tree(s) | Self::Restored(s) => Some(s.bytes),
+            _ => None,
+        }
+    }
     pub fn new() -> Self {
         Self::Int(Intset::default())
     }
     pub fn restoring() -> Self {
-        Self::Restored(HashSet::new())
+        Self::Restored(IndexedMembers::default())
     }
     pub fn seeded(first: &[u8], count: usize, l: Limits) -> Self {
         if count <= l.set_integers && integer(first).is_some() {
@@ -192,7 +232,7 @@ impl Members {
         } else if count <= l.set_entries {
             Self::Packed(Listpack::default())
         } else {
-            Self::Tree(HashSet::new())
+            Self::Tree(IndexedMembers::default())
         }
     }
     pub fn hint(&mut self, n: usize, l: Limits) {
@@ -206,7 +246,9 @@ impl Members {
         match (self, other) {
             (Self::Int(a), Self::Int(b)) => a.ptr_eq(b),
             (Self::Packed(a), Self::Packed(b)) => a.ptr_eq(b),
-            (Self::Tree(a), Self::Tree(b)) | (Self::Restored(a), Self::Restored(b)) => a.ptr_eq(b),
+            (Self::Tree(a), Self::Tree(b)) | (Self::Restored(a), Self::Restored(b)) => {
+                a.keys.ptr_eq(&b.keys)
+            }
             _ => false,
         }
     }
@@ -214,9 +256,7 @@ impl Members {
         match self {
             Self::Packed(p) => 24 + p.size() as u64,
             Self::Int(s) => 24 + s.size() as u64,
-            Self::Tree(s) | Self::Restored(s) => {
-                64 + s.iter().map(|k| 48 + k.len() as u64).sum::<u64>()
-            }
+            Self::Tree(s) | Self::Restored(s) => 64 + 48 * s.keys.len() as u64 + s.bytes,
         }
     }
     pub fn encoding(&self) -> &'static str {
@@ -230,7 +270,7 @@ impl Members {
         match self {
             Self::Int(s) => s.len(),
             Self::Packed(p) => p.len(),
-            Self::Tree(s) | Self::Restored(s) => s.len(),
+            Self::Tree(s) | Self::Restored(s) => s.keys.len(),
         }
     }
     pub fn is_empty(&self) -> bool {
@@ -240,7 +280,7 @@ impl Members {
         match self {
             Self::Int(s) => integer(k).is_some_and(|n| s.contains(n)),
             Self::Packed(p) => p.iter::<1>().any(|(_, [v])| v == *k),
-            Self::Tree(s) | Self::Restored(s) => s.contains(k),
+            Self::Tree(s) | Self::Restored(s) => s.keys.contains(k),
         }
     }
     pub fn insert(&mut self, k: Bytes) -> Option<Bytes> {
@@ -299,7 +339,7 @@ impl Members {
         match self {
             Self::Int(s) => Box::new(s.iter().map(|n| n.to_string().into())),
             Self::Packed(p) => Box::new(p.iter::<1>().map(|(_, [k])| k)),
-            Self::Tree(s) | Self::Restored(s) => Box::new(s.iter().cloned()),
+            Self::Tree(s) | Self::Restored(s) => Box::new(s.keys.iter().cloned()),
         }
     }
     pub fn prepare(&mut self, l: Limits) {
@@ -307,18 +347,20 @@ impl Members {
             *self = Self::materialize(std::mem::take(s), l)
         }
     }
-    fn materialize(s: HashSet<Bytes>, l: Limits) -> Self {
-        if s.len() <= l.set_integers.min(1 << 30) && s.iter().all(|k| integer(k).is_some()) {
+    fn materialize(s: IndexedMembers, l: Limits) -> Self {
+        if s.keys.len() <= l.set_integers.min(1 << 30)
+            && s.keys.iter().all(|k| integer(k).is_some())
+        {
             let mut ints = Intset::default();
-            let mut nums: Vec<_> = s.iter().map(|k| integer(k).unwrap()).collect();
+            let mut nums: Vec<_> = s.keys.iter().map(|k| integer(k).unwrap()).collect();
             nums.sort_unstable();
             for n in nums {
                 ints.insert(n);
             }
             return Self::Int(ints);
         }
-        if s.len() <= l.set_entries
-            && let Some(p) = Listpack::collect(s.iter(), l.set_value)
+        if s.keys.len() <= l.set_entries
+            && let Some(p) = Listpack::collect(s.keys.iter(), l.set_value)
         {
             return Self::Packed(p);
         }
@@ -333,7 +375,9 @@ impl Members {
     }
     pub fn union(mut self, other: Self, l: Limits) -> Self {
         if let (Self::Tree(a), Self::Tree(b)) = (&self, &other) {
-            return Self::Tree(a.clone().union(b.clone()));
+            return Self::Tree(IndexedMembers::from_keys(
+                a.keys.clone().union(b.keys.clone()),
+            ));
         }
         for k in other.iter() {
             self.insert_with(k, l);
@@ -342,7 +386,13 @@ impl Members {
     }
     pub fn retain(&mut self, mut test: impl FnMut(&Bytes) -> bool) {
         if let Self::Tree(s) | Self::Restored(s) = self {
-            s.retain(test);
+            s.keys.retain(|k| {
+                let keep = test(k);
+                if !keep {
+                    s.bytes -= k.len() as u64;
+                }
+                keep
+            });
             return;
         }
         let remove: Vec<_> = self.iter().filter(|k| !test(k)).collect();
@@ -368,6 +418,8 @@ impl Serialize for Members {
 }
 impl<'de> Deserialize<'de> for Members {
     fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        HashSet::deserialize(d).map(Self::Restored)
+        HashSet::deserialize(d)
+            .map(IndexedMembers::from_keys)
+            .map(Self::Restored)
     }
 }

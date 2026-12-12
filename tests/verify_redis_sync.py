@@ -1,5 +1,6 @@
 """Load a RIVET snapshot and consume committed changes with a stock Redis replica."""
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import os
 from pathlib import Path
 import socket
@@ -8,6 +9,35 @@ import tempfile
 import redis
 
 from verify_network import port, process, wait_for
+
+
+def blocked_effects(primary, replica, children):
+    src, dst = b"wake:\x00src", b"wake:\xffdst"
+
+    def dirty():
+        return primary.info("persistence")["rdb_changes_since_last_save"]
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        before = dirty()
+        first = pool.submit(primary.execute_command, "BLMOVE", src, dst, "LEFT", "RIGHT", 5)
+        wait_for(lambda: primary.info("clients")["blocked_clients"] == 1, children)
+        second = pool.submit(primary.execute_command, "BLMPOP", 5, 1, dst, "LEFT", "COUNT", 3)
+        wait_for(lambda: primary.info("clients")["blocked_clients"] == 2, children)
+        primary.rpush(src, b"a\x00", b"b\xff", b"c")
+        assert first.result(timeout=5) == b"a\x00"
+        assert second.result(timeout=5) == [dst, [b"a\x00"]]
+        assert dirty() == before + 5
+        before = dirty()
+        pending = pool.submit(primary.execute_command, "BZMPOP", 5, 1, dst, "MAX", "COUNT", 2)
+        wait_for(lambda: primary.info("clients")["blocked_clients"] == 1, children)
+        primary.zadd(dst, {b"one": 1, b"two": 2, b"three": 3})
+        popped = pending.result(timeout=5)
+        assert [row[0] for row in popped[1]] == [b"three", b"two"]
+        assert dirty() == before + 5
+    primary.set("wake:done", "1")
+    wait_for(lambda: replica.get("wake:done") == b"1", children)
+    assert replica.lrange(src, 0, -1) == [b"b\xff", b"c"]
+    assert replica.zrange(dst, 0, -1, withscores=True) == [(b"one", 1.0)]
 
 
 def script_effects(primary, replica, children):
@@ -116,8 +146,9 @@ def main():
                     ]
                 assert b.get("published") == b"yes" and b.get("fallback:2") == b"two"
                 script_effects(a, b, procs)
-                assert r.execute_command("WAIT", 1, 10) == 0
-                print("Redis replica loaded RDB, binary updates, TTL, deletion, multi-key and database changes, stream group deliveries and published messages")
+                blocked_effects(a, b, procs)
+                assert r.execute_command("WAIT", 1, 2000) == 1
+                print("Redis replica verified RDB, binary updates, TTL, stream deliveries, publication and chained blocking operations")
 
 
 def open_port(number):

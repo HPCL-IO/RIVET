@@ -197,6 +197,7 @@ impl Engine {
                     let call = scripts::Call {
                         replication: None,
                         stale: false,
+                        standalone_resp: false,
                         deny_allocations: false,
                         write_error: None,
                         admin: &mut self.admin,

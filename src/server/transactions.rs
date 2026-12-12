@@ -228,6 +228,7 @@ pub(super) fn data_command(op: Op) -> bool {
                 | Hpersist
                 | Hgetdel
                 | Restore
+                | RestoreAsking
                 | Rvcas
         )
 }

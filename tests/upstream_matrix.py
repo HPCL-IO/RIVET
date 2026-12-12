@@ -44,6 +44,8 @@ def execute(args, unit, reference):
             RIVET_SNAPSHOT=str(root / "state.rvt"),
             RIVET_ENABLE_DEBUG="1",
         )
+        if args.redis_compat and not reference:
+            env["RIVET_REDIS_COMPAT"] = "8.0"
         start = (
             [
                 args.redis_server,
@@ -139,6 +141,8 @@ def main():
     p.add_argument("--report", type=Path, required=True)
     p.add_argument("--logs", type=Path, required=True)
     p.add_argument("--rivet-revision", required=True)
+    p.add_argument("--redis-compat", action="store_true",
+                   help="use the documented Redis 8.0 compatibility profile on Rivet")
     p.add_argument("--timeout", type=int, default=90)
     p.add_argument("--unit", action="append")
     p.add_argument("--scope", choices=("selected", "functional"), default="selected")
@@ -150,6 +154,8 @@ def main():
         ["git", "-C", args.redis_source, "rev-parse", "HEAD"], text=True
     ).strip()
     report = {"upstream": source, "rivet_revision": args.rivet_revision, "units": {}}
+    if args.redis_compat:
+        report["profile"] = {"RIVET_REDIS_COMPAT": "8.0"}
     if args.unit:
         units = args.unit
     elif args.scope == "functional":

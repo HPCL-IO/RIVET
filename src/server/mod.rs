@@ -1,6 +1,7 @@
 mod acl;
 mod admin;
 mod blocking;
+mod catalog;
 mod cluster;
 pub use cluster::{serve_cluster, serve_cluster_ready};
 mod compat;
@@ -24,6 +25,7 @@ mod migration;
 mod notifications;
 mod observability;
 pub use observability::Observability;
+mod lolwut;
 mod persist;
 mod pubsub;
 mod replication;
@@ -61,6 +63,11 @@ use std::{
 };
 pub use tls::ServerTls;
 pub use transport::{Config, serve, serve_ready, serve_with_tls};
+pub(crate) fn redis_compat() -> bool {
+    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ENABLED.get_or_init(|| std::env::var_os("RIVET_REDIS_COMPAT").is_some_and(|s| s == "8.0"))
+}
+
 struct Engine {
     migration: migration::Connections,
     shutdown: Option<tokio::sync::oneshot::Sender<bool>>,
@@ -98,6 +105,7 @@ struct Engine {
     connections: usize,
     total_connections: u64,
     max_clients: usize,
+    listeners: Option<Arc<transport::Listeners>>,
     rewrite: journal::RewriteState,
     journal: Option<journal::Journal>,
     runtime_log: Option<PathBuf>,
@@ -105,6 +113,7 @@ struct Engine {
     journal_error: Option<String>,
     admin: admin::Admin,
     evicted_keys: u64,
+    redis_admitted: bool,
     storage_key: Option<encryption::Key>,
 }
 impl Engine {
@@ -143,10 +152,14 @@ impl Engine {
         if let (Some(snapshot), Some(journal)) = (&cfg.snapshot, &cfg.journal) {
             persist::separate(snapshot, journal)?;
         }
-        let epoch = SystemTime::now()
+        // Align the monotonic clock to the wall clock's millisecond boundary.
+        let origin = Instant::now();
+        let wall = SystemTime::now()
             .duration_since(UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_millis() as i64;
+            .unwrap_or_default();
+        let started =
+            origin - std::time::Duration::from_nanos(u64::from(wall.subsec_nanos() % 1_000_000));
+        let epoch = wall.as_millis() as i64;
         let mut nonce = [0u8; 16];
         getrandom::fill(&mut nonce).map_err(std::io::Error::other)?;
         let mut e = Self {
@@ -195,10 +208,11 @@ impl Engine {
             ),
             lastsave: epoch / 1000,
             epoch,
-            started: Instant::now(),
+            started,
             connections: 0,
             total_connections: 0,
             max_clients: cfg.max_clients,
+            listeners: None,
             rewrite: journal::RewriteState::new(cfg),
             journal: None,
             runtime_log: journal::runtime_path(cfg)?,
@@ -206,12 +220,14 @@ impl Engine {
             journal_error: None,
             admin: admin::Admin::new(cfg)?,
             evicted_keys: 0,
+            redis_admitted: false,
             storage_key: cfg
                 .storage_key_file
                 .as_deref()
                 .map(encryption::Key::load)
                 .transpose()?,
         };
+        e.restore_config_password()?;
         e.apply_runtime_settings();
         if let Some(dir) = &cfg.tier_directory {
             let tier = tier::Tier::open(
@@ -251,12 +267,7 @@ impl Engine {
             .admin
             .replication_override()
             .unwrap_or_else(|| cfg.replica.primary.clone());
-        if let Some((host, port)) = target
-            && let Reply::Error(error) =
-                e.replicaof(&[host.clone().into(), port.to_string().into()])
-        {
-            return Err(std::io::Error::other(error));
-        }
+        e.recover_failover(cfg, target)?;
         Ok(e)
     }
     fn now(&self) -> i64 {
@@ -332,6 +343,7 @@ impl Engine {
         let reply = if deny_oom {
             Reply::error("OOM command not allowed when used memory > 'maxmemory'.")
         } else if limit > 0
+            && !self.redis_admitted
             && !allow_oom
             && !self.dbs[s.db].in_transaction()
             && transactions::data_command(r.op)
@@ -394,7 +406,10 @@ impl Engine {
                 .map(Reply::Bulk)
                 .unwrap_or(Reply::Simple("PONG")),
             Echo => Reply::Bulk(a[0].clone()),
-            Dbsize if !self.active_expire => Reply::Int(self.dbs[s.db].data.entries.len() as i64),
+            Lolwut => lolwut::render(a).unwrap_or_else(Reply::error),
+            Dbsize if !self.active_expire || self.redis_session(s) => {
+                Reply::Int(self.dbs[s.db].data.entries.len() as i64)
+            }
             Time => Reply::Array(vec![
                 Reply::Bulk((now / 1000).to_string().into()),
                 Reply::Bulk(((now % 1000) * 1000).to_string().into()),
@@ -415,7 +430,7 @@ impl Engine {
             Command | Config | Function | Slowlog | Latency if matches!(a.as_slice(), [cmd] if eq(cmd, b"HELP")) => {
                 subcommand_help(&r.op.name().to_ascii_lowercase())
             }
-            Config => self.config_command(a).unwrap_or_else(Reply::error),
+            Config => self.config_command(s, a).unwrap_or_else(Reply::error),
             Slowlog => self.admin.slowlog(a).unwrap_or_else(Reply::error),
             Latency => self.admin.latency(a).unwrap_or_else(Reply::error),
             Monitor => {
@@ -621,88 +636,49 @@ impl Engine {
             Module => match a.as_slice() {
                 [cmd] if eq(cmd, b"LIST") => Reply::Array(Vec::new()),
                 [cmd] if eq(cmd, b"HELP") => subcommand_help("module"),
+                [cmd, ..]
+                    if [b"LOAD".as_slice(), b"LOADEX", b"UNLOAD"]
+                        .iter()
+                        .any(|name| eq(cmd, name)) =>
+                {
+                    Reply::error(
+                        "ERR MODULE command not allowed. Loading native Redis modules is disabled on this server.",
+                    )
+                }
                 _ => Reply::error("ERR unsupported MODULE subcommand"),
             },
-            Command => {
-                if a.is_empty() {
-                    return Reply::Array(self.extensions.all_info());
-                }
-                if eq(&a[0], b"LIST") {
-                    return self.extensions.command_list(&a[1..]);
-                }
-                if eq(&a[0], b"COUNT") && a.len() == 1 {
-                    return Reply::Int(self.extensions.count() as i64);
-                }
-                if eq(&a[0], b"INFO") {
-                    return Reply::Array(if a.len() == 1 {
-                        self.extensions.all_info()
-                    } else {
-                        a[1..]
-                            .iter()
-                            .map(|v| {
-                                let op = Op::parse(v);
-                                if op == Op::Unknown {
-                                    self.extensions.info(v)
-                                } else {
-                                    command_info(op)
-                                }
-                            })
-                            .collect()
-                    });
-                }
-                if (eq(&a[0], b"GETKEYS") || eq(&a[0], b"GETKEYSANDFLAGS")) && a.len() >= 2 {
-                    let op = Op::parse(&a[1]);
-                    if op == Op::Unknown || !arity(op, a.len() - 2) {
-                        return Reply::error(if op == Op::Unknown {
-                            "ERR Invalid command specified"
-                        } else {
-                            "ERR Invalid arguments specified for command"
-                        });
-                    }
-                    let args = &a[2..];
-                    let name = acl::name(op, args);
-                    let Ok(targets) = acl::keys::targets(op, &name, args) else {
-                        return Reply::error("ERR Invalid arguments specified for command");
-                    };
-                    return Reply::Array(
-                        targets
-                            .keys
-                            .into_iter()
-                            .map(|(key, access)| {
-                                if eq(&a[0], b"GETKEYS") {
-                                    Reply::Bulk(key.clone())
-                                } else {
-                                    let modes =
-                                        acl::keys::command_flags(op, &name, args, key, access);
-                                    Reply::Array(vec![
-                                        Reply::Bulk(key.clone()),
-                                        Reply::Array(
-                                            modes.iter().map(|mode| Reply::text(mode)).collect(),
-                                        ),
-                                    ])
-                                }
-                            })
-                            .collect(),
-                    );
-                }
-                Reply::error("ERR unsupported COMMAND subcommand")
+            Memory if matches!(a.as_slice(), [cmd] if !eq(cmd, b"HELP") && !eq(cmd,b"USAGE")) => {
+                self.memory_diagnostics(&a[0]).unwrap_or_else(Reply::error)
             }
+            Command => self.extensions.describe(a),
             Lastsave => {
                 self.reap_snapshot();
                 Reply::Int(self.lastsave)
             }
-            Replicaof => self.replicaof(a),
+            Replicaof => self.change_role(a),
+            Failover => self.failover_command(s, a).unwrap_or_else(Reply::error),
             Role => self.role(),
-            Sync => self.redis_sync(s, now).unwrap_or_else(Reply::error),
+            Replconf => s.redis_reader.configure(a).unwrap_or_else(Reply::error),
+            Sync | Psync => self
+                .redis_sync(s, now, (r.op == Psync).then_some(a))
+                .unwrap_or_else(Reply::error),
             Rvrepl => self.replication_request(s, a),
             Rvreplrev => self.replrev(),
+            Wait if self.redis_session(s) && self.replication.upstream.is_some() => Reply::error(
+                "ERR WAIT cannot be used with replica instances. Please also note that since Redis 4.0 if a replica is configured to be writable (which is not the default) writes to replicas are just local and are not propagated.",
+            ),
             Wait | Rvwaitrev => Self::wait_condition(s, r.op, a)
                 .map(|(cond, _)| self.replication.status(&cond).1)
                 .unwrap_or_else(Reply::error),
             Waitaof => match Self::wait_args(a) {
-                Ok((local, _, _)) if local && self.journal.is_none() => {
-                    Reply::error("ERR WAITAOF requires an enabled local journal")
+                Ok(_) if self.redis_session(s) && self.replication.upstream.is_some() => {
+                    Reply::error(
+                        "ERR WAITAOF cannot be used with replica instances. Please also note that writes to replicas are just local and are not propagated.",
+                    )
                 }
+                Ok((local, _, _)) if local && self.journal.is_none() => Reply::error(
+                    "ERR WAITAOF cannot be used when numlocal is set but appendonly is disabled.",
+                ),
                 Ok(_) => self.acknowledgements(s.last_journal, s.last_replication),
                 Err(error) => Reply::error(error),
             },
@@ -804,6 +780,7 @@ impl Engine {
                 } else {
                     None
                 };
+                let standalone_resp = self.redis_session(s);
                 let stale = self.stale_replica();
                 let can_publish = !self.dbs[s.db].in_transaction();
                 let (dbs, selected) = if self.cluster.is_some() {
@@ -817,6 +794,7 @@ impl Engine {
                         && self.cluster.is_none())
                     .then_some(&mut self.replication),
                     stale,
+                    standalone_resp,
                     deny_allocations,
                     write_error,
                     admin: &mut self.admin,
@@ -848,15 +826,26 @@ impl Engine {
                         .unwrap_or_else(Reply::Error),
                 }
             }
-            _ => self.dbs[s.db]
-                .run(r.op, a, now)
-                .unwrap_or_else(Reply::error),
+            _ => {
+                let rules = self.admin.semantics(self.redis_session(s));
+                let result = self.dbs[s.db].run_with(r.op, a, now, rules);
+                if matches!(r.op, Hrandfield | Srandmember | Zrandmember)
+                    && matches!(result, Err("ERR response exceeds size limit"))
+                {
+                    s.peer.pressure.rejected_sample(a);
+                }
+                result.unwrap_or_else(Reply::error)
+            }
         }
     }
 }
 type Replies = smallvec::SmallVec<[Reply; 1]>;
 
 struct Session {
+    no_evict: bool,
+    failover_addresses: Box<[std::net::IpAddr]>,
+    redis_reader: replication::RedisReader,
+    pre_reply_pushes: usize,
     no_touch: bool,
     reply_off: bool,
     skip_next: bool,
@@ -998,7 +987,8 @@ fn bounds(op: Op) -> (usize, usize) {
         Memory | ObjectInfo => (1, any),
         Rvhotkeys | Rvbigkeys => (1, 1),
         Dump => (1, 1),
-        Restore => (3, any),
+        Restore | RestoreAsking => (3, any),
+        Lolwut => (0, any),
         Ftcreate => (4, any),
         Ftalter => (5, any),
         Ftdropindex => (1, 2),
@@ -1012,6 +1002,9 @@ fn bounds(op: Op) -> (usize, usize) {
         Shutdown | Bgsave => (0, 1),
         Migrate => (5, any),
         Sync | Role | Rvreplrev => (0, 0),
+        Replconf => (0, any),
+        Psync => (2, 2),
+        Failover => (0, any),
         Wait | Replicaof => (2, 2),
         Rvwaitrev => (3, 3),
         Rvrepl => (1, 131),
@@ -1107,6 +1100,7 @@ fn read_only(op: Op) -> bool {
             | RvextRo
             | Ping
             | Echo
+            | Lolwut
             | Time
             | Get
             | Mget
@@ -1282,39 +1276,4 @@ fn subcommand_help(parent: &str) -> Reply {
             }))
             .collect(),
     )
-}
-fn command_info(op: Op) -> Reply {
-    if op == Op::Unknown {
-        return Reply::Null;
-    }
-    let (lo, hi) = bounds(op);
-    let arity = (lo + 1) as i64;
-    let name = op.name().to_ascii_lowercase();
-    let (movable, first, last, step, categories) = acl::keys::legacy(op, &name);
-    let mut flags = Vec::new();
-    if read_only(op) {
-        flags.push(Reply::text("readonly"));
-    } else if categories.contains(&"write") {
-        flags.push(Reply::text("write"));
-    }
-    if movable {
-        flags.push(Reply::text("movablekeys"));
-    }
-    Reply::Array(vec![
-        Reply::Bulk(name.into()),
-        Reply::Int(if lo == hi { arity } else { -arity }),
-        Reply::Array(flags),
-        Reply::Int(first),
-        Reply::Int(last),
-        Reply::Int(step),
-        Reply::Array(
-            categories
-                .into_iter()
-                .map(|c| Reply::Bulk(format!("@{c}").into()))
-                .collect(),
-        ),
-        Reply::Array(vec![]),
-        Reply::Array(vec![]),
-        Reply::Array(vec![]),
-    ])
 }

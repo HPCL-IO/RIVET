@@ -103,6 +103,7 @@ def check(server, root, mtls=False):
             try:
                 with connect(rp) as s, s.makefile("rb") as stream:
                     assert send(s,stream,"CLIENT","SETNAME","permanent") == b"OK"
+                    assert send(s,stream,"CLIENT","NO-EVICT","ON") == b"OK"
                     while not stop.is_set():
                         ids=range(len(sent)+1,len(sent)+9)
                         s.sendall(b"".join(frame("INCR","counter")+frame("PUBLISH","live",n) for n in ids))
@@ -111,6 +112,8 @@ def check(server, root, mtls=False):
                             assert sent[-1] == n and reply(stream) == 1
                         time.sleep(.004)
                     assert send(s,stream,"CLIENT","GETNAME") == b"permanent"
+                    fields = dict(field.split(b"=", 1) for field in send(s,stream,"CLIENT","INFO").split())
+                    assert b"e" in fields[b"flags"]
             except Exception as error:
                 errors.append(repr(error))
         def consume(stream):

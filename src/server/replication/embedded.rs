@@ -71,7 +71,7 @@ impl EmbeddedReplica {
         let worker = std::thread::Builder::new()
             .name("embedded-replica".into())
             .spawn(move || {
-                runtime.block_on(super::supervise(shared, options, 0, receiver));
+                runtime.block_on(super::supervise(shared, options, receiver));
             })?;
         Ok(Self {
             db,

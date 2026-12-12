@@ -89,6 +89,15 @@ impl Object {
     pub(super) fn string(value: Bytes) -> Self {
         Self::String(value.into())
     }
+    pub(super) fn dictionary_len(&self) -> Option<usize> {
+        match self {
+            Self::Hash(hash) => Some(hash.len()),
+            Self::HashWithExpiry(hash) => Some(hash.values.len()),
+            Self::Set(set) => Some(set.len()),
+            Self::Sorted(set) => Some(set.len()),
+            _ => None,
+        }
+    }
     pub(super) fn encoding(&self) -> &'static str {
         match self {
             Self::String(super::tier::Blob::Heap(value))
@@ -164,9 +173,17 @@ impl StringPair for &[Bytes; 2] {
     }
 }
 
+#[derive(Clone, Copy)]
+pub(super) enum Semantics {
+    Rivet,
+    Redis { bulk_limit: usize },
+}
+
 pub(super) struct Db {
     expiry_pause: Option<(i64, i64)>,
     pub(in crate::server) expired_keys: u64,
+    pub(in crate::server) expired_subkeys: u64,
+    pub(in crate::server) dirty_adjustment: i128,
     history_release_until: u64,
     pub(in crate::server) flush_completion: Option<Arc<lazyfree::Completion>>,
     pub(in crate::server) lazy_server_del: bool,
@@ -324,6 +341,8 @@ impl Db {
         Self {
             expiry_pause: None,
             expired_keys: 0,
+            expired_subkeys: 0,
+            dirty_adjustment: 0,
             history_release_until: 0,
             flush_completion: None,
             lazy_server_del: false,
@@ -514,7 +533,10 @@ impl Db {
             prior,
             self.observation,
         );
-        if self.lazy_server_del
+        // A field update shares the persistent collection with its previous
+        // revision. Only replacement of the whole key is a server deletion.
+        if fields.is_none()
+            && self.lazy_server_del
             && let Some(previous) = previous
         {
             self.release_value(previous.value)
@@ -631,7 +653,12 @@ impl Db {
     pub fn expire_key(&mut self, k: &Bytes, now: i64) {
         self.expire_for_command(k, now, None);
     }
-    fn expire_for_command(&mut self, k: &Bytes, now: i64, command: Option<(Op, &[Bytes])>) {
+    fn expire_for_command(
+        &mut self,
+        k: &Bytes,
+        now: i64,
+        command: Option<(Op, &[Bytes], Semantics)>,
+    ) {
         self.record_access(k);
         if self.defer_expiry(now) {
             return;
@@ -769,7 +796,7 @@ impl Db {
         now: i64,
         started: Option<Instant>,
     ) -> Result<Reply> {
-        self.run_general(Op::Set, args, now, started)
+        self.run_general(Op::Set, args, now, started, Semantics::Rivet)
     }
     pub(super) fn last_string_arguments(&self) -> [&[u8]; 2] {
         let event = self.data.events.back().expect("completed string write");
@@ -779,6 +806,15 @@ impl Db {
         [&event.key, value]
     }
     pub fn run(&mut self, op: Op, a: &[Bytes], now: i64) -> Result<Reply> {
+        self.run_with(op, a, now, Semantics::Rivet)
+    }
+    pub(super) fn run_with(
+        &mut self,
+        op: Op,
+        a: &[Bytes],
+        now: i64,
+        rules: Semantics,
+    ) -> Result<Reply> {
         use Op::*;
         if op == Set
             && let Ok(args) = a.try_into()
@@ -791,7 +827,7 @@ impl Db {
         {
             return Ok(reply);
         }
-        self.run_general(op, a, now, None)
+        self.run_general(op, a, now, None, rules)
     }
     fn run_general(
         &mut self,
@@ -799,6 +835,7 @@ impl Db {
         a: &[Bytes],
         now: i64,
         started: Option<Instant>,
+        rules: Semantics,
     ) -> Result<Reply> {
         use Op::*;
         if matches!(op, Memory | ObjectInfo | Rvhotkeys | Rvbigkeys) {
@@ -831,21 +868,29 @@ impl Db {
         let events_before = (op == Hsetex)
             .then(|| self.key_events.as_ref().map(Vec::len))
             .flatten();
-        let result = self.run_inner(op, a, now).map_err(|err| match (op, err) {
-            (Set, "ERR invalid expire time") => "ERR invalid expire time in 'set' command",
-            (Getex, "ERR invalid expire time") => "ERR invalid expire time in 'getex' command",
-            (Setex, "ERR invalid expire time") => "ERR invalid expire time in 'setex' command",
-            (Psetex, "ERR invalid expire time") => "ERR invalid expire time in 'psetex' command",
-            (Expire, "ERR invalid expire time") => "ERR invalid expire time in 'expire' command",
-            (Pexpire, "ERR invalid expire time") => "ERR invalid expire time in 'pexpire' command",
-            (Expireat, "ERR invalid expire time") => {
-                "ERR invalid expire time in 'expireat' command"
-            }
-            (Pexpireat, "ERR invalid expire time") => {
-                "ERR invalid expire time in 'pexpireat' command"
-            }
-            _ => err,
-        });
+        let result = self
+            .run_inner(op, a, now, rules)
+            .map_err(|err| match (op, err) {
+                (Set, "ERR invalid expire time") => "ERR invalid expire time in 'set' command",
+                (Getex, "ERR invalid expire time") => "ERR invalid expire time in 'getex' command",
+                (Setex, "ERR invalid expire time") => "ERR invalid expire time in 'setex' command",
+                (Psetex, "ERR invalid expire time") => {
+                    "ERR invalid expire time in 'psetex' command"
+                }
+                (Expire, "ERR invalid expire time") => {
+                    "ERR invalid expire time in 'expire' command"
+                }
+                (Pexpire, "ERR invalid expire time") => {
+                    "ERR invalid expire time in 'pexpire' command"
+                }
+                (Expireat, "ERR invalid expire time") => {
+                    "ERR invalid expire time in 'expireat' command"
+                }
+                (Pexpireat, "ERR invalid expire time") => {
+                    "ERR invalid expire time in 'pexpireat' command"
+                }
+                _ => err,
+            });
         if let Some(start) = events_before
             && let [key, ..] = a
         {
@@ -855,8 +900,12 @@ impl Db {
         self.observation = None;
         result
     }
-    fn run_inner(&mut self, op: Op, a: &[Bytes], now: i64) -> Result<Reply> {
+    fn run_inner(&mut self, op: Op, a: &[Bytes], now: i64, rules: Semantics) -> Result<Reply> {
         use Op::*;
+        let limit = match rules {
+            Semantics::Rivet => super::wire::MAX_FRAME,
+            Semantics::Redis { bulk_limit } => bulk_limit,
+        };
         if op == Set && a.len() >= 2 {
             if a.len() > 2 || self.has_expirations() {
                 self.expire_key(&a[0], now);
@@ -881,7 +930,7 @@ impl Db {
             return Ok(Reply::Array(valid));
         }
         if let Some(k) = a.first() {
-            self.expire_for_command(k, now, Some((op, &a[1..])));
+            self.expire_for_command(k, now, Some((op, &a[1..], rules)));
         }
         if (self.script_reads.is_some() || self.key_events.is_some())
             && super::read_only(op)
@@ -959,12 +1008,12 @@ impl Db {
             | Xreadgroup | Xack | Xpending | Xclaim | Xautoclaim | Xackdel | Xdelex => {
                 self.stream_command(op, a, now)
             }
-            Dump | Restore => self.dump_restore(op, a, now),
+            Dump | Restore | RestoreAsking => self.dump_restore(op, a, now, limit),
             Substr | Getrange | Setrange | Incrbyfloat | Hincrbyfloat | Hstrlen | Lcs | Sunion
             | Sinter | Sdiff | Sunionstore | Sinterstore | Sdiffstore | Sintercard | Smove
-            | Smismember | Rename | Renamenx | Copy => self.data_command(op, a, now),
+            | Smismember | Rename | Renamenx | Copy => self.data_command(op, a, now, limit),
             Getbit | Setbit | Bitcount | Bitpos | Bitop | Bitfield | BitfieldRo => {
-                self.bitmap(op, a, now)
+                self.bitmap(op, a, now, limit)
             }
             Pfadd | Pfcount | Pfmerge => self.hyperloglog(op, a, now),
             Geoadd | Geopos | Geohash | Geodist | Geosearch | Geosearchstore | Georadius
@@ -1034,7 +1083,7 @@ impl Db {
             Del | Unlink | Exists | Touch if !a.is_empty() => {
                 let mut n = 0;
                 for k in a {
-                    self.expire_key(k, now);
+                    self.expire_for_command(k, now, Some((op, &[], rules)));
                     n += i64::from(if matches!(op, Exists | Touch) {
                         self.get(k).is_some()
                     } else {
@@ -1070,7 +1119,7 @@ impl Db {
                 let n = val
                     .len()
                     .checked_add(a[1].len())
-                    .filter(|n| *n <= super::wire::MAX_FRAME)
+                    .filter(|n| *n <= limit)
                     .ok_or("ERR value too large")?;
                 let mut out = Vec::with_capacity(n);
                 out.extend(val);
@@ -1170,7 +1219,7 @@ impl Db {
                 Ok(optional(val))
             }
             Hset | Hmset | Hsetnx | Hincrby | Hget | Hmget | Hdel | Hgetall | Hkeys | Hvals
-            | Hlen | Hexists | Hscan => self.hash(op, a),
+            | Hlen | Hexists | Hscan => self.hash(op, a, now),
             Sadd | Srem | Smembers | Sismember | Scard | Sscan => self.set_members(op, a),
             Lpush | Rpush | Lpushx | Rpushx | Lpop | Rpop | Lrange | Llen | Lindex | Lset
             | Ltrim | Lrem | Linsert | Lpos | Lmove | Rpoplpush | Blpop | Brpop | Blmove
@@ -1298,10 +1347,13 @@ impl Db {
         }
         Ok(if get { previous } else { Reply::ok() })
     }
-    fn hash(&mut self, op: Op, a: &[Bytes]) -> Result<Reply> {
+    fn hash(&mut self, op: Op, a: &[Bytes], now: i64) -> Result<Reply> {
         use Op::*;
         let k = a.first().ok_or(ARITY)?;
         let mut hash = self.field_hash(k)?;
+        if matches!(op, Hkeys | Hvals | Hgetall | Hscan) {
+            hash.omit_expired(now);
+        }
         let h = &hash.values;
         match op {
             Hget | Hexists if a.len() == 2 => Ok(if op == Hget {

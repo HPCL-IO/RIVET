@@ -91,6 +91,7 @@ impl Db {
         if list.is_empty() {
             return Ok(None);
         }
+        let original_len = list.len();
         let prior = self.notice_cause;
         let pop = |end: &End| {
             super::super::notifications::Cause::Command(if matches!(end, End::Left) {
@@ -136,12 +137,16 @@ impl Db {
                     self.store_list(target, dest);
                     self.notice_cause = pop(from);
                     self.store_list(key, list);
+                    self.dirty_adjustment -= 1;
                     self.notice_cause = prior;
                     return Ok(Some(Reply::Bulk(reply)));
                 }
                 Reply::Bulk(reply)
             }
         };
+        if matches!(take, Take::Multiple(..)) {
+            self.dirty_adjustment += (original_len - list.len()) as i128 - 1;
+        }
         self.store_list(key, list);
         self.notice_cause = prior;
         Ok(Some(reply))
@@ -273,6 +278,13 @@ impl Db {
             Lpos => return positions(&list, &a[1..]),
             _ => return Err(ARITY),
         };
+        if matches!(
+            op,
+            Lpush | Rpush | Lpushx | Rpushx | Lpop | Rpop | Lrem | Ltrim
+        ) && (len != 0 || !list.is_empty())
+        {
+            self.dirty_adjustment += len.abs_diff(list.len()) as i128 - 1;
+        }
         if matches!(op, Rpush | Rpushx | Rpop | Lset) && !list.is_empty() {
             let positions = if op == Lset {
                 let i = index(integer(&a[1])?, len) as usize;
@@ -281,12 +293,14 @@ impl Db {
                 len.min(list.len())..len.max(list.len())
             };
             let fields: Vec<_> = positions.map(|i| Bytes::from(i.to_string())).collect();
-            self.store_elements(
-                key,
-                Object::list(list),
-                self.deadlines.get(key).copied(),
-                Some(&fields),
-            );
+            let value = if op == Lset
+                && let Some(Object::List(old)) = self.get(key)
+            {
+                Object::List(Stored::replacement(list, old, a[2].len(), self.list_limits).into())
+            } else {
+                Object::list(list)
+            };
+            self.store_elements(key, value, self.deadlines.get(key).copied(), Some(&fields));
         } else {
             self.store_list(key, list);
         }

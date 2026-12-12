@@ -26,6 +26,7 @@ use tokio::{sync::watch, task::JoinSet};
 mod coordinate;
 mod feed;
 mod topology;
+pub(super) use topology::reconfigures;
 
 const SLOTS: usize = 16384;
 pub(super) const RECEIPT_DB: usize = super::triggers::TRIGGER_DB + 1;
@@ -55,6 +56,8 @@ struct Node {
 struct State {
     nodes: Vec<Node>,
     owner: Vec<AtomicU16>,
+    covered: AtomicBool,
+    config_epochs: Vec<AtomicU64>,
     migrating: Vec<AtomicU16>,
     importing: Vec<AtomicU16>,
     directory: PathBuf,
@@ -165,6 +168,15 @@ impl Local {
         if self.state.fault.load(Ordering::Acquire) {
             return Some(Reply::error("CLUSTERDOWN recovery required"));
         }
+        if !self.state.covered.load(Ordering::Acquire)
+            && (matches!(r.op, Op::Spublish | Op::Ssubscribe) || !keys(r).is_empty())
+        {
+            if session.queue.is_some() {
+                session.dirty = true;
+            }
+            session.asking = false;
+            return Some(Reply::error("CLUSTERDOWN The cluster is down"));
+        }
         if matches!(r.op, Op::Replicaof | Op::Rvrepl) {
             if session.queue.is_some() {
                 session.dirty = true;
@@ -198,7 +210,7 @@ impl Local {
         if session.queue.is_some() || matches!(r.op, Op::Asking | Op::Multi) {
             return None;
         }
-        let asking = std::mem::take(&mut session.asking);
+        let asking = std::mem::take(&mut session.asking) || r.op == Op::RestoreAsking;
         match self.route(db, keys(r).into_iter(), asking) {
             Route::Local => None,
             Route::CrossSlot => Some(Reply::error(
@@ -214,6 +226,7 @@ impl Local {
 
     pub(super) fn accepts_native(&self, db: &Db, items: &[crate::kernel::Item]) -> bool {
         !self.state.fault.load(Ordering::Acquire)
+            && self.state.covered.load(Ordering::Acquire)
             && matches!(
                 self.route(db, items.iter().map(|i| &i.key), false),
                 Route::Local
@@ -337,7 +350,7 @@ pub async fn serve_cluster_ready(
         });
         routers.push((c, router));
     }
-    let owners = topology::load(&root, &nodes)?;
+    let (owners, config_epochs) = topology::load(&root, &nodes)?;
     let key = cfg
         .storage_key_file
         .as_deref()
@@ -346,6 +359,8 @@ pub async fn serve_cluster_ready(
     let (epoch, revision) = feed::restore(&nodes)?;
     let state = Arc::new(State {
         nodes,
+        covered: AtomicBool::new(!owners.contains(&NONE)),
+        config_epochs: config_epochs.into_iter().map(AtomicU64::new).collect(),
         owner: owners.into_iter().map(AtomicU16::new).collect(),
         importing: (0..SLOTS).map(|_| AtomicU16::new(NONE)).collect(),
         migrating: (0..SLOTS).map(|_| AtomicU16::new(NONE)).collect(),

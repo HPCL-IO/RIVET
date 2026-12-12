@@ -131,7 +131,7 @@ impl Local {
         items: &[Item],
     ) -> Result<Vec<Outcome>, Failure> {
         let unavailable = Failure::global(Fault::Unavailable);
-        if self.state.fault.load(Ordering::Acquire) {
+        if self.state.fault.load(Ordering::Acquire) || !self.state.covered.load(Ordering::Acquire) {
             return Err(unavailable);
         }
         let home = usize::from(self.index);

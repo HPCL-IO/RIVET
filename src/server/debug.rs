@@ -12,6 +12,50 @@ impl Engine {
             return Err("ERR DEBUG command not allowed");
         }
         match args {
+            [cmd, count, rest @ ..] if eq(cmd, b"POPULATE") && rest.len() <= 2 => {
+                if self.replication.upstream.is_some() || self.dbs[db].in_transaction() {
+                    return Err(
+                        "ERR DEBUG POPULATE requires a writable primary outside a transaction",
+                    );
+                }
+                let count = usize::try_from(super::integer(count)?).map_err(|_| SYNTAX)?;
+                let prefix = rest.first().map_or(b"key".as_slice(), |s| s.as_ref());
+                let size = rest
+                    .get(1)
+                    .map(|v| super::integer(v))
+                    .transpose()?
+                    .unwrap_or(0);
+                let size = usize::try_from(size).map_err(|_| SYNTAX)?;
+                let budget = count
+                    .saturating_mul(size.max(24).saturating_add(prefix.len()).saturating_add(96));
+                let ceiling = self.admin.memory_limit().0;
+                if count > 1_000_000
+                    || size > super::wire::MAX_FRAME
+                    || budget > 256 << 20
+                    || ceiling > 0 && self.live_bytes().saturating_add(budget as u64) > ceiling
+                {
+                    return Err("ERR DEBUG POPULATE exceeds the memory budget");
+                }
+                for index in 0..count {
+                    let mut key = prefix.to_vec();
+                    key.push(b':');
+                    key.extend_from_slice(itoa::Buffer::new().format(index).as_bytes());
+                    let key: Bytes = key.into();
+                    self.dbs[db].expire_key(&key, now);
+                    if !self.dbs[db].data.entries.contains_key(&key) {
+                        let mut value = format!("value:{index}").into_bytes();
+                        if size > 0 {
+                            value.resize(size, 0);
+                        }
+                        self.dbs[db].store(
+                            &key,
+                            super::db::Object::String(Bytes::from(value).into()),
+                            None,
+                        );
+                    }
+                }
+                Ok(Reply::ok())
+            }
             [cmd, flag, value] if eq(cmd, b"REPLYBUFFER") && eq(flag, b"PEAK-RESET-TIME") => {
                 self.admin.reply_peak_interval(value)
             }
@@ -79,6 +123,21 @@ impl Engine {
                     .ok_or(SYNTAX)?;
                 std::thread::sleep(Duration::from_secs_f64(seconds));
                 Ok(Reply::ok())
+            }
+            [cmd, key, options @ ..] if eq(cmd, b"HTSTATS-KEY") => {
+                if !(options.is_empty() || matches!(options, [arg] if eq(arg, b"FULL"))) {
+                    return Err(SYNTAX);
+                }
+                let entry = self.dbs[db]
+                    .data
+                    .entries
+                    .get(key)
+                    .ok_or("ERR no such key")?;
+                let size = entry.value.dictionary_len().ok_or("ERR not a hash table")?;
+                let encoding = entry.value.encoding();
+                Ok(Reply::Bulk(
+                    format!("encoding: {encoding}\nnumber of elements: {size}\n").into(),
+                ))
             }
             [cmd, key] if eq(cmd, b"OBJECT") => {
                 let db = &mut self.dbs[db];

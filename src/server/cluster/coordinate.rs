@@ -169,8 +169,8 @@ fn finish(state: &State, engines: &mut Engines<'_>, decision: &Decision) -> io::
             .collect();
         let previous = slots[usize::from(s)];
         slots[usize::from(s)] = n;
-        topology::save(&state.directory, &state.nodes, &slots)?;
-        if previous != n {
+        topology::save(&state.directory, &state.nodes, &slots, &state.epochs())?;
+        if previous != n && previous != NONE {
             engines[usize::from(previous)]
                 .hub
                 .retire_slot(usize::from(s));
@@ -243,9 +243,10 @@ impl Local {
             return true;
         }
         if r.op == Op::Cluster {
-            return r.args.len() == 4
-                && db::eq(&r.args[0], b"SETSLOT")
-                && db::eq(&r.args[2], b"NODE");
+            return topology::reconfigures(&r.args[0])
+                || r.args.len() == 4
+                    && db::eq(&r.args[0], b"SETSLOT")
+                    && db::eq(&r.args[2], b"NODE");
         }
         let joint = |item: &Request| {
             if matches!(
@@ -305,6 +306,14 @@ impl Local {
         home.acl
             .audit(s, r.op, &r.args, "requested")
             .map_err(|e| e.to_string())?;
+        if r.op == Op::Cluster && topology::reconfigures(&r.args[0]) {
+            return self
+                .reconfigure(&mut engines, &r.args)
+                .map_err(str::to_owned);
+        }
+        if !self.state.covered.load(Ordering::Acquire) {
+            return Err("CLUSTERDOWN The cluster is down".into());
+        }
         let administrative = matches!(r.op, Op::Rvcluster | Op::Cluster);
         if administrative {
             return self.manage(&mut engines, &r.args, r.op);
@@ -709,6 +718,8 @@ mod tests {
                 })
                 .collect(),
             owner: vec![],
+            covered: AtomicBool::new(true),
+            config_epochs: vec![],
             migrating: vec![],
             importing: vec![],
             directory: root.path().into(),

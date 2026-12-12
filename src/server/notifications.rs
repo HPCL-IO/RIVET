@@ -183,7 +183,7 @@ impl Db {
                     "persist"
                 },
             ),
-            Restore => event(b'g', "restore"),
+            Restore | RestoreAsking => event(b'g', "restore"),
             Set | Setnx | Setex | Psetex | Mset | Msetnx | Getset => {
                 if removed {
                     event(b'g', "del");

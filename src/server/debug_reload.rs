@@ -17,6 +17,31 @@ impl Engine {
             }
         }
         let now = self.now();
+        let disk = self
+            .admin
+            .rdb_directory
+            .as_ref()
+            .map(|dir| dir.join("dump.rdb"));
+        if let Some(path) = &disk {
+            if !no_save {
+                let dir = super::persist::parent(path);
+                let mut file = tempfile::NamedTempFile::new_in(dir).map_err(|_| LOAD)?;
+                {
+                    let mut output = std::io::BufWriter::new(file.as_file_mut());
+                    db::rdb::write_dataset(&mut output, self, now).map_err(|_| LOAD)?;
+                }
+                file.as_file().sync_all().map_err(|_| LOAD)?;
+                file.persist(path).map_err(|_| LOAD)?;
+                super::persist::sync_directory(dir).map_err(|_| LOAD)?;
+            }
+            let file = std::fs::File::open(path).map_err(|_| LOAD)?;
+            let mut incoming = self.reload_target().map_err(|_| LOAD)?;
+            db::rdb::read_dataset(std::io::BufReader::new(file), &mut incoming)
+                .map_err(|_| LOAD)?;
+            return self
+                .replace_dataset(incoming, no_flush, merge, now, false)
+                .map_err(|_| LOAD);
+        }
         if !no_save {
             let mut image = Vec::new();
             db::rdb::write_dataset(&mut image, self, now)
@@ -24,7 +49,7 @@ impl Engine {
             self.debug_rdb = Some(image.into());
         }
         let image = self.debug_rdb.as_ref().ok_or(LOAD)?;
-        let mut incoming = Engine::new(&Config::default()).map_err(|_| LOAD)?;
+        let mut incoming = self.reload_target().map_err(|_| LOAD)?;
         db::rdb::read_dataset(image.as_ref(), &mut incoming).map_err(|_| LOAD)?;
 
         self.replace_dataset(incoming, no_flush, merge, now, false)
@@ -41,11 +66,24 @@ impl Engine {
         if self.rewrite.in_progress() || self.rewrite.scheduled() {
             return Err("ERR Background append only file rewriting in progress");
         }
-        let mut incoming = Engine::new(&Config::default())
+        let mut incoming = self
+            .reload_target()
             .map_err(|_| "ERR unable to initialize journal reader")?;
         self.replay_debug_log(&mut incoming)
             .map_err(|_| "ERR unable to load appendonly journal")?;
         self.replace_dataset(incoming, false, false, self.now(), true)
+    }
+
+    fn reload_target(&self) -> std::io::Result<Engine> {
+        let mut target = Engine::new(&Config::default())?;
+        target.admin.copy_load_delay(&self.admin);
+        for (live, restored) in self.dbs.iter().zip(&mut target.dbs) {
+            restored.list_limits = live.list_limits;
+            restored.collection_limits = live.collection_limits;
+            restored.zset_limits = live.zset_limits;
+            restored.stream_node_entries = live.stream_node_entries;
+        }
+        Ok(target)
     }
 
     fn replace_dataset(

@@ -39,6 +39,7 @@ pub(super) struct Acknowledgements {
 pub(super) struct Call<'a> {
     pub replication: Option<&'a mut super::replication::Replication>,
     pub stale: bool,
+    pub standalone_resp: bool,
     pub dbs: &'a mut [Db],
     pub admin: &'a mut super::admin::Admin,
     pub hub: Option<&'a super::pubsub::Hub>,
@@ -314,7 +315,7 @@ impl Vm {
         Ok(api)
     }
     pub fn invoke(&self, call: Call<'_>, callback: &Function) -> mlua::Result<Reply> {
-        let (heap, timeout) = call.admin.script_limits();
+        let (heap, timeout) = call.admin.script_limits(call.standalone_resp);
         let cap = if let Some(free) = call.free {
             let used = self.memory_bytes() as u64;
             let limit = if matches!(call.op, Op::Fcall | Op::FcallRo) {
@@ -578,6 +579,7 @@ impl Vm {
             self.globals.raw_set("ARGV", args.clone())?;
         }
         let pending_error = RefCell::new(None::<(Table, &'static str)>);
+        let rules = call.admin.semantics(call.standalone_resp);
         let admin = RefCell::new(call.admin);
         let replication = RefCell::new(call.replication);
         let wrote = Cell::new(false);
@@ -654,7 +656,8 @@ impl Vm {
                             Err(error) if raise => return Err(mlua::Error::runtime(error)),
                             Err(error) => return to_lua(lua, Reply::error(error), resp3.get()),
                         };
-                        if let Err(e) = acl.check(user, op, &args, "lua", addr) {
+                        if !acl.unrestricted_default(user)
+                            && let Err(e) = acl.check(user, op, &args, "lua", addr) {
                             admin.borrow_mut().reject(op, &args);
                             return if raise {
                                 Err(mlua::Error::runtime(e))
@@ -699,7 +702,7 @@ impl Vm {
                             }
                         } else if matches!(
                             op,
-                            Op::Sync
+                            Op::Sync | Op::Psync | Op::Replconf
                                 | Op::Cluster
                                 | Op::Debug
                                 | Op::Flushdb
@@ -763,7 +766,7 @@ impl Vm {
                                         super::db::integer(&args[1]),
                                     ) {
                                         (Err(e), _) | (_, Err(e)) => Err(e),
-                                        (Ok(n), _) if n < 0 => Err("ERR negative replica count"),
+                                        (Ok(n), _) if n < 0 => Err("ERR value is out of range, must be positive"),
                                         (_, Ok(ms)) if ms < 0 => Err("ERR negative timeout"),
                                         _ => Ok(Reply::Int(if changed.get() {
                                             0
@@ -775,7 +778,7 @@ impl Vm {
                                 Op::Waitaof => match super::Engine::wait_args(&args) {
                                     Err(e) => Err(e),
                                     Ok((true, _, _)) if !call.acknowledgements.journal => {
-                                        Err("ERR WAITAOF requires an enabled local journal")
+                                        Err("ERR WAITAOF cannot be used when numlocal is set but appendonly is disabled.")
                                     }
                                     Ok(_) => Ok(Reply::Array(vec![
                                         Reply::Int(i64::from(
@@ -800,7 +803,7 @@ impl Vm {
                                     Reply::Bulk(((call.now % 1000) * 1000).to_string().into()),
                                 ])),
                                 Op::Publish | Op::Spublish => call.hub.map(|h| Reply::Int(h.publish(&args[0], &args[1], op == Op::Spublish))).ok_or("ERR publishing is unavailable inside a rollback transaction or distributed script"),
-                                _ => db.run(op, &args, call.now),
+                                _ => db.run_with(op, &args, call.now, rules),
                             };
                             let failed = reply.as_ref().map_or(true, |v| v.error_message().is_some());
                             if let Some(legacy) = replication.borrow_mut().as_deref_mut() {

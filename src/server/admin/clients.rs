@@ -60,7 +60,8 @@ pub(super) struct Details {
     local: Option<SocketAddr>,
     descriptor: i64,
     io: Option<Arc<Buffers>>,
-    push_budget: usize,
+    resp_transport: bool,
+    no_evict: bool,
     multi_bytes: usize,
 }
 
@@ -82,7 +83,10 @@ impl Admin {
             return;
         }
         self.last_buffer_tick = now;
-        for d in self.details.values() {
+        for (id, d) in &self.details {
+            if let Some((_, peer)) = self.clients.get(id) {
+                peer.pressure.check(&peer.close);
+            }
             let Some(b) = &d.io else {
                 continue;
             };
@@ -91,7 +95,9 @@ impl Admin {
             let idle = now.duration_since(d.active);
             let trim_input = free > 0
                 && (pending == 0 && idle >= Duration::from_secs(2)
-                    || free > 32768 && pending.saturating_mul(2) < free);
+                    || free > 32768
+                        && (pending == 0 || idle >= Duration::from_secs(2))
+                        && pending.saturating_mul(2) < free);
             let trim_output = self
                 .reply_peak_interval
                 .is_some_and(|period| idle >= period)
@@ -126,6 +132,15 @@ impl Admin {
         };
         Ok(Reply::ok())
     }
+    pub(super) fn update_output_limits(&self, limits: super::output::Limits) {
+        for (id, d) in &self.details {
+            if d.resp_transport
+                && let Some((_, peer)) = self.clients.get(id)
+            {
+                peer.pressure.configure(limits, &peer.close);
+            }
+        }
+    }
     pub(in crate::server) fn open_client(
         &mut self,
         id: u64,
@@ -134,7 +149,14 @@ impl Admin {
         native: bool,
     ) {
         let now = Instant::now();
-        let push_budget = peer.budget.available_permits();
+        if !native {
+            peer.pressure.configure(
+                self.settings
+                    .output_limits
+                    .for_backlog(self.settings.backlog),
+                &peer.close,
+            );
+        }
         self.clients.insert(id, (addr, peer));
         self.details.insert(
             id,
@@ -159,12 +181,14 @@ impl Admin {
                 local: None,
                 descriptor: -1,
                 io: None,
-                push_budget,
+                resp_transport: !native,
+                no_evict: false,
                 multi_bytes: 0,
             },
         );
     }
     pub(in crate::server) fn close_client(&mut self, id: u64) {
+        self.blocked_slow.remove(&id);
         self.clients.remove(&id);
         self.details.remove(&id);
     }
@@ -219,10 +243,21 @@ impl Admin {
             }
             d.name = s.name.clone().unwrap_or_default();
             d.user = s.user.clone();
+            d.no_evict = s.no_evict;
             d.db = s.db;
             let sub = s.members.channels.len();
             let psub = s.members.patterns.len();
             d.subscriptions = [sub, psub, s.members.count() - sub - psub];
+            if d.resp_transport {
+                let class = if s.redis_reader.psync.is_some() || s.redis_reader.snapshot.is_some() {
+                    super::output::Class::Replica
+                } else if s.members.count() != 0 {
+                    super::output::Class::Pubsub
+                } else {
+                    super::output::Class::Normal
+                };
+                s.peer.pressure.classify(class, &s.peer.close);
+            }
             d.watched = s.watches.len();
             d.format = s.format;
         }
@@ -262,6 +297,53 @@ fn field(value: &[u8]) -> String {
 }
 
 impl Engine {
+    pub(in crate::server) fn maintain_client_buffers(&mut self) {
+        self.admin.maintain_buffers();
+        let (amount, percent) = self.admin.settings.clients_memory;
+        let limit = if percent {
+            self.admin.settings.memory.saturating_mul(amount) / 100
+        } else {
+            amount
+        };
+        if limit == 0 {
+            return;
+        }
+        let mut total = 0u64;
+        let mut candidates = Vec::new();
+        for (id, detail) in &self.admin.details {
+            if self.replication.downstream(*id) || detail.no_evict {
+                continue;
+            }
+            let Some((_, peer)) = self.admin.clients.get(id) else {
+                continue;
+            };
+            if *peer.close.borrow() {
+                continue;
+            }
+            let bytes = size_of::<Session>()
+                + detail.multi_bytes
+                + peer
+                    .pressure
+                    .memory(detail.io.as_ref().map_or(0, |b| b.capacity.load(Relaxed)))
+                    .1
+                + detail.io.as_ref().map_or(0, |b| {
+                    b.input.load(Relaxed) + b.free.load(Relaxed) + b.argv.load(Relaxed)
+                });
+            total = total.saturating_add(bytes as u64);
+            candidates.push((bytes, *id));
+        }
+        let limit = limit.max(128 * 1024);
+        if total > limit {
+            candidates.sort_unstable();
+            for (bytes, id) in candidates.into_iter().rev() {
+                self.admin.clients[&id].1.close.send_replace(true);
+                total = total.saturating_sub(bytes as u64);
+                if total <= limit {
+                    break;
+                }
+            }
+        }
+    }
     pub(super) fn kill_clients(
         &mut self,
         s: &mut Session,
@@ -406,6 +488,9 @@ impl Engine {
             if d.multi.is_some() {
                 flags.push('x');
             }
+            if d.no_evict {
+                flags.push('e');
+            }
             if self.dbs[d.db].blocked.contains(id) {
                 flags.push('b');
             }
@@ -440,11 +525,9 @@ impl Engine {
                 )
             });
             let oll = peer.tx.max_capacity() - peer.tx.capacity();
-            let omem = d
-                .push_budget
-                .saturating_sub(peer.budget.available_permits());
+            let (omem, output_memory) = peer.pressure.memory(rbs);
             let total =
-                std::mem::size_of::<Session>() + qbuf + free + rbs + omem + d.multi_bytes + argv;
+                std::mem::size_of::<Session>() + qbuf + free + output_memory + d.multi_bytes + argv;
             let events = if obl > 0 || oll > 0 { "rw" } else { "r" };
             let local = d.local.map(|v| v.to_string()).unwrap_or_default();
             writeln!(output, "id={id} addr={addr} laddr={local} fd={} name={} age={} idle={} flags={flags} db={} sub={sub} psub={psub} ssub={ssub} multi={} watch={} qbuf={qbuf} qbuf-free={free} argv-mem={argv} multi-mem={} rbs={rbs} rbp={rbp} obl={obl} oll={oll} omem={omem} tot-mem={total} events={events} cmd={cmd} user={} redir={} resp={resp} lib-name={} lib-ver={}",

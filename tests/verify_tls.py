@@ -12,7 +12,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 
 
-def generate(openssl, root):
+def generate(openssl, root, server_names="DNS:localhost,IP:127.0.0.1"):
     def run(*args):
         subprocess.run([openssl, *args], cwd=root, check=True, capture_output=True)
 
@@ -26,7 +26,7 @@ def generate(openssl, root):
         extensions = ["basicConstraints=critical,CA:false", "keyUsage=critical,digitalSignature",
                       "extendedKeyUsage=" + ("serverAuth" if server else "clientAuth")]
         if server:
-            extensions.append("subjectAltName=DNS:localhost,IP:127.0.0.1")
+            extensions.append("subjectAltName=" + server_names)
         (root / "extensions.cnf").write_text("\n".join(extensions) + "\n")
         run("req", "-new", "-nodes", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1",
             "-subj", f"/CN={name}", "-out", f"{name}.csr", "-keyout", f"{name}.key")

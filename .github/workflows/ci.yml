@@ -66,7 +66,15 @@ jobs:
           "$RUNNER_TEMP/rivet-functions/bin/python" tests/verify_rvt2.py --server target/debug/rivet-server
           "$RUNNER_TEMP/rivet-functions/bin/python" tests/verify_admin.py --server target/debug/rivet-server
           "$RUNNER_TEMP/rivet-functions/bin/python" tests/verify_cluster.py --server target/debug/rivet-server
-          for family in data sorted streams field_expiry json series probabilistic vectors search; do
+          "$RUNNER_TEMP/rivet-functions/bin/python" tests/verify_command_catalog.py --server target/debug/rivet-server --disposable-redis-port 16379
+          docker cp rivet-functions-reference:/usr/local/bin/redis-server "$RUNNER_TEMP/rivet-functions/bin/redis-server"
+          export PATH="$RUNNER_TEMP/rivet-functions/bin:$PATH"
+          redis-server --version
+          python tests/verify_rdb.py --server target/debug/rivet-server --redis-server redis-server
+          for family in sentinel redis_limits redis_admission redis_expiry_wait redis_psync redis_upstream output_limits runtime_credentials coordinated_failover; do
+            python "tests/verify_$family.py" --server target/debug/rivet-server
+          done
+          for family in data sorted sorted_encoding streams field_expiry json series probabilistic vectors search hll; do
             "$RUNNER_TEMP/rivet-functions/bin/python" "tests/verify_$family.py" --server target/debug/rivet-server --reference-port 16379
           done
           "$RUNNER_TEMP/rivet-functions/bin/python" tests/verify_tenants.py --server target/debug/rivet-server

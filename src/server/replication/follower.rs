@@ -20,7 +20,20 @@ use std::{
 };
 use tokio::sync::watch;
 
+mod upstream_redis;
+pub(super) use upstream_redis::RedisCursor;
 type Shared = Arc<Mutex<Engine>>;
+
+type PreviousKeys = Option<Vec<crate::server::db::entries::Entries>>;
+
+struct Cut {
+    epoch: Bytes,
+    revision: u64,
+    origin: (Bytes, u64),
+    ancestors: Vec<Bytes>,
+    lineage: Lineage,
+    redis: Option<RedisCursor>,
+}
 
 struct Connection {
     db: Shared,
@@ -75,7 +88,7 @@ pub(super) fn validate_epoch(epoch: &Bytes) -> io::Result<()> {
 }
 
 fn read_batch(source: impl Read) -> io::Result<(Vec<Change>, Vec<Window>)> {
-    let mut source = source.take(super::HISTORY_LIMIT as u64 + 1);
+    let mut source = source.take(super::DEFAULT_BACKLOG as u64 + 1);
     let mut word = [0; 8];
     source.read_exact(&mut word)?;
     let count = u64::from_be_bytes(word);
@@ -85,7 +98,7 @@ fn read_batch(source: impl Read) -> io::Result<(Vec<Change>, Vec<Window>)> {
     let mut changes = Vec::new();
     for _ in 0..count {
         let change: Change = persist::codec()
-            .with_limit(super::HISTORY_LIMIT as u64)
+            .with_limit(super::DEFAULT_BACKLOG as u64)
             .deserialize_from(&mut source)
             .map_err(io::Error::other)?;
         if usize::from(change.db) > crate::server::search::CATALOG_DB
@@ -133,12 +146,45 @@ impl Connection {
         topology: (Vec<Bytes>, Lineage, Vec<Source>),
     ) -> io::Result<()> {
         let (ancestors, lineage, sources) = topology;
+        if ancestors.contains(&self.db.lock().replication.id) || ancestors.len() > 32 {
+            return Err(io::Error::other("replication loop"));
+        }
+        let (mut staging, old) = self.staging()?;
+        let capacity = staging.dbs[0].data.capacity;
+        let mut input = Chunks {
+            connection: self,
+            current: Bytes::new(),
+            end: false,
+        };
+        let windows = cdc::read_windows(&mut input, capacity)?;
+        if windows.len() != 16 {
+            return Err(io::Error::other("incomplete database histories"));
+        }
+        persist::read_rows(input, &mut staging)?;
+        for (db, source) in staging.dbs.iter_mut().zip(sources) {
+            db.set_source(source, true);
+        }
+        for win in &windows {
+            staging.dbs[usize::from(win.db)].apply_window(win)?;
+        }
+        self.install(
+            staging,
+            old,
+            Cut {
+                epoch,
+                revision,
+                origin,
+                ancestors,
+                lineage,
+                redis: None,
+            },
+        )
+    }
+
+    fn staging(&self) -> io::Result<(Engine, PreviousKeys)> {
         let (config, old, tier, list_limits, zset_limits, collection_limits) = {
             let engine = self.db.lock();
             self.check(&engine)?;
-            if ancestors.contains(&engine.replication.id) || ancestors.len() > 32 {
-                return Err(io::Error::other("replication loop"));
-            }
             let keys = engine.journal.as_ref().map(|_| {
                 engine
                     .dbs
@@ -165,22 +211,18 @@ impl Connection {
             db.zset_limits = zset_limits;
             db.collection_limits = collection_limits;
         }
-        let mut input = Chunks {
-            connection: self,
-            current: Bytes::new(),
-            end: false,
-        };
-        let windows = cdc::read_windows(&mut input, config.ring_capacity)?;
-        if windows.len() != 16 {
-            return Err(io::Error::other("incomplete database histories"));
-        }
-        persist::read_rows(input, &mut staging)?;
-        for (db, source) in staging.dbs.iter_mut().zip(sources) {
-            db.set_source(source, true);
-        }
-        for win in &windows {
-            staging.dbs[usize::from(win.db)].apply_window(win)?;
-        }
+        Ok((staging, old))
+    }
+
+    fn install(&self, mut staging: Engine, old: PreviousKeys, cut: Cut) -> io::Result<()> {
+        let Cut {
+            epoch,
+            revision,
+            origin,
+            ancestors,
+            lineage,
+            redis,
+        } = cut;
         let catalog = functions::Catalog::recover(&staging.dbs[functions::CATALOG_DB])
             .map_err(io::Error::other)?;
         staging
@@ -223,14 +265,19 @@ impl Connection {
         let old = {
             let mut engine = self.db.lock();
             self.check(&engine)?;
-            for db in &mut engine.dbs {
-                db.reset_clients();
-            }
-            if engine.admin.memory_limit().0 == 0 {
+            if engine.admin.memory_limit().0 == 0 && redis.is_none() {
                 staging.track_memory(false);
             }
-            engine.replaced_changes = engine.total_changes();
-            let old = std::mem::replace(&mut engine.dbs, staging.dbs);
+            let replaced_changes = engine.total_changes();
+            let mut old = std::mem::replace(&mut engine.dbs, staging.dbs);
+            if let Err(error) = committed(&mut engine, epoch, revision, origin) {
+                engine.dbs = old;
+                return Err(error);
+            }
+            for db in &mut old {
+                db.reset_clients();
+            }
+            engine.replaced_changes = replaced_changes;
             engine.apply_runtime_settings();
             engine.update_notifications();
             if engine.tracking.enabled() {
@@ -250,7 +297,8 @@ impl Connection {
             link.ancestors = ancestors;
             link.full_syncs += 1;
             link.durable = None;
-            committed(&mut engine, epoch, revision, origin)?;
+            link.redis = redis;
+            engine.refresh_expiry_pause();
             old
         };
         drop(old);
@@ -342,9 +390,40 @@ impl Connection {
     fn run(&mut self, port: u16) -> io::Result<()> {
         let port = port.to_string();
         let id = self.db.lock().replication.id.clone();
+        let fence = self.db.lock().replication.failover.fence_token();
+        if let Some(token) = fence
+            && self
+                .peer
+                .call(&[b"RVREPL", b"FAILOVER-STATUS", token.as_bytes()])?
+                .number()?
+                != 1
+        {
+            return Err(io::Error::other("target has not committed this promotion"));
+        }
         let mut resumed = false;
         let mut handshake = true;
         loop {
+            let prepared = {
+                let engine = self.db.lock();
+                self.check(&engine)?;
+                engine.replication.failover.candidate()?
+            };
+            if let Some(token) = prepared {
+                let reply = self
+                    .peer
+                    .call(&[b"RVREPL", b"FAILOVER-READY", token.as_bytes()])?;
+                let commit = match reply.bytes()?.as_ref() {
+                    b"COMMIT" => true,
+                    b"CANCEL" => false,
+                    _ => return Err(io::Error::other("invalid failover decision")),
+                };
+                let mut engine = self.db.lock();
+                self.check(&engine)?;
+                engine.finish_promotion(&token, commit)?;
+                if commit {
+                    return Ok(());
+                }
+            }
             let (history, applied, durable) = {
                 let mut engine = self.db.lock();
                 self.check(&engine)?;
@@ -366,7 +445,7 @@ impl Connection {
             };
             let offset = applied.to_string();
             let durable = durable.map_or_else(|| "-1".into(), |n| n.to_string());
-            let Value::Array(reply) = self.peer.call(&[
+            let answer = self.peer.call(&[
                 b"RVREPL",
                 if handshake { b"RESUME" } else { b"PULL" },
                 &id,
@@ -374,8 +453,16 @@ impl Connection {
                 epoch,
                 offset.as_bytes(),
                 durable.as_bytes(),
-            ])?
-            else {
+            ]);
+            if handshake
+                && crate::server::redis_compat()
+                && let Err(e) = &answer
+                && e.kind() == io::ErrorKind::Unsupported
+                && self.redis_fallback_allowed()
+            {
+                return self.follow_redis(&port);
+            }
+            let Value::Array(reply) = answer? else {
                 return Err(io::Error::other("invalid replication response"));
             };
             handshake = false;
@@ -389,6 +476,11 @@ impl Connection {
             validate_epoch(&root)?;
             let position = (root, root_rev.number()?);
             match (kind.bytes()?.as_ref(), extra) {
+                (b"PREPARE-FAILOVER", [nonce]) => {
+                    let mut engine = self.db.lock();
+                    self.check(&engine)?;
+                    engine.prepare_promotion(nonce.bytes()?, &epoch, revision)?;
+                }
                 (
                     kind @ (b"FULL" | b"CONTINUE"),
                     [
@@ -401,6 +493,9 @@ impl Connection {
                         .with_limit(256 * 1024)
                         .deserialize(meta)
                         .map_err(io::Error::other)?;
+                    if self.db.lock().replication.failover.fenced() && ancestry.len() != 1 {
+                        return Err(io::Error::other("waiting for the promoted primary"));
+                    }
                     if sources.len() != 16 || !sources.iter().all(Source::valid) {
                         return Err(io::Error::other("invalid database lineage"));
                     }
@@ -488,7 +583,6 @@ impl Connection {
 pub(in crate::server) async fn supervise(
     db: Shared,
     config: ReplicaConfig,
-    port: u16,
     mut stop: watch::Receiver<bool>,
 ) {
     let mut changes = db.lock().replication.updates.subscribe();
@@ -498,16 +592,28 @@ pub(in crate::server) async fn supervise(
         }
         let target = {
             let engine = db.lock();
-            engine
-                .replication
-                .upstream
-                .as_ref()
-                .map(|link| (link.host.clone(), link.port, engine.replication.generation))
+            engine.replication.upstream.as_ref().map(|link| {
+                let mut settings = config.clone();
+                let key_pass = engine.admin.replica_login(&mut settings);
+                (
+                    link.host.clone(),
+                    link.port,
+                    engine.replication.generation,
+                    settings,
+                    key_pass,
+                    engine.listener_port(),
+                )
+            })
         };
-        if let Some((host, peer_port, generation)) = target {
-            let (shared, settings, shutdown) = (db.clone(), config.clone(), stop.clone());
+        if let Some((host, peer_port, generation, settings, key_pass, port)) = target {
+            let (shared, shutdown) = (db.clone(), stop.clone());
             let result = tokio::task::spawn_blocking(move || {
-                let peer = Peer::connect(&host, peer_port, &settings)?;
+                let peer = Peer::connect(
+                    &host,
+                    peer_port,
+                    &settings,
+                    key_pass.as_ref().map(|p| p.as_slice()),
+                )?;
                 Connection {
                     db: shared,
                     generation,

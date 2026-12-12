@@ -10,12 +10,12 @@ pub(in crate::server) enum Access {
 }
 
 #[derive(Clone, Copy)]
-pub(super) enum Begin {
+pub(in crate::server) enum Begin {
     Index(usize),
     Keyword(&'static [u8], isize),
 }
 #[derive(Clone, Copy)]
-pub(super) enum Find {
+pub(in crate::server) enum Find {
     Range(isize, usize, usize),
     Count(usize, usize, usize),
 }
@@ -59,13 +59,7 @@ pub(in crate::server) fn legacy(op: Op, name: &str) -> (bool, i64, i64, i64, Vec
                 categories,
             )
         }
-        [] if !matches!(
-            op,
-            Op::Rvcas | Op::Xgroup | Op::Xinfo | Op::Rvext | Op::RvextRo
-        ) =>
-        {
-            (false, 0, 0, 0, categories)
-        }
+        [] if !matches!(op, Op::Rvcas | Op::Rvext | Op::RvextRo) => (false, 0, 0, 0, categories),
         _ => (true, 0, 0, 0, categories),
     }
 }
@@ -77,6 +71,20 @@ pub(in crate::server) fn command_flags(
     key: &Bytes,
     access: Access,
 ) -> &'static [&'static str] {
+    if op == Op::Migrate {
+        return &["RW", "access", "delete"];
+    }
+    if op == Op::Bitfield {
+        return if args
+            .iter()
+            .skip(1)
+            .any(|a| a.eq_ignore_ascii_case(b"SET") || a.eq_ignore_ascii_case(b"INCRBY"))
+        {
+            &["RW", "access", "update"]
+        } else {
+            &["RO", "access"]
+        };
+    }
     if op == Op::Set {
         return if access == Access::Write {
             &["OW", "update"]
@@ -203,9 +211,9 @@ pub(in crate::server) fn targets<'a>(
         }
         Op::Rvcluster => out.all_read = true,
         Op::Cluster
-            if args
-                .first()
-                .is_some_and(|s| s.eq_ignore_ascii_case(b"SETSLOT")) =>
+            if args.first().is_some_and(|s| {
+                s.eq_ignore_ascii_case(b"SETSLOT") || crate::server::cluster::reconfigures(s)
+            }) =>
         {
             out.all_read = true;
             out.all_write = true;

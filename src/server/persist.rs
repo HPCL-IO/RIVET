@@ -71,7 +71,11 @@ pub(super) fn lock(path: &Path) -> io::Result<File> {
 pub(super) fn codec() -> impl Options {
     bincode::DefaultOptions::new()
         .with_fixint_encoding()
-        .with_limit(256 * 1024 * 1024)
+        .with_limit(if super::redis_compat() {
+            (1 << 30) + (1 << 20)
+        } else {
+            256 << 20
+        })
 }
 fn invalid(e: impl std::fmt::Display) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, e.to_string())
@@ -109,7 +113,7 @@ struct SnapshotDb {
 }
 
 pub(super) struct Snapshot {
-    delay: Option<std::sync::Arc<std::sync::atomic::AtomicU64>>,
+    delay: Option<std::sync::Arc<std::sync::atomic::AtomicI32>>,
     dbs: Vec<SnapshotDb>,
     key: Option<Key>,
     now: i64,
@@ -192,9 +196,18 @@ impl Snapshot {
                 if let Some(delay) = &self.delay {
                     let started = std::time::Instant::now();
                     loop {
-                        let interval = std::time::Duration::from_micros(
-                            delay.load(std::sync::atomic::Ordering::Relaxed),
-                        );
+                        let value = delay.load(std::sync::atomic::Ordering::Relaxed);
+                        let micros = if value < 0 {
+                            use std::hash::{BuildHasher, RandomState};
+                            u64::from(
+                                RandomState::new()
+                                    .hash_one(key)
+                                    .is_multiple_of(u64::from(value.unsigned_abs())),
+                            )
+                        } else {
+                            value as u64
+                        };
+                        let interval = std::time::Duration::from_micros(micros);
                         let remaining = interval.saturating_sub(started.elapsed());
                         if remaining.is_zero() {
                             break;
@@ -216,7 +229,7 @@ impl Engine {
             + self
                 .dbs
                 .iter()
-                .map(|db| u128::from(db.data.revision))
+                .map(|db| u128::from(db.data.revision).saturating_add_signed(db.dirty_adjustment))
                 .sum::<u128>()
     }
     pub(super) fn reap_snapshot(&mut self) {
@@ -266,7 +279,7 @@ impl Engine {
             .admin
             .snapshot_delay
             .load(std::sync::atomic::Ordering::Relaxed)
-            > 0
+            != 0
         {
             snapshot.delay = Some(self.admin.snapshot_delay.clone());
         }

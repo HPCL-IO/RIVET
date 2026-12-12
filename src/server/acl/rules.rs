@@ -74,6 +74,7 @@ impl Selector {
                 } else if !super::known(name) {
                     return Err("ERR Unknown ACL command or subcommand".into());
                 }
+                let name = if name == "slaveof" { "replicaof" } else { name };
                 let allow = r[0] == b'+';
                 if name == "@all" {
                     self.commands.clear();

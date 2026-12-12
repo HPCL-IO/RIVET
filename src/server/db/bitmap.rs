@@ -4,9 +4,8 @@ use std::ops::Range;
 
 const OFFSET: &str = "ERR bit offset is not an integer or out of range";
 const BIT: &str = "ERR bit is not an integer or out of range";
-const LIMIT: usize = crate::protocol::MAX_FRAME * 8;
 
-fn offset(bytes: &[u8], width: usize) -> Result<usize> {
+fn offset(bytes: &[u8], width: usize, limit: usize) -> Result<usize> {
     let (raw, scale) = match bytes.strip_prefix(b"#") {
         Some(raw) if width != 0 => (raw, width),
         _ => (bytes, 1),
@@ -14,7 +13,7 @@ fn offset(bytes: &[u8], width: usize) -> Result<usize> {
     usize::try_from(integer(raw).map_err(|_| OFFSET)?)
         .ok()
         .and_then(|n| n.checked_mul(scale))
-        .filter(|n| *n <= LIMIT - width.max(1))
+        .filter(|n| *n <= limit.saturating_mul(8) - width.max(1))
         .ok_or(OFFSET)
 }
 
@@ -110,7 +109,12 @@ enum Overflow {
     Fail,
 }
 
-fn fields(readonly: bool, args: &[Bytes], initial: Bytes) -> Result<(Reply, Option<Bytes>)> {
+fn fields(
+    readonly: bool,
+    args: &[Bytes],
+    initial: Bytes,
+    limit: usize,
+) -> Result<(Reply, Option<Bytes>)> {
     let mut rest = args;
     let mut mode = Overflow::Wrap;
     let mut output = Vec::new();
@@ -151,7 +155,7 @@ fn fields(readonly: bool, args: &[Bytes], initial: Bytes) -> Result<(Reply, Opti
         if !signed && sign != b'u' {
             return Err(SYNTAX);
         }
-        let begin = offset(&args[2], width)?;
+        let begin = offset(&args[2], width, limit)?;
         let data = changes.as_deref().unwrap_or(&initial);
         let modulus = 1i128 << width;
         let mut old = 0i128;
@@ -197,7 +201,7 @@ fn fields(readonly: bool, args: &[Bytes], initial: Bytes) -> Result<(Reply, Opti
 }
 
 impl Db {
-    pub(super) fn bitmap(&mut self, op: Op, a: &[Bytes], now: i64) -> Result<Reply> {
+    pub(super) fn bitmap(&mut self, op: Op, a: &[Bytes], now: i64, limit: usize) -> Result<Reply> {
         if !super::super::arity(op, a.len()) {
             return Err(ARITY);
         }
@@ -211,13 +215,13 @@ impl Db {
         }
         let value = value?.unwrap_or_default();
         if matches!(op, Op::Bitfield | Op::BitfieldRo) {
-            let (reply, next) = fields(op == Op::BitfieldRo, &a[1..], value)?;
+            let (reply, next) = fields(op == Op::BitfieldRo, &a[1..], value, limit)?;
             if let Some(next) = next {
                 self.update(key, Object::string(next));
             }
             return Ok(reply);
         }
-        let i = offset(&a[1], 0)?;
+        let i = offset(&a[1], 0, limit)?;
         let previous = read_bit(&value, i);
         if op == Op::Setbit {
             let next = bit_value(&a[2])?;

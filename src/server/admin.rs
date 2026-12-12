@@ -6,7 +6,10 @@ use super::{
 };
 use bytes::Bytes;
 mod clients;
+mod credentials;
+pub(super) mod output;
 pub(super) use clients::Buffers;
+pub(super) use credentials::Secret;
 mod error_stats;
 mod timings;
 pub(super) use error_stats::ErrorStats;
@@ -21,8 +24,20 @@ use std::{
 
 #[derive(Clone)]
 struct Settings {
+    credentials: credentials::Credentials,
+    listen_port: Option<u16>,
+    client_limit: Option<usize>,
+    query_limit: usize,
+    bulk_limit: usize,
+    backlog: usize,
+    clients_memory: (u64, bool),
+    output_limits: output::Limits,
+    samples: usize,
+    load_delay_us: u32,
+    diskless: bool,
+    diskless_delay: u32,
     hz: u32,
-    snapshot_delay_us: u64,
+    snapshot_delay_us: i32,
     save: Vec<(Duration, u64)>,
     memory: u64,
     policy: &'static str,
@@ -32,7 +47,7 @@ struct Settings {
     slow_limit: usize,
     latency_ms: u64,
     script_busy_ms: u64,
-    script_timeout_ms: u64,
+    script_timeout_ms: Option<u64>,
     script_heap: u64,
     serve_stale: bool,
     min_replicas: usize,
@@ -50,6 +65,26 @@ struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
+            listen_port: None,
+            credentials: Default::default(),
+            client_limit: None,
+            bulk_limit: if super::redis_compat() {
+                super::wire::MAX_REDIS_BULK
+            } else {
+                super::wire::MAX_FRAME
+            },
+            query_limit: if super::redis_compat() {
+                1 << 30
+            } else {
+                16 << 20
+            },
+            backlog: super::replication::DEFAULT_BACKLOG,
+            clients_memory: (0, false),
+            output_limits: Default::default(),
+            samples: if super::redis_compat() { 5 } else { 0 },
+            load_delay_us: 0,
+            diskless: true,
+            diskless_delay: 0,
             hz: 10,
             snapshot_delay_us: 0,
             save: vec![(Duration::from_secs(60), 0)],
@@ -61,7 +96,7 @@ impl Default for Settings {
             slow_limit: 128,
             latency_ms: 0,
             script_busy_ms: 5000,
-            script_timeout_ms: 1500,
+            script_timeout_ms: None,
             script_heap: 64 * 1024 * 1024,
             serve_stale: true,
             min_replicas: 0,
@@ -80,6 +115,99 @@ impl Default for Settings {
 }
 impl Settings {
     fn set(&mut self, name: &[u8], raw: &[u8]) -> Result<(), &'static str> {
+        if eq(name, b"daemonize") {
+            return Err("ERR can't set immutable config");
+        }
+        if eq(name, b"repl-diskless-sync") {
+            self.diskless = if eq(raw, b"yes") {
+                true
+            } else if eq(raw, b"no") {
+                false
+            } else {
+                return Err(SYNTAX);
+            };
+            return Ok(());
+        }
+        if eq(name, b"repl-diskless-sync-delay") {
+            self.diskless_delay = u32::try_from(integer(raw)?)
+                .ok()
+                .filter(|v| *v <= 3600)
+                .ok_or(SYNTAX)?;
+            return Ok(());
+        }
+        if eq(name, b"port") {
+            self.listen_port = Some(u16::try_from(integer(raw)?).map_err(|_| SYNTAX)?);
+            return Ok(());
+        }
+        if eq(name, b"client-output-buffer-limit") {
+            return self.output_limits.update(raw);
+        }
+        if eq(name, b"maxmemory-clients") {
+            self.clients_memory = if let Some(percent) = raw.strip_suffix(b"%") {
+                let percent = u64::try_from(integer(percent)?).map_err(|_| SYNTAX)?;
+                if percent > 100 {
+                    return Err("ERR percentage argument must be less or equal to 100");
+                }
+                (percent, true)
+            } else {
+                (super::memory::size_limit(raw)?, false)
+            };
+            return Ok(());
+        }
+        if eq(name, b"maxmemory-samples") {
+            self.samples = usize::try_from(integer(raw)?)
+                .ok()
+                .filter(|v| *v <= i32::MAX as usize && (*v > 0 || !super::redis_compat()))
+                .ok_or(SYNTAX)?;
+            return Ok(());
+        }
+        if eq(name, b"key-load-delay") {
+            self.load_delay_us = u32::try_from(integer(raw)?)
+                .ok()
+                .filter(|n| *n <= 10_000)
+                .ok_or("ERR key-load-delay must be between 0 and 10000 microseconds")?;
+            return Ok(());
+        }
+        if eq(name, b"maxclients") {
+            self.client_limit = Some(
+                usize::try_from(integer(raw)?)
+                    .ok()
+                    .filter(|n| *n > 0)
+                    .ok_or(SYNTAX)?,
+            );
+            return Ok(());
+        }
+        if eq(name, b"proto-max-bulk-len") {
+            let limit = usize::try_from(super::memory::size_limit(raw)?).map_err(|_| SYNTAX)?;
+            if !(1 << 20..=super::wire::MAX_REDIS_BULK).contains(&limit)
+                || !super::redis_compat() && limit != super::wire::MAX_FRAME
+            {
+                return Err("ERR bulk length outside the supported range");
+            }
+            self.bulk_limit = limit;
+            return Ok(());
+        }
+        if eq(name, b"client-query-buffer-limit") || eq(name, b"repl-backlog-size") {
+            let limit = usize::try_from(super::memory::size_limit(raw)?)
+                .ok()
+                .filter(|v| *v > 0 && *v <= isize::MAX as usize)
+                .ok_or(SYNTAX)?;
+            if eq(name, b"client-query-buffer-limit") {
+                if limit
+                    > if super::redis_compat() {
+                        1 << 30
+                    } else {
+                        super::wire::MAX_FRAME
+                    }
+                {
+                    return Err("ERR query buffer exceeds the supported frame size");
+                }
+                self.query_limit = limit;
+            } else {
+                self.backlog = limit.max(16384);
+            }
+            return Ok(());
+        }
         if eq(name, b"save") {
             let words: Vec<_> = raw
                 .split(u8::is_ascii_whitespace)
@@ -150,10 +278,10 @@ impl Settings {
             return Ok(());
         }
         if eq(name, b"rdb-key-save-delay") {
-            self.snapshot_delay_us = u64::try_from(val)
+            self.snapshot_delay_us = i32::try_from(val)
                 .ok()
-                .filter(|&v| v <= 10_000_000)
-                .ok_or("ERR rdb-key-save-delay must be between 0 and 10000000 microseconds")?;
+                .filter(|&v| super::redis_compat() || (0..=10_000_000).contains(&v))
+                .ok_or("ERR rdb-key-save-delay is outside the permitted range")?;
             return Ok(());
         }
         if eq(name, b"stream-node-max-entries") {
@@ -202,7 +330,7 @@ impl Settings {
             if !(1..=30_000).contains(&val) {
                 return Err(SYNTAX);
             }
-            self.script_timeout_ms = val as u64;
+            self.script_timeout_ms = Some(val as u64);
         } else if eq(name, b"rivet-script-heap-bytes") {
             if !(1_048_576..=67_108_864).contains(&val) {
                 return Err(SYNTAX);
@@ -217,8 +345,26 @@ impl Settings {
         }
         Ok(())
     }
-    fn values(&self) -> [(&'static str, String); 30] {
+    fn values(&self) -> [(&'static str, String); 38] {
         [
+            (
+                "repl-diskless-sync",
+                if self.diskless { "yes" } else { "no" }.into(),
+            ),
+            ("repl-diskless-sync-delay", self.diskless_delay.to_string()),
+            (
+                "maxmemory-clients",
+                format!(
+                    "{}{}",
+                    self.clients_memory.0,
+                    if self.clients_memory.1 { "%" } else { "" }
+                ),
+            ),
+            ("maxmemory-samples", self.samples.to_string()),
+            ("client-query-buffer-limit", self.query_limit.to_string()),
+            ("client-output-buffer-limit", self.output_limits.to_string()),
+            ("proto-max-bulk-len", self.bulk_limit.to_string()),
+            ("repl-backlog-size", self.backlog.to_string()),
             ("hz", self.hz.to_string()),
             ("rdb-key-save-delay", self.snapshot_delay_us.to_string()),
             (
@@ -284,24 +430,49 @@ impl Settings {
             ("rivet-script-heap-bytes", self.script_heap.to_string()),
             (
                 "rivet-script-timeout-ms",
-                self.script_timeout_ms.to_string(),
+                self.script_timeout_ms.unwrap_or(1500).to_string(),
             ),
         ]
     }
     fn load(path: &Path, mut config: Self) -> io::Result<Self> {
-        let text = match std::fs::read_to_string(path) {
-            Ok(text) => text,
+        let mut file = match std::fs::File::open(path) {
+            Ok(file) => file,
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(config),
             Err(e) => return Err(e),
         };
+        use std::io::Read;
+        let mut text = zeroize::Zeroizing::new(String::new());
+        file.read_to_string(&mut text)?;
         let mut schedules = None;
         for line in text.lines() {
+            if let Some((key, _)) = line.trim_start().split_once(char::is_whitespace)
+                && let Some(i) = credentials::Credentials::index(key.as_bytes())
+            {
+                if !super::redis_compat() {
+                    return Err(io::Error::other(
+                        "service credential settings require Redis compatibility mode",
+                    ));
+                }
+                let words = super::wire::split_arguments(Bytes::copy_from_slice(line.as_bytes()))?;
+                let [_, value] = words.as_slice() else {
+                    return Err(io::Error::other("invalid service credential directive"));
+                };
+                config.credentials.set(i, value).map_err(io::Error::other)?;
+                continue;
+            }
             let line = line.split('#').next().unwrap_or("").trim();
             if line.is_empty() {
                 continue;
             }
             let mut words = line.split_ascii_whitespace();
             let key = words.next().unwrap();
+            if key.eq_ignore_ascii_case("client-output-buffer-limit") {
+                config
+                    .output_limits
+                    .update(line[key.len()..].trim().as_bytes())
+                    .map_err(io::Error::other)?;
+                continue;
+            }
             if key.eq_ignore_ascii_case("save") {
                 let raw = line[key.len()..].trim();
                 let raw = raw
@@ -341,6 +512,15 @@ impl Settings {
             if words.next().is_some() {
                 return Err(io::Error::other("unexpected configuration argument"));
             }
+            if let Some(name) = key.strip_prefix("rivet-secret-") {
+                if !super::redis_compat() {
+                    return Err(io::Error::other(
+                        "saved credentials require Redis compatibility mode",
+                    ));
+                }
+                config.credentials.load(name, val)?;
+                continue;
+            }
             config
                 .set(
                     key.as_bytes(),
@@ -351,12 +531,32 @@ impl Settings {
         if let Some(rules) = schedules {
             config.save = rules;
         }
+        #[cfg(unix)]
+        if config.credentials.present() {
+            use std::os::unix::fs::PermissionsExt;
+            if file.metadata()?.permissions().mode() & 0o077 != 0 {
+                return Err(io::Error::other(
+                    "configuration containing credentials must be private to its owner",
+                ));
+            }
+        }
         Ok(config)
     }
     fn save(&self, path: &Path, role: Option<(&str, u16)>) -> io::Result<()> {
         let parent = persist::parent(path);
         let mut tmp = tempfile::NamedTempFile::new_in(parent)?;
+        self.credentials.save(&mut tmp)?;
+        writeln!(tmp, "key-load-delay {}", self.load_delay_us)?;
+        if let Some(port) = self.listen_port {
+            writeln!(tmp, "port {port}")?;
+        }
+        if let Some(limit) = self.client_limit {
+            writeln!(tmp, "maxclients {limit}")?;
+        }
         for (key, val) in self.values() {
+            if key == "rivet-script-timeout-ms" && self.script_timeout_ms.is_none() {
+                continue;
+            }
             writeln!(tmp, "{key} {}", if val.is_empty() { "\"\"" } else { &val })?;
         }
         if let Some((host, port)) = role {
@@ -386,17 +586,24 @@ pub(super) struct Sample {
     name: Bytes,
 }
 pub(super) struct Admin {
+    pub(super) standalone_redis: bool,
+    pub(super) independent_namespace: bool,
+    bind: std::net::IpAddr,
+    pub(super) rdb_directory: Option<PathBuf>,
+    pub(super) tls_key_pass: tokio::sync::watch::Sender<Option<Secret>>,
+    pub(super) tls_key_path: Option<PathBuf>,
+    client_key_path: Option<PathBuf>,
     last_cron: Instant,
     last_buffer_tick: Instant,
     reply_peak_interval: Option<Duration>,
     pub(super) script_debug: bool,
-    pub(super) snapshot_delay: std::sync::Arc<std::sync::atomic::AtomicU64>,
+    pub(super) snapshot_delay: std::sync::Arc<std::sync::atomic::AtomicI32>,
     snapshot_started: Instant,
     memory_ceiling: Option<u64>,
     settings: Settings,
     path: Option<PathBuf>,
-    port: u16,
     slow: VecDeque<Reply>,
+    blocked_slow: HashMap<u64, (Request, Sample, i64)>,
     next_id: i64,
     latency: std::collections::BTreeMap<&'static str, timings::Event>,
     pub monitors: HashMap<u64, Peer>,
@@ -406,8 +613,53 @@ pub(super) struct Admin {
     pub clients: HashMap<u64, (SocketAddr, Peer)>,
     details: HashMap<u64, clients::Details>,
     pause: Option<tokio::sync::watch::Sender<Option<(Instant, bool)>>>,
+    pub(super) failover_pause: Option<tokio::sync::watch::Sender<Option<(Instant, bool)>>>,
 }
 impl Admin {
+    pub(super) fn diskless(&self) -> bool {
+        self.settings.diskless
+    }
+    pub(super) fn sync_delay(&self) -> Duration {
+        Duration::from_secs(if self.settings.diskless {
+            self.settings.diskless_delay.into()
+        } else {
+            0
+        })
+    }
+    pub(super) fn memory_samples(&self) -> usize {
+        self.settings.samples
+    }
+    pub(super) fn key_load_delay(&self) -> Duration {
+        Duration::from_micros(self.settings.load_delay_us.into())
+    }
+    pub(super) fn copy_load_delay(&mut self, source: &Self) {
+        self.settings.load_delay_us = source.settings.load_delay_us;
+    }
+    pub(super) fn replica_login(
+        &self,
+        cfg: &mut super::replication::ReplicaConfig,
+    ) -> Option<Secret> {
+        self.settings.credentials.replica(cfg);
+        self.settings.credentials.secret(4)
+    }
+    pub(in crate::server) fn bulk_limit(&self) -> usize {
+        self.settings.bulk_limit
+    }
+    pub(in crate::server) fn semantics(&self, redis: bool) -> super::db::Semantics {
+        if redis {
+            super::db::Semantics::Redis {
+                bulk_limit: self.settings.bulk_limit,
+            }
+        } else {
+            super::db::Semantics::Rivet
+        }
+    }
+    pub(in crate::server) fn query_limit(&self) -> usize {
+        self.settings.query_limit
+    }
+    pub(in crate::server) fn configured_listener(&self) -> (Option<u16>, Option<usize>) {
+        (self.settings.listen_port, self.settings.client_limit)
+    }
     pub(super) fn notification_flags(&self) -> &str {
         &self.settings.notifications
     }
@@ -436,6 +688,13 @@ impl Admin {
         }
     }
     pub(super) fn native_pause(&self, writes: bool) -> Option<(Instant, PauseReceiver)> {
+        if writes
+            && let Some(pause) = &self.failover_pause
+            && let Some((end, _)) = *pause.borrow()
+            && Instant::now() < end
+        {
+            return Some((end, pause.subscribe()));
+        }
         let pause = self.pause.as_ref()?;
         let (until, only_writes) = (*pause.borrow())?;
         (until > Instant::now() && (writes || !only_writes)).then(|| (until, pause.subscribe()))
@@ -444,11 +703,12 @@ impl Admin {
         self.pause.as_ref().map_or(0, |p| p.receiver_count())
     }
     pub(super) fn has_pause(&self) -> bool {
-        self.pause.as_ref().is_some_and(|pause| {
-            pause
-                .borrow()
-                .is_some_and(|(until, _)| until > Instant::now())
-        })
+        self.failover_pause.is_some()
+            || self.pause.as_ref().is_some_and(|pause| {
+                pause
+                    .borrow()
+                    .is_some_and(|(until, _)| until > Instant::now())
+            })
     }
     pub(super) fn serve_stale_data(&self) -> bool {
         self.settings.serve_stale
@@ -457,10 +717,14 @@ impl Admin {
     pub(super) fn replica_guard(&self) -> (usize, u64) {
         (self.settings.min_replicas, self.settings.max_replica_lag)
     }
-    pub(super) fn script_limits(&self) -> (u64, Duration) {
+    pub(super) fn script_limits(&self, standalone_resp: bool) -> (u64, Duration) {
         (
             self.settings.script_heap,
-            Duration::from_millis(self.settings.script_timeout_ms),
+            Duration::from_millis(
+                self.settings
+                    .script_timeout_ms
+                    .unwrap_or(if standalone_resp { 30_000 } else { 1500 }),
+            ),
         )
     }
     pub(super) fn script_busy_ms(&self) -> u64 {
@@ -481,7 +745,55 @@ impl Admin {
             Some(path) => Settings::load(path, settings)?,
             None => settings,
         };
+        if settings.credentials.present() && cfg.tenants_file.is_some() {
+            return Err(io::Error::other(
+                "service credential overrides require standalone Redis compatibility mode",
+            ));
+        }
+        let rdb_directory = if cfg.enable_debug
+            && cfg.tenants_file.is_none()
+            && cfg.storage_key_file.is_none()
+            && super::redis_compat()
+        {
+            cfg.snapshot
+                .as_deref()
+                .map(|path| {
+                    let mut name = path.as_os_str().to_owned();
+                    name.push(".redis");
+                    let dir = PathBuf::from(name);
+                    let mut builder = std::fs::DirBuilder::new();
+                    #[cfg(unix)]
+                    {
+                        use std::os::unix::fs::DirBuilderExt;
+                        builder.mode(0o700);
+                    }
+                    #[cfg(not(unix))]
+                    builder.recursive(false);
+                    match builder.create(&dir) {
+                        Ok(()) => {}
+                        Err(e)
+                            if e.kind() == io::ErrorKind::AlreadyExists
+                                && std::fs::symlink_metadata(&dir)?.is_dir() => {}
+                        Err(e) => return Err(e),
+                    }
+                    Ok::<_, io::Error>(dir)
+                })
+                .transpose()?
+        } else {
+            None
+        };
         Ok(Self {
+            standalone_redis: cfg.tenants_file.is_none() && super::redis_compat(),
+            independent_namespace: cfg.tenants_file.is_none(),
+            rdb_directory,
+            bind: cfg.redis_bind.ip(),
+            tls_key_pass: tokio::sync::watch::channel(settings.credentials.secret(3)).0,
+            tls_key_path: None,
+            client_key_path: cfg
+                .replica
+                .identity
+                .as_ref()
+                .map(|id| id.private_key.clone()),
             last_cron: Instant::now(),
             last_buffer_tick: Instant::now(),
             reply_peak_interval: Some(Duration::from_secs(5)),
@@ -491,8 +803,8 @@ impl Admin {
             memory_ceiling: None,
             settings,
             path: cfg.config_file.clone(),
-            port: cfg.redis_bind.port(),
             slow: VecDeque::new(),
+            blocked_slow: Default::default(),
             next_id: 0,
             latency: Default::default(),
             monitors: HashMap::new(),
@@ -502,6 +814,7 @@ impl Admin {
             errors: Default::default(),
             clients: HashMap::new(),
             pause: None,
+            failover_pause: None,
         })
     }
     pub(super) fn started_snapshot(&mut self) {
@@ -582,6 +895,16 @@ impl Admin {
         finished: Instant,
         failed: bool,
     ) {
+        self.finish_request(sample, request, finished, failed, None);
+    }
+    pub(super) fn finish_request(
+        &mut self,
+        sample: Option<Sample>,
+        request: &Request,
+        finished: Instant,
+        failed: bool,
+        blocked: Option<u64>,
+    ) {
         let Some(sample) = sample else {
             return;
         };
@@ -591,12 +914,33 @@ impl Admin {
             us,
             failed,
             || sample.now / 1000,
-        ) {
+        ) && request.op != Op::Exec
+        {
+            if let Some(id) = blocked {
+                self.blocked_slow.insert(id, (request.clone(), sample, us));
+                return;
+            }
             self.log_slow(
                 (request.op, request.case),
                 &request.args,
                 us,
                 sec,
+                sample.addr,
+                sample.name,
+            );
+        }
+    }
+    pub(super) fn complete_blocked(&mut self, id: u64) {
+        if let Some((request, sample, us)) = self.blocked_slow.remove(&id)
+            && self.settings.slow_us >= 0
+            && us >= self.settings.slow_us
+            && self.settings.slow_limit > 0
+        {
+            self.log_slow(
+                (request.op, request.case),
+                &request.args,
+                us,
+                sample.now / 1000,
                 sample.addr,
                 sample.name,
             );
@@ -786,6 +1130,9 @@ impl Admin {
             ));
         }
         match a {
+            [cmd, ..] if eq(cmd, b"HELP") => {
+                Err("ERR wrong number of arguments for 'latency|help' command")
+            }
             [cmd, event] if eq(cmd, b"GRAPH") => {
                 let (&name, data) = self
                     .latency
@@ -876,6 +1223,12 @@ fn logged_args<T: AsRef<[u8]>>(op: Op, args: &[T]) -> impl Iterator<Item = &[u8]
         if op == Op::Auth {
             return b"(redacted)";
         }
+        if op == Op::Rvrepl
+            && index == 1
+            && (eq(args[0].as_ref(), b"FAILOVER-READY") || eq(args[0].as_ref(), b"FAILOVER-STATUS"))
+        {
+            return b"(redacted)";
+        }
         if op == Op::Hello {
             if hello_name {
                 hello_name = false;
@@ -918,6 +1271,37 @@ fn logged_args<T: AsRef<[u8]>>(op: Op, args: &[T]) -> impl Iterator<Item = &[u8]
 }
 
 impl Engine {
+    pub(super) fn refresh_expiry_pause(&mut self) {
+        let now = self.now();
+        let end = [&self.admin.pause, &self.admin.failover_pause]
+            .into_iter()
+            .filter_map(|p| {
+                let (until, _) = (*p.as_ref()?.borrow())?;
+                let ms = until
+                    .saturating_duration_since(Instant::now())
+                    .as_nanos()
+                    .div_ceil(1_000_000);
+                Some(now.saturating_add(i64::try_from(ms).unwrap_or(i64::MAX)))
+            })
+            .max();
+        let end = if self.follows_redis() {
+            Some(i64::MAX)
+        } else {
+            end
+        };
+        for db in &mut self.dbs {
+            db.pause_expiry(end, now);
+        }
+    }
+    pub(super) fn restore_config_password(&self) -> io::Result<()> {
+        if let Some(hash) = self.admin.settings.credentials.get(0) {
+            self.acl
+                .validate_default_password(hash)
+                .map_err(io::Error::other)?;
+            self.acl.default_password(hash);
+        }
+        Ok(())
+    }
     pub(super) fn pause_barrier(
         &self,
     ) -> Option<tokio::sync::watch::Sender<Option<(Instant, bool)>>> {
@@ -933,7 +1317,19 @@ impl Engine {
         session: &Session,
         request: &Request,
     ) -> Option<(Instant, PauseReceiver)> {
-        let pause = self.admin.pause.as_ref()?;
+        let failover = self.admin.failover_pause.as_ref().filter(|_| {
+            !matches!(
+                request.op,
+                Op::Failover
+                    | Op::Rvrepl
+                    | Op::Replconf
+                    | Op::Psync
+                    | Op::Sync
+                    | Op::Role
+                    | Op::Info
+            )
+        });
+        let pause = failover.or(self.admin.pause.as_ref())?;
         let (until, writes) = (*pause.borrow())?;
         if !session.authed
             || until <= Instant::now()
@@ -991,8 +1387,12 @@ impl Engine {
                     Err("ERR Unrecognized option for CLIENT SETINFO")
                 }
             }
-            [cmd, value] if eq(cmd, b"NO-EVICT") && !eq(value, b"ON") && !eq(value, b"OFF") => {
-                Err(SYNTAX)
+            [cmd, value] if eq(cmd, b"NO-EVICT") => {
+                if !eq(value, b"ON") && !eq(value, b"OFF") {
+                    return Err(SYNTAX);
+                }
+                session.no_evict = eq(value, b"ON");
+                Ok(Reply::ok())
             }
             [cmd, value] if eq(cmd, b"NO-TOUCH") => {
                 session.no_touch = if eq(value, b"ON") {
@@ -1046,22 +1446,7 @@ impl Engine {
                             _ => (until, writes),
                         });
                     });
-                let now = self.now();
-                let end = self
-                    .admin
-                    .pause
-                    .as_ref()
-                    .and_then(|p| *p.borrow())
-                    .map(|(t, _)| {
-                        let ms = t
-                            .saturating_duration_since(Instant::now())
-                            .as_nanos()
-                            .div_ceil(1_000_000);
-                        now.saturating_add(i64::try_from(ms).unwrap_or(i64::MAX))
-                    });
-                for db in &mut self.dbs {
-                    db.pause_expiry(end, now);
-                }
+                self.refresh_expiry_pause();
                 Ok(Reply::ok())
             }
             [cmd, id, mode @ ..] if eq(cmd, b"UNBLOCK") => {
@@ -1079,10 +1464,7 @@ impl Engine {
             [cmd] if eq(cmd, b"UNPAUSE") => {
                 if let Some(pause) = self.admin.pause.take() {
                     pause.send_replace(None);
-                    let now = self.now();
-                    for db in &mut self.dbs {
-                        db.pause_expiry(None, now);
-                    }
+                    self.refresh_expiry_pause();
                 }
                 Ok(Reply::ok())
             }
@@ -1091,6 +1473,8 @@ impl Engine {
         }
     }
     pub(super) fn apply_runtime_settings(&mut self) {
+        self.replication
+            .set_backlog_limit(self.admin.settings.backlog);
         self.admin.snapshot_delay.store(
             self.admin.settings.snapshot_delay_us,
             std::sync::atomic::Ordering::Relaxed,
@@ -1110,69 +1494,120 @@ impl Engine {
         self.admin.settings.tracking_limit
     }
 
-    pub(super) fn config_command(&mut self, a: &[Bytes]) -> Result<Reply, &'static str> {
+    pub(super) fn config_command(
+        &mut self,
+        session: &Session,
+        a: &[Bytes],
+    ) -> Result<Reply, &'static str> {
         match a {
             [cmd, patterns @ ..] if eq(cmd, b"GET") && !patterns.is_empty() => {
-                let entries = self.admin.settings.values().into_iter().chain([
-                    (
-                        "zset-max-ziplist-entries",
-                        self.admin.settings.zset.entries.to_string(),
-                    ),
-                    (
-                        "zset-max-ziplist-value",
-                        self.admin.settings.zset.value.to_string(),
-                    ),
-                    (
-                        "list-max-ziplist-size",
-                        self.admin.settings.list.fill.to_string(),
-                    ),
-                    (
-                        "repl-ping-slave-period",
-                        self.admin.settings.ping_period.to_string(),
-                    ),
-                    (
-                        "hash-max-ziplist-value",
-                        self.admin.settings.collections.hash_value.to_string(),
-                    ),
-                    (
-                        "hash-max-ziplist-entries",
-                        self.admin.settings.collections.hash_entries.to_string(),
-                    ),
-                    (
-                        "slave-serve-stale-data",
-                        if self.admin.serve_stale_data() {
-                            "yes"
+                let timeout = self
+                    .admin
+                    .script_limits(self.redis_session(session))
+                    .1
+                    .as_millis();
+                let entries = self
+                    .admin
+                    .settings
+                    .values()
+                    .into_iter()
+                    .map(|(key, value)| {
+                        if key == "rivet-script-timeout-ms" {
+                            (key, timeout.to_string())
                         } else {
-                            "no"
+                            (key, value)
                         }
-                        .into(),
-                    ),
-                    ("aof-use-rdb-preamble", "no".into()),
-                    (
-                        "appendfsync",
-                        match self.runtime_fsync {
-                            super::Fsync::Always => "always",
-                            super::Fsync::Everysec => "everysec",
-                            super::Fsync::No => "no",
-                        }
-                        .into(),
-                    ),
-                    ("databases", "16".into()),
-                    ("lua-time-limit", self.admin.script_busy_ms().to_string()),
-                    ("port", self.admin.port.to_string()),
-                    ("maxclients", self.max_clients.to_string()),
-                    (
-                        "appendonly",
-                        if self.journal.is_some() {
-                            "yes".into()
-                        } else {
-                            "no".into()
-                        },
-                    ),
-                ]);
+                    })
+                    .chain([
+                        (
+                            "dir",
+                            self.admin
+                                .rdb_directory
+                                .as_ref()
+                                .map(|p| p.display().to_string())
+                                .unwrap_or_default(),
+                        ),
+                        ("bind", self.admin.bind.to_string()),
+                        (
+                            "replicaof",
+                            self.replication
+                                .upstream
+                                .as_ref()
+                                .map_or_else(String::new, |s| format!("{} {}", s.host, s.port)),
+                        ),
+                        (
+                            "slaveof",
+                            self.replication
+                                .upstream
+                                .as_ref()
+                                .map_or_else(String::new, |s| format!("{} {}", s.host, s.port)),
+                        ),
+                        (
+                            "key-load-delay",
+                            self.admin.settings.load_delay_us.to_string(),
+                        ),
+                        (
+                            "zset-max-ziplist-entries",
+                            self.admin.settings.zset.entries.to_string(),
+                        ),
+                        (
+                            "zset-max-ziplist-value",
+                            self.admin.settings.zset.value.to_string(),
+                        ),
+                        (
+                            "list-max-ziplist-size",
+                            self.admin.settings.list.fill.to_string(),
+                        ),
+                        (
+                            "repl-ping-slave-period",
+                            self.admin.settings.ping_period.to_string(),
+                        ),
+                        (
+                            "hash-max-ziplist-value",
+                            self.admin.settings.collections.hash_value.to_string(),
+                        ),
+                        (
+                            "hash-max-ziplist-entries",
+                            self.admin.settings.collections.hash_entries.to_string(),
+                        ),
+                        (
+                            "slave-serve-stale-data",
+                            if self.admin.serve_stale_data() {
+                                "yes"
+                            } else {
+                                "no"
+                            }
+                            .into(),
+                        ),
+                        ("aof-use-rdb-preamble", "no".into()),
+                        (
+                            "appendfsync",
+                            match self.runtime_fsync {
+                                super::Fsync::Always => "always",
+                                super::Fsync::Everysec => "everysec",
+                                super::Fsync::No => "no",
+                            }
+                            .into(),
+                        ),
+                        ("databases", "16".into()),
+                        ("lua-time-limit", self.admin.script_busy_ms().to_string()),
+                        ("port", self.listener_port().to_string()),
+                        ("maxclients", self.max_clients().to_string()),
+                        (
+                            "appendonly",
+                            if self.journal.is_some() {
+                                "yes".into()
+                            } else {
+                                "no".into()
+                            },
+                        ),
+                    ]);
                 Ok(Reply::Map(
                     entries
                         .filter(|(k, _)| {
+                            if *k == "key-load-delay" {
+                                return patterns.iter().any(|p| eq(p, k.as_bytes()));
+                            }
                             patterns
                                 .iter()
                                 .any(|p| glob(&p.to_ascii_lowercase(), k.as_bytes()))
@@ -1187,8 +1622,48 @@ impl Engine {
                 let mut next = self.admin.settings.clone();
                 let mut appendonly = None;
                 let mut fsync = self.runtime_fsync;
+                let mut names = std::collections::HashSet::new();
                 for pair in args.chunks_exact(2) {
-                    if eq(&pair[0], b"aof-use-rdb-preamble") {
+                    if !names.insert(pair[0].to_ascii_lowercase()) {
+                        return Err("ERR duplicate configuration parameter");
+                    }
+                    if (eq(&pair[0], b"port")
+                        || eq(&pair[0], b"maxclients")
+                        || eq(&pair[0], b"proto-max-bulk-len"))
+                        && (!self.redis_session(session) || !self.acl.full_admin(&session.user))
+                    {
+                        return Err(
+                            "ERR listener settings require unrestricted standalone Redis administration",
+                        );
+                    }
+                    if let Some(i) = credentials::Credentials::index(&pair[0]) {
+                        if !self.redis_session(session) || !self.acl.full_admin(&session.user) {
+                            return Err(
+                                "NOPERM changing credentials requires unrestricted standalone Redis administration",
+                            );
+                        }
+                        next.credentials.set(i, &pair[1])?;
+                        if i == 0 {
+                            self.acl
+                                .validate_default_password(next.credentials.get(0).unwrap())?;
+                        }
+                        let key = match i {
+                            3 => self.admin.tls_key_path.as_ref(),
+                            4 => self.admin.client_key_path.as_ref(),
+                            _ => None,
+                        };
+                        if let Some(key) = key {
+                            crate::tls::load_key(key, next.credentials.get(i))
+                                .map_err(|_| "ERR unable to open configured TLS private key")?;
+                        }
+                    } else if eq(&pair[0], b"bind") {
+                        let bind = std::str::from_utf8(&pair[1])
+                            .ok()
+                            .and_then(|v| v.parse::<std::net::IpAddr>().ok());
+                        if bind != Some(self.admin.bind) {
+                            return Err("ERR bind address is fixed at startup");
+                        }
+                    } else if eq(&pair[0], b"aof-use-rdb-preamble") {
                         if !eq(&pair[1], b"no") {
                             return Err("ERR only a binary effects journal is supported");
                         }
@@ -1227,24 +1702,75 @@ impl Engine {
                 {
                     return Err("ERR maxmemory exceeds the tenant memory quota");
                 }
+                let listener = if names.contains(b"port".as_slice())
+                    || names.contains(b"maxclients".as_slice())
+                {
+                    match self.prepare_listener_config(
+                        next.listen_port
+                            .filter(|_| names.contains(b"port".as_slice())),
+                        next.client_limit
+                            .filter(|_| names.contains(b"maxclients".as_slice())),
+                    ) {
+                        Ok(plan) => Some(plan),
+                        Err(reason) => {
+                            let name = if names.contains(b"port".as_slice()) {
+                                "port"
+                            } else {
+                                "maxclients"
+                            };
+                            return Ok(Reply::Error(format!(
+                                "ERR CONFIG SET failed (possibly related to argument '{name}') - {reason}"
+                            )));
+                        }
+                    }
+                } else {
+                    None
+                };
+                if fsync != self.runtime_fsync {
+                    self.sync_journal()
+                        .map_err(|_| "ERR could not synchronize journal")?;
+                }
                 if let Some(enabled) = appendonly {
                     self.appendonly(enabled)?;
                 }
                 if fsync != self.runtime_fsync {
-                    self.sync_journal()
-                        .map_err(|_| "ERR could not synchronize journal")?;
                     if let Some(log) = &mut self.journal {
                         log.policy = fsync;
                     }
                     self.runtime_fsync = fsync;
                 }
                 self.admin.slow.truncate(next.slow_limit);
-                self.track_memory(next.memory > 0);
+                self.track_memory(next.memory > 0 || self.follows_redis());
                 let adjust_memory = next.memory > 0
                     && next.policy != "noeviction"
                     && (next.memory != self.admin.settings.memory
                         || next.policy != self.admin.settings.policy);
+                let previous = &self.admin.settings.credentials;
+                let current = &next.credentials;
+                if current.get(0) != previous.get(0) {
+                    self.acl
+                        .default_password(current.get(0).unwrap_or_default());
+                }
+                if current.get(3) != previous.get(3) {
+                    self.admin.tls_key_pass.send_replace(current.secret(3));
+                }
+                if [1, 2, 4].iter().any(|&i| current.get(i) != previous.get(i)) {
+                    self.replication.generation = self.replication.generation.wrapping_add(1);
+                    self.replication
+                        .updates
+                        .send_replace(self.replication.generation);
+                }
+                if next.output_limits != self.admin.settings.output_limits
+                    || next.backlog != self.admin.settings.backlog
+                {
+                    self.admin
+                        .update_output_limits(next.output_limits.for_backlog(next.backlog));
+                }
                 self.admin.settings = next;
+                self.update_query_limit();
+                if let Some(plan) = listener {
+                    plan.commit();
+                }
                 if adjust_memory {
                     let _ = self.enforce_memory(0);
                 }
@@ -1259,8 +1785,10 @@ impl Engine {
                 self.admin.stats.clear();
                 *self.admin.errors.lock() = ErrorStats::default();
                 self.evicted_keys = 0;
+                self.reset_redis_sync_counts();
                 for db in &mut self.dbs {
                     db.expired_keys = 0;
+                    db.expired_subkeys = 0;
                 }
                 self.released_functions.reset_stats();
                 for counters in self
