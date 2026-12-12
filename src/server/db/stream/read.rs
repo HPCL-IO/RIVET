@@ -115,6 +115,11 @@ impl Db {
     ) -> Result<Option<Reply>> {
         for (key, _) in &r.targets {
             self.expire_key(key, now);
+            // A blocked plain reader is waiting for stream entries. An
+            // intermediate change to another type does not satisfy that wait.
+            if !touch && r.group.is_none() {
+                continue;
+            }
             let s = self.stream(key)?;
             if let Some((name, _)) = &r.group
                 && !s.is_some_and(|v| v.groups.contains_key(name))
@@ -128,8 +133,11 @@ impl Db {
             if remaining == 0 {
                 break;
             }
-            let Some(s) = self.stream(key)? else {
-                continue;
+            let s = match self.stream(key) {
+                Ok(Some(s)) => s,
+                Ok(None) => continue,
+                Err(_) if !touch && r.group.is_none() => continue,
+                Err(err) => return Err(err),
             };
             let count = remaining.min(r.count);
             let mut include_empty = false;

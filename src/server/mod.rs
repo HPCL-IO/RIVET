@@ -343,6 +343,7 @@ impl Engine {
                 .map(Reply::Bulk)
                 .unwrap_or(Reply::Simple("PONG")),
             Echo => Reply::Bulk(a[0].clone()),
+            Dbsize if !self.active_expire => Reply::Int(self.dbs[s.db].data.entries.len() as i64),
             Time => Reply::Array(vec![
                 Reply::Bulk((now / 1000).to_string().into()),
                 Reply::Bulk(((now % 1000) * 1000).to_string().into()),

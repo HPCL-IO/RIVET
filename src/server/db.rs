@@ -768,7 +768,21 @@ impl Db {
         });
         let previous = self.notice_cause;
         self.notice_cause = super::notifications::Cause::Command(op);
-        let result = self.run_inner(op, a, now);
+        let result = self.run_inner(op, a, now).map_err(|err| match (op, err) {
+            (Set, "ERR invalid expire time") => "ERR invalid expire time in 'set' command",
+            (Getex, "ERR invalid expire time") => "ERR invalid expire time in 'getex' command",
+            (Setex, "ERR invalid expire time") => "ERR invalid expire time in 'setex' command",
+            (Psetex, "ERR invalid expire time") => "ERR invalid expire time in 'psetex' command",
+            (Expire, "ERR invalid expire time") => "ERR invalid expire time in 'expire' command",
+            (Pexpire, "ERR invalid expire time") => "ERR invalid expire time in 'pexpire' command",
+            (Expireat, "ERR invalid expire time") => {
+                "ERR invalid expire time in 'expireat' command"
+            }
+            (Pexpireat, "ERR invalid expire time") => {
+                "ERR invalid expire time in 'pexpireat' command"
+            }
+            _ => err,
+        });
         self.notice_cause = previous;
         self.observation = None;
         result
@@ -1033,12 +1047,22 @@ impl Db {
                         gt = true;
                     } else if eq(opt, b"LT") {
                         lt = true;
+                    } else if opt.len() <= 128 && opt.iter().all(u8::is_ascii_graphic) {
+                        return Ok(Reply::Error(format!(
+                            "ERR Unsupported option {}",
+                            String::from_utf8_lossy(opt)
+                        )));
                     } else {
                         return Err(SYNTAX);
                     }
                 }
-                if nx && (xx || gt || lt) || gt && lt {
-                    return Err(SYNTAX);
+                if nx && (xx || gt || lt) {
+                    return Err(
+                        "ERR NX and XX, GT or LT options at the same time are not compatible",
+                    );
+                }
+                if gt && lt {
+                    return Err("ERR GT and LT options at the same time are not compatible");
                 }
                 let old = self.deadlines.get(&a[0]).copied();
                 let Some(v) = self.get(&a[0]).cloned() else {
@@ -1343,11 +1367,11 @@ fn deadline(seconds: bool, absolute: bool, n: &Bytes, now: i64, positive: bool) 
     }
     let delta = val
         .checked_mul(if seconds { 1000 } else { 1 })
-        .ok_or(INTEGER)?;
+        .ok_or("ERR invalid expire time")?;
     if absolute {
         Ok(delta)
     } else {
-        now.checked_add(delta).ok_or(INTEGER)
+        now.checked_add(delta).ok_or("ERR invalid expire time")
     }
 }
 fn named_deadline(w: &Bytes, n: &Bytes, now: i64) -> Result<i64> {
