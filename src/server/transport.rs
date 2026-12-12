@@ -417,19 +417,17 @@ fn drain_buffered(
                 consume(input, read);
                 read = 0;
                 let args = wire::take_string_pair(input, frame.end, frame.key, value);
-                let reply = match strings.set_owned(args) {
-                    Ok(reply) => reply,
+                match strings.set_owned(args) {
+                    Ok(None) => wire::ok(format, output),
+                    Ok(Some(reply)) if small_reply(&reply) => wire::encode(&reply, format, output),
+                    Ok(Some(reply)) => return Buffered::Replies(smallvec::smallvec![reply]),
                     Err([key, value]) => {
                         return Buffered::Request(Request {
                             op: Op::Set,
                             args: smallvec::smallvec![key, value],
                         });
                     }
-                };
-                if !small_reply(&reply) {
-                    return Buffered::Replies(smallvec::smallvec![reply]);
                 }
-                wire::encode(&reply, format, output);
             } else {
                 let key = &input[read + frame.key.start..read + frame.key.end];
                 let Some(value) = strings.get_heap_string(key) else {

@@ -891,15 +891,19 @@ pub(crate) fn double_text(value: f64) -> String {
         format!("{mantissa}e{exponent:+}")
     }
 }
+#[inline]
+pub(crate) fn ok(format: Format, out: &mut Vec<u8>) {
+    out.extend_from_slice(if format == Format::Native {
+        b"\x01\0\0\0\x02OK"
+    } else {
+        b"+OK\r\n"
+    });
+}
 pub fn encode(reply: &Reply, format: Format, out: &mut Vec<u8>) {
     const LIMIT: usize = 64 * 1024 * 1024;
     match reply {
         Reply::Simple("OK") => {
-            out.extend_from_slice(if format == Format::Native {
-                b"\x01\0\0\0\x02OK"
-            } else {
-                b"+OK\r\n"
-            });
+            ok(format, out);
             return;
         }
         Reply::Bulk(value) if value.len() <= LIMIT - 24 => {

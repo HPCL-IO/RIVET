@@ -587,7 +587,7 @@ impl Db {
         self.sequence = next;
         Some(result)
     }
-    fn set_heap_string<P: StringPair>(
+    pub(super) fn set_heap_string<P: StringPair>(
         &mut self,
         args: P,
         clock: impl FnOnce() -> Instant,
@@ -633,21 +633,18 @@ impl Db {
         now: i64,
         started: Option<Instant>,
     ) -> Result<Reply> {
-        self.set_with_arguments(args, now, started).0
+        match self.set_heap_string(args, || started.unwrap_or_else(Instant::now)) {
+            Ok(()) => Ok(Reply::ok()),
+            Err(args) => self.replace_string(args, now, started),
+        }
     }
-    pub(super) fn set_with_arguments<P: StringPair>(
+    pub(super) fn replace_string(
         &mut self,
-        args: P,
+        args: &[Bytes; 2],
         now: i64,
         started: Option<Instant>,
-    ) -> (Result<Reply>, Option<P>) {
-        match self.set_heap_string(args, || started.unwrap_or_else(Instant::now)) {
-            Ok(()) => (Ok(Reply::ok()), None),
-            Err(args) => (
-                self.run_general(Op::Set, args.borrow(), now, started),
-                Some(args),
-            ),
-        }
+    ) -> Result<Reply> {
+        self.run_general(Op::Set, args, now, started)
     }
     pub(super) fn last_string_arguments(&self) -> [&[u8]; 2] {
         let event = self.data.events.back().expect("completed string write");

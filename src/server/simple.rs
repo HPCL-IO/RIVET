@@ -83,9 +83,10 @@ impl SimpleStrings<'_> {
     }
 
     pub(super) fn set(&mut self, args: &[Bytes; 2]) -> Option<Reply> {
-        self.can_set().then(|| self.store(args))
+        self.can_set()
+            .then(|| self.store(args).unwrap_or_else(Reply::ok))
     }
-    pub(super) fn set_owned(&mut self, args: [Bytes; 2]) -> Result<Reply, [Bytes; 2]> {
+    pub(super) fn set_owned(&mut self, args: [Bytes; 2]) -> Result<Option<Reply>, [Bytes; 2]> {
         if self.can_set() {
             Ok(self.store(args))
         } else {
@@ -95,29 +96,45 @@ impl SimpleStrings<'_> {
     fn can_set(&self) -> bool {
         self.engine.acl.unrestricted_default(&self.session.user)
     }
-    fn store<P: StringPair>(&mut self, args: P) -> Reply {
+    fn store<P: StringPair>(&mut self, args: P) -> Option<Reply> {
         let start = Instant::now();
         let (now, seconds) = self.command_clock(start);
         let db = &mut self.engine.dbs[self.session.db];
-        let (result, request) = db.set_with_arguments(args, now, Some(start));
-        let reply = result.unwrap_or_else(Reply::error);
-        let finished = self.engine.admin.finish_simple(
-            self.session,
-            Op::Set,
-            || match request.as_ref().map(|pair| pair.borrow()) {
-                Some([key, value]) => [key.as_ref(), value.as_ref()],
-                None => db.last_string_arguments(),
-            },
-            start,
-            seconds,
-            reply.error_message().is_some(),
-        );
+        let admin = &mut self.engine.admin;
+        let (finished, reply) = match db.set_heap_string(args, || start) {
+            Ok(()) => (
+                admin.finish_simple(
+                    self.session,
+                    Op::Set,
+                    || db.last_string_arguments(),
+                    start,
+                    seconds,
+                    false,
+                ),
+                None,
+            ),
+            Err(args) => {
+                let args = args.borrow();
+                let reply = db
+                    .replace_string(args, now, Some(start))
+                    .unwrap_or_else(Reply::error);
+                let finished = admin.finish_simple(
+                    self.session,
+                    Op::Set,
+                    || [args[0].as_ref(), args[1].as_ref()],
+                    start,
+                    seconds,
+                    reply.error_message().is_some(),
+                );
+                (finished, Some(reply))
+            }
+        };
         self.last_command = Some((Op::Set, finished));
         let previous = self.engine.replication.revision;
         if !self.engine.commit_local(self.session.db)
             && let Err(error) = self.engine.commit_journal()
         {
-            return Reply::Error(format!("MISCONF {error}"));
+            return Some(Reply::Error(format!("MISCONF {error}")));
         }
         if self.engine.replication.revision != previous {
             self.session.last_replication = self.engine.replication.revision;
