@@ -138,6 +138,7 @@ async fn listen(
             _ = expire.tick() => {
                 for endpoint in router.endpoints() {
                     let Some(mut engine) = endpoint.engine.try_lock() else { continue };
+                    engine.run_trigger()?;
                     let now = engine.now();
                     for space in &mut engine.dbs {
                         space.expire_due(now, 128);

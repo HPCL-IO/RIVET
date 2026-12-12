@@ -26,7 +26,7 @@ const FUEL: u64 = 1_000_000;
 const SLICE: u64 = 4096;
 const TIME: Duration = Duration::from_millis(100);
 
-fn catalog_key(name: &[u8]) -> Result<Bytes, String> {
+pub(super) fn catalog_key(name: &[u8]) -> Result<Bytes, String> {
     if name.is_empty()
         || name.len() > 128
         || !name.iter().all(|b| b.is_ascii_alphanumeric() || *b == b'_')
@@ -235,6 +235,17 @@ impl Engine {
         a: &[Bytes],
         now: i64,
     ) -> Result<Reply, String> {
+        self.wasm_as(s.db, &s.user, s.addr, op, a, now)
+    }
+    pub(super) fn wasm_as(
+        &mut self,
+        db: usize,
+        user: &Bytes,
+        addr: std::net::SocketAddr,
+        op: Op,
+        a: &[Bytes],
+        now: i64,
+    ) -> Result<Reply, String> {
         let n = usize::try_from(integer(&a[1])?).map_err(|_| SYNTAX)?;
         let (keys, args) = a[2..].split_at_checked(n).ok_or(SYNTAX)?;
         let key = catalog_key(&a[0])?;
@@ -255,14 +266,14 @@ impl Engine {
         let mut host = Host::new(memory);
         host.authority = Some(host::Authority {
             acl: self.acl.clone(),
-            user: s.user.clone(),
-            addr: s.addr,
+            user: user.clone(),
+            addr,
             rate: self.tenant_rate.clone(),
             write,
         });
         host.keys = keys.to_vec();
         host.args = args.to_vec();
-        let db = &mut self.dbs[s.db];
+        let db = &mut self.dbs[db];
         for key in keys {
             db.expire_key(key, now);
             let value = match db.data.entries.get(key).map(|e| &e.value) {

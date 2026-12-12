@@ -166,6 +166,8 @@ pub(super) fn categories(name: &str) -> &'static [&'static str] {
         "rvelemrev" => &["keyspace", "read", "slow"],
         "rvelemsnapshot" => &["keyspace", "read", "slow"],
         "rvhotkeys" => &["keyspace", "read", "slow"],
+        "rvtrigger" | "rvtrigger|add" | "rvtrigger|drop" | "rvtrigger|list"
+        | "rvtrigger|status" | "rvtrigger|retry" => &["admin", "scripting", "slow"],
         "rvwasm" | "rvwasm|load" | "rvwasm|delete" | "rvwasm|list" => {
             &["admin", "scripting", "slow"]
         }
@@ -592,6 +594,12 @@ pub(super) const NAMES: &[&str] = &[
     "rvreplrev",
     "rvrev",
     "rvsnapshot",
+    "rvtrigger",
+    "rvtrigger|add",
+    "rvtrigger|drop",
+    "rvtrigger|list",
+    "rvtrigger|retry",
+    "rvtrigger|status",
     "rvvalidate",
     "rvwaitrev",
     "rvwasm",

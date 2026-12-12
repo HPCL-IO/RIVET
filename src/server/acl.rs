@@ -295,6 +295,7 @@ pub(super) fn name(op: Op, args: &[Bytes]) -> String {
     let container = matches!(
         op,
         Op::Acl
+            | Op::Rvtrigger
             | Op::Rvwasm
             | Op::Function
             | Op::Script
@@ -509,7 +510,11 @@ impl Registry {
                 .keys
                 .iter()
                 .any(|(m, p)| *m == keys::Access::Both && p.as_ref() == b"*");
-            if matches!(op, Op::Rvbackup | Op::Rvrepl | Op::Replicaof) && !unrestricted {
+            if matches!(
+                op,
+                Op::Rvbackup | Op::Rvrepl | Op::Replicaof | Op::Rvtrigger
+            ) && !unrestricted
+            {
                 denial = Denial {
                     reason: "key",
                     object: Bytes::from_static(b"*"),
@@ -597,6 +602,9 @@ impl Registry {
             return Err("NOAUTH User no longer exists".into());
         };
         Self::permission(rules, op, args).map_err(|d| self.denied(user, context, addr, d))
+    }
+    pub fn enabled(&self, user: &Bytes) -> bool {
+        self.users.read().get(user).is_some_and(|r| r.on)
     }
     pub fn inspect(&self, user: &Bytes, op: Op, args: &[Bytes]) -> bool {
         self.users
