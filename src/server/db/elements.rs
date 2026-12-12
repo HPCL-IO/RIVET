@@ -18,7 +18,7 @@ struct ElementChange {
 impl Object {
     fn element_names(&self, names: &mut BTreeSet<Bytes>) {
         match self {
-            Self::String(_) => {}
+            Self::String(_) | Self::Custom(_) => {}
             Self::Hash(h) => names.extend(h.keys().cloned()),
             Self::HashWithExpiry(h) => names.extend(h.values.keys().cloned()),
             Self::Set(s) => names.extend(s.iter().cloned()),
@@ -30,7 +30,7 @@ impl Object {
     }
     fn element(&self, name: &Bytes) -> Option<(Reply, i64)> {
         let value = match self {
-            Self::String(_) => return None,
+            Self::String(_) | Self::Custom(_) => return None,
             Self::Hash(h) => Reply::Bulk(h.get(name)?.clone()),
             Self::HashWithExpiry(h) => {
                 return Some((
@@ -206,7 +206,7 @@ impl Db {
                 Reply::Array(batches),
             ]));
         }
-        if matches!(value, Some(Object::String(_))) {
+        if matches!(value, Some(Object::String(_) | Object::Custom(_))) {
             return Err(WRONG);
         }
         if op == Op::Rvelemrev {

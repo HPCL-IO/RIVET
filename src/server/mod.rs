@@ -4,6 +4,7 @@ mod blocking;
 mod db;
 mod encryption;
 pub use db::rdb::{export_file as export_rdb, import_file as import_rdb};
+pub mod extensions;
 mod functions;
 mod info;
 mod journal;
@@ -46,6 +47,7 @@ pub use transport::{Config, serve, serve_with_tls};
 struct Engine {
     dbs: Vec<Db>,
     functions: functions::Catalog,
+    extensions: extensions::Extensions,
     wasm: wasm::Runtime,
     trigger_heads: [u64; 16],
     last_trigger: Bytes,
@@ -118,6 +120,7 @@ impl Engine {
         getrandom::fill(&mut nonce).map_err(std::io::Error::other)?;
         let mut e = Self {
             functions: Default::default(),
+            extensions: cfg.extensions.clone(),
             wasm: wasm::Runtime::new()?,
             trigger_heads: [0; 16],
             last_trigger: Bytes::new(),
@@ -377,16 +380,26 @@ impl Engine {
                 .unwrap_or_else(|e| Reply::Error(format!("ERR backup: {e}"))),
             Command => {
                 if a.is_empty() {
-                    return Reply::Array(Op::ALL.iter().copied().map(command_info).collect());
+                    return Reply::Array(self.extensions.all_info());
                 }
                 if eq(&a[0], b"COUNT") && a.len() == 1 {
-                    return Reply::Int(Op::ALL.len() as i64);
+                    return Reply::Int(self.extensions.count() as i64);
                 }
                 if eq(&a[0], b"INFO") {
                     return Reply::Array(if a.len() == 1 {
-                        Op::ALL.iter().copied().map(command_info).collect()
+                        self.extensions.all_info()
                     } else {
-                        a[1..].iter().map(|v| command_info(Op::parse(v))).collect()
+                        a[1..]
+                            .iter()
+                            .map(|v| {
+                                let op = Op::parse(v);
+                                if op == Op::Unknown {
+                                    self.extensions.info(v)
+                                } else {
+                                    command_info(op)
+                                }
+                            })
+                            .collect()
                     });
                 }
                 Reply::error("ERR unsupported COMMAND subcommand")
@@ -411,6 +424,7 @@ impl Engine {
             },
             Bgsave if !a.is_empty() && !eq(&a[0], b"SCHEDULE") => Reply::error(SYNTAX),
             Save | Bgsave => Reply::ok(),
+            Rvext | RvextRo => self.extension_call(s, r, now).unwrap_or_else(Reply::Error),
             Rvtrigger => self.trigger_command(s, a).unwrap_or_else(Reply::Error),
             Rvwasm => self.wasm_command(a).unwrap_or_else(Reply::Error),
             Rvwcall | RvwcallRo => self.wasm_call(s, r.op, a, now).unwrap_or_else(Reply::Error),
@@ -655,6 +669,7 @@ impl Engine {
         vec![reply]
     }
     fn execute(&mut self, s: &mut Session, r: Request) -> (Vec<Reply>, Option<blocking::Waiting>) {
+        let r = self.extensions.resolve(r);
         if let Err(error) = self.journal_ok() {
             return (vec![Reply::Error(format!("MISCONF {error}"))], None);
         }
@@ -855,6 +870,7 @@ fn bounds(op: Op) -> (usize, usize) {
         Dump => (1, 1),
         Restore => (3, any),
         Function | Acl | Rvwasm | Rvtrigger => (1, any),
+        Rvext | RvextRo => (2, any),
         Fcall | FcallRo | EvalRo | EvalshaRo | Rvwcall | RvwcallRo => (2, any),
         Bgsave => (0, 1),
         Role | Rvreplrev => (0, 0),
@@ -944,6 +960,7 @@ fn read_only(op: Op) -> bool {
             | EvalshaRo
             | FcallRo
             | RvwcallRo
+            | RvextRo
             | Ping
             | Echo
             | Time

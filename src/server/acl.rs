@@ -23,7 +23,9 @@ use std::{
 fn known(name: &str) -> bool {
     let root = name.split('|').next().unwrap_or("");
     Op::parse(root.as_bytes()) != Op::Unknown
-        && (!name.contains('|') || metadata::NAMES.binary_search(&name).is_ok())
+        && (!name.contains('|')
+            || metadata::NAMES.binary_search(&name).is_ok()
+            || super::extensions::acl_name(name))
 }
 
 fn fields(entries: Vec<(&'static str, Reply)>) -> Reply {
@@ -295,6 +297,8 @@ pub(super) fn name(op: Op, args: &[Bytes]) -> String {
     let container = matches!(
         op,
         Op::Acl
+            | Op::Rvext
+            | Op::RvextRo
             | Op::Rvtrigger
             | Op::Rvwasm
             | Op::Function
@@ -523,6 +527,7 @@ impl Registry {
             }
             if (!unrestricted || !sel.channels.iter().any(|p| p.as_ref() == b"*"))
                 && metadata::NAMES.binary_search(&cmd.as_str()).is_err()
+                && !super::extensions::acl_name(&cmd)
             {
                 continue;
             }

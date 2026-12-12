@@ -35,6 +35,7 @@ pub(super) enum Object {
     Stream(Box<stream::Stream>),
     HashWithExpiry(Box<field_expiry::FieldHash>),
     Json(json::Document),
+    Custom(super::extensions::Stored),
 }
 impl Object {
     pub(super) fn encoding(&self) -> &'static str {
@@ -43,6 +44,7 @@ impl Object {
             Self::Hash(_) | Self::HashWithExpiry(_) | Self::Set(_) => "hash-trie",
             Self::List(_) | Self::Sorted(_) => "vector",
             Self::Stream(_) => "tree",
+            Self::Custom(_) => "module",
             Self::Json(_) => "json",
         }
     }
@@ -54,11 +56,13 @@ impl Object {
             Self::List(_) => "list",
             Self::Sorted(_) => "zset",
             Self::Stream(_) => "stream",
+            Self::Custom(_) => "module",
             Self::Json(_) => "ReJSON-RL",
         }
     }
     fn reply(&self) -> Reply {
         match self {
+            Self::Custom(v) => v.reply(),
             Self::String(b) => Reply::Bulk(b.clone()),
             Self::Hash(h) => Reply::Map(
                 h.iter()
@@ -527,7 +531,10 @@ impl Db {
                 }
                 Ok(Reply::Int(n))
             }
-            Type if a.len() == 1 => Ok(Reply::Simple(self.get(&a[0]).map_or("none", Object::name))),
+            Type if a.len() == 1 => Ok(match self.get(&a[0]) {
+                Some(Object::Custom(value)) => Reply::Status(value.name.clone()),
+                other => Reply::Simple(other.map_or("none", Object::name)),
+            }),
             Incr | Decr | Incrby | Decrby
                 if a.len() == if matches!(op, Incr | Decr) { 1 } else { 2 } =>
             {

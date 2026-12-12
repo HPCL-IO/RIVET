@@ -2,6 +2,8 @@ use super::keys::{Access, Begin, Find};
 
 pub(super) fn categories(name: &str) -> &'static [&'static str] {
     match name {
+        n if n == "rvext_ro" || n.starts_with("rvext_ro|") => &["read", "slow"],
+        n if n == "rvext" || n.starts_with("rvext|") => &["slow", "write"],
         "json.get" | "json.mget" | "json.type" | "json.strlen" | "json.arrlen"
         | "json.arrindex" | "json.objlen" | "json.objkeys" | "json.resp" | "json.debug" => {
             &["json", "read"]
@@ -183,6 +185,8 @@ pub(super) fn specs(name: &str) -> &'static [(Begin, Find, Access)] {
     use Begin::*;
     use Find::*;
     match name {
+        n if n.starts_with("rvext|") => &[(Index(2), Count(0, 1, 1), Both)],
+        n if n.starts_with("rvext_ro|") => &[(Index(2), Count(0, 1, 1), Read)],
         "json.mget" => &[(Index(1), Range(-2, 1, 0), Read)],
         "json.mset" => &[(Index(1), Range(-1, 3, 0), Write)],
         "json.debug" => &[],
@@ -587,6 +591,8 @@ pub(super) const NAMES: &[&str] = &[
     "rvelemchanges",
     "rvelemrev",
     "rvelemsnapshot",
+    "rvext",
+    "rvext_ro",
     "rvget",
     "rvhotkeys",
     "rvlease",

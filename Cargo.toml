@@ -64,6 +64,11 @@ required-features = ["http"]
 name = "local"
 harness = false
 
+[[example]]
+name = "extension-server"
+path = "examples/extension/server.rs"
+required-features = ["server"]
+
 [[bin]]
 name = "rivet-server"
 path = "src/bin/server.rs"
