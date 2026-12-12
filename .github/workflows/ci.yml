@@ -45,6 +45,7 @@ jobs:
           python3 tests/verify_tls.py --server target/debug/rivet-server --cli target/debug/rivet-cli
           python3 tests/verify_handoff.py --server target/debug/rivet-server
           python3 tests/verify_tier.py --server target/debug/rivet-server
+          python3 tests/verify_handoff.py --server target/debug/rivet-server --mtls
       - name: Function libraries, ACLs and recovery
         if: runner.os == 'Linux'
         run: |

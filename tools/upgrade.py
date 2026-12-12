@@ -68,6 +68,11 @@ class Child:
         else:
             env.pop("RIVET_HANDOFF_RESTORE", None)
         try:
+            manifest = directory / "sessions"
+            if restore and manifest.exists() and json.loads(manifest.read_text())[1]:
+                version = subprocess.run([binary, "--handoff-version"], capture_output=True, timeout=15)
+                if version.returncode or version.stdout.strip() != b"2":
+                    raise RuntimeError("candidate cannot restore established sessions")
             self.process = subprocess.Popen([binary], pass_fds=descriptors, env=env)
             inherited.close()
             if self.channel.recv(1) != b"R":
@@ -90,11 +95,16 @@ class Child:
         self.channel.settimeout(None)
         self.channel.sendall(b"D")
         answer = self.channel.recv(1)
+        checkpointed = answer == b"P"
+        if checkpointed:
+            self.channel.sendall(b"Y")
+            answer = self.channel.recv(1)
         if answer == b"B":
             return False
         if answer != b"A":
             raise RuntimeError("old process left without a handoff checkpoint")
-        self.process.wait()
+        if not checkpointed:
+            self.process.wait()
         self.channel.close()
         return True
 
@@ -138,8 +148,10 @@ def supervise(binary, control, grace):
         admin.listen(8)
         admin.settimeout(.25)
         child = Child(stage(binary, directory), sockets, directory, grace, False)
+        relays = []
         try:
             while not stop:
+                relays = [old for old in relays if old.process.poll() is None]
                 if child.process.poll() is not None:
                     raise RuntimeError(f"server exited with status {child.process.returncode}")
                 try:
@@ -152,13 +164,14 @@ def supervise(binary, control, grace):
                     try:
                         req = message(connection)
                         if req == {"action": "status"}:
-                            reply = {"ok": True, "pid": child.process.pid}
+                            reply = {"ok": True, "pid": child.process.pid, "relay_processes": len(relays)}
                         elif req.get("action") == "replace" and isinstance(req.get("binary"), str):
                             candidate = stage(req["binary"], directory)
                             previous = child.binary
                             if not child.drain():
                                 reply = {"ok": False, "detail": "server retained active sessions or could not checkpoint"}
                             else:
+                                relays.append(child)
                                 try:
                                     child = Child(candidate, sockets, directory, grace, True)
                                     candidate = None
@@ -182,6 +195,10 @@ def supervise(binary, control, grace):
                         pass
         finally:
             child.stop()
+            for old in relays:
+                if old.process.poll() is None:
+                    old.process.kill()
+                old.process.wait()
 
 
 def main():

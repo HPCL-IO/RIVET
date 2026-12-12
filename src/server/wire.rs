@@ -451,6 +451,7 @@ impl Reply {
     }
 }
 #[derive(Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "server", derive(serde::Serialize, serde::Deserialize))]
 pub enum Format {
     Resp2,
     Resp3,

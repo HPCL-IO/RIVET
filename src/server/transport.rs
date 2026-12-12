@@ -139,16 +139,46 @@ pub(super) async fn listen_router(
         redis.local_addr()?.port(),
         stop.subscribe(),
     ));
+    let clients = Arc::new(Semaphore::new(cfg.max_clients));
+    let mut id = 0u64;
+    #[cfg(unix)]
+    let (gate, _) = watch::channel(false);
+    #[cfg(unix)]
+    if let Some(links) = &handoff.links {
+        for (stream, seed) in links.restore(cfg.max_clients).await? {
+            let (registered, rx) = tokio::sync::oneshot::channel();
+            let mut client =
+                Client::new(seed.format == Format::Native, seed.id, seed.addr, &handoff);
+            id = id.max(seed.id);
+            client.restore = Some(super::handoff::sessions::Restore {
+                seed,
+                registered,
+                gate: gate.subscribe(),
+            });
+            let router = router.clone();
+            let shutdown = stop.subscribe();
+            let limit = clients
+                .clone()
+                .try_acquire_owned()
+                .map_err(io::Error::other)?;
+            tasks.spawn(async move {
+                let _limit = limit;
+                let _ = connection(stream, router, client, shutdown).await;
+            });
+            rx.await
+                .map_err(|_| io::Error::other("failed to restore session"))?;
+        }
+    }
     ready()?;
     handoff.ready().await?;
+    #[cfg(unix)]
+    gate.send_replace(true);
     eprintln!(
         "RIVET {} ready. Redis {}. Native {}.",
         env!("CARGO_PKG_VERSION"),
         redis.local_addr()?,
         native.local_addr()?
     );
-    let clients = Arc::new(Semaphore::new(cfg.max_clients));
-    let mut id = 0u64;
     let mut expire = time::interval(Duration::from_millis(100));
     expire.set_missed_tick_behavior(time::MissedTickBehavior::Skip);
     let mut save = time::interval(cfg.snapshot_interval);
@@ -161,7 +191,7 @@ pub(super) async fn listen_router(
         let draining = handoff.draining();
         if draining
             && handoff
-                .step(&router, clients.available_permits() == cfg.max_clients)
+                .step(&router, cfg.max_clients - clients.available_permits())
                 .await?
         {
             break;
@@ -214,6 +244,7 @@ pub(super) async fn listen_router(
         let mut shutdown = stop.subscribe();
         let tls = tls.as_ref().map(|receiver| receiver.borrow().clone());
         id += 1;
+        let client = Client::new(native, id, conn.1, &handoff);
         tasks.spawn(async move {
             let _permit = limit;
             let stream = conn.0;
@@ -223,12 +254,12 @@ pub(super) async fn listen_router(
                     _ = shutdown.changed() => {}
                     result = handshake => {
                         if let Ok(Ok(stream)) = result {
-                            let _ = connection(stream, router, native, id, conn.1, shutdown).await;
+                            let _ = connection(stream, router, client, shutdown).await;
                         }
                     }
                 }
             } else {
-                let _ = connection(stream, router, native, id, conn.1, shutdown).await;
+                let _ = connection(stream, router, client, shutdown).await;
             }
         });
     }
@@ -245,7 +276,8 @@ pub(super) async fn listen_router(
         }
         db.lock().sync_journal()?;
     }
-    Ok(())
+    drop(router);
+    handoff.finish().await
 }
 async fn acquire(db: &Mutex<Engine>) -> parking_lot::MutexGuard<'_, Engine> {
     loop {
@@ -335,15 +367,43 @@ async fn write(stream: &mut (impl AsyncWrite + Unpin), b: &[u8]) -> io::Result<(
     .await
     .map_err(io::Error::other)?
 }
-async fn connection(
-    mut stream: impl AsyncRead + AsyncWrite + Unpin,
-    router: Arc<Router>,
+struct Client {
     native: bool,
     id: u64,
     addr: SocketAddr,
+    #[cfg(unix)]
+    links: Option<Arc<super::handoff::sessions::Links>>,
+    #[cfg(unix)]
+    restore: Option<super::handoff::sessions::Restore>,
+}
+impl Client {
+    fn new(native: bool, id: u64, addr: SocketAddr, _handoff: &super::handoff::Control) -> Self {
+        Self {
+            native,
+            id,
+            addr,
+            #[cfg(unix)]
+            links: _handoff.links.clone(),
+            #[cfg(unix)]
+            restore: None,
+        }
+    }
+    fn fresh(&self) -> bool {
+        #[cfg(unix)]
+        if self.restore.is_some() {
+            return false;
+        }
+        true
+    }
+}
+async fn connection(
+    mut stream: impl AsyncRead + AsyncWrite + Unpin + Send + 'static,
+    router: Arc<Router>,
+    client: Client,
     mut stop: watch::Receiver<bool>,
 ) -> io::Result<()> {
-    if native {
+    let (native, id, addr) = (client.native, client.id, client.addr);
+    if native && client.fresh() {
         let mut magic = [0; 4];
         timeout(Duration::from_secs(5), stream.read_exact(&mut magic))
             .await
@@ -354,7 +414,7 @@ async fn connection(
     }
     let mut input = BytesMut::with_capacity(8192);
     let mut first = None;
-    let endpoint = if router.shared() {
+    let endpoint = if router.shared() && client.fresh() {
         let read = async {
             loop {
                 if let Some(request) = wire::request(&mut input, native)? {
@@ -384,6 +444,16 @@ async fn connection(
         selected
     } else {
         router.root.clone()
+    };
+    #[cfg(unix)]
+    let endpoint = if let Some(restoring) = &client.restore {
+        router
+            .endpoints()
+            .find(|e| e.name == restoring.seed.namespace)
+            .cloned()
+            .ok_or_else(|| io::Error::other("missing namespace during upgrade"))?
+    } else {
+        endpoint
     };
     let _tenant_connection = match &endpoint.slots {
         Some(slots) => match slots.clone().try_acquire_owned() {
@@ -452,9 +522,49 @@ async fn connection(
             dirty: false,
         },
     };
+    #[cfg(unix)]
+    let links = client.links;
+    #[cfg(unix)]
+    let mut phase = links.as_ref().map(|l| l.phase.subscribe());
+    #[cfg(unix)]
+    let mut relay = None;
+    #[cfg(unix)]
+    if let Some(mut restoring) = client.restore {
+        {
+            let mut engine = acquire(&db).await;
+            restoring.seed.apply(&mut engine, &mut s);
+        }
+        restoring
+            .registered
+            .send(())
+            .map_err(|_| io::Error::other("upgrade cancelled"))?;
+        if !*restoring.gate.borrow() {
+            restoring.gate.changed().await.map_err(io::Error::other)?;
+        }
+        stream.write_u8(b'G').await?;
+    }
     let result = async {
         let mut output = Vec::with_capacity(8192);
         loop {
+            #[cfg(unix)]
+            let freezing = phase.as_mut().is_some_and(|p| {
+                *p.borrow_and_update() == super::handoff::sessions::Phase::Freeze
+            });
+            #[cfg(unix)]
+            let can_park = freezing && first.is_none() && !*slow.borrow()
+                && super::handoff::sessions::eligible(&s, &db.lock());
+            #[cfg(unix)]
+            if can_park
+                && let (Some(links), Some(phase)) = (&links, &mut phase)
+                && let Some(parked) = links.park(phase, &s, endpoint.name.clone()).await?
+            {
+                let mut pending = Vec::new();
+                while let Ok(delivery) = pushes.try_recv() {
+                    wire::encode(&delivery.value, s.format, &mut pending);
+                }
+                relay = Some((parked, pending));
+                break;
+            }
             if *stop.borrow() || *slow.borrow() {
                 break;
             }
@@ -614,7 +724,14 @@ async fn connection(
                 continue;
             }
             let mut read_buffer = (&mut input).limit(8192);
+            let wake_for_upgrade=async {
+                #[cfg(unix)]
+                {super::handoff::sessions::changed(&mut phase).await}
+                #[cfg(not(unix))]
+                {std::future::pending::<()>().await}
+            };
             tokio::select! {
+                _ = wake_for_upgrade => continue,
                 _ = stop.changed() => break,
                 _ = slow.changed() => break,
                 delivery = pushes.recv() => {
@@ -632,6 +749,13 @@ async fn connection(
     }
     .await;
     result?;
+    #[cfg(unix)]
+    if let Some((parked, pending)) = relay {
+        links
+            .unwrap()
+            .relay(parked, stream, input.freeze(), pending, *slow.borrow());
+        return Ok(());
+    }
     timeout(Duration::from_secs(5), stream.shutdown())
         .await
         .map_err(io::Error::other)?
