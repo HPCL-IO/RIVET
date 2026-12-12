@@ -1,0 +1,6379 @@
+{
+  "base": "a6fc2703b78f0b87d8292f35171306843315532e",
+  "host": "i9-10900KF, local WSL2, shared physical host",
+  "compiler": "Rust 1.96.1, release without profile feedback",
+  "tcp": {
+    "server_cpu": 0,
+    "client_cpu": 2,
+    "order": [
+      "baseline",
+      "inline",
+      "inline",
+      "baseline",
+      "inline",
+      "baseline",
+      "baseline",
+      "inline"
+    ],
+    "hashes": {
+      "baseline-server": "f90553d5cd5337da4138626283d47d2f750150e2cc04b23056c38bc3e901e9a8",
+      "inline-server": "07512bb9c5d51afb25d482a375c1b53331234c137a1a6e8a6cf6eca5cc00c384",
+      "socket-client": "fb90a49c2b288af5b05076d128908d9dc317e556605d34524ba5d65a5db75073"
+    },
+    "samples": [
+      {
+        "run": 1,
+        "variant": "baseline",
+        "metrics": {
+          "keys": 1024,
+          "width": 16,
+          "bytes": 32,
+          "changing": true,
+          "depth": 16,
+          "operations": 65536,
+          "validated": 1024,
+          "ns": 32101.70738220215,
+          "get_ns": 30687.887603759766
+        }
+      },
+      {
+        "run": 1,
+        "variant": "baseline",
+        "metrics": {
+          "keys": 1024,
+          "width": 64,
+          "bytes": 32,
+          "changing": true,
+          "depth": 16,
+          "operations": 65536,
+          "validated": 1024,
+          "ns": 20476.843460083008,
+          "get_ns": 10768.100082397461
+        }
+      },
+      {
+        "run": 1,
+        "variant": "baseline",
+        "metrics": {
+          "keys": 1024,
+          "width": 16,
+          "bytes": 32,
+          "changing": true,
+          "depth": 64,
+          "operations": 65536,
+          "validated": 1024,
+          "ns": 11016.117965698242,
+          "get_ns": 6843.67529296875
+        }
+      },
+      {
+        "run": 1,
+        "variant": "baseline",
+        "metrics": {
+          "keys": 1024,
+          "width": 64,
+          "bytes": 32,
+          "changing": true,
+          "depth": 64,
+          "operations": 65536,
+          "validated": 1024,
+          "ns": 5008.432067871094,
+          "get_ns": 7260.9207763671875
+        }
+      },
+      {
+        "run": 1,
+        "variant": "baseline",
+        "metrics": {
+          "keys": 1024,
+          "width": 16,
+          "bytes": 256,
+          "changing": true,
+          "depth": 16,
+          "operations": 65536,
+          "validated": 1024,
+          "ns": 34023.17378234863,
+          "get_ns": 39024.90850830078
+        }
+      },
+      {
+        "run": 1,
+        "variant": "baseline",
+        "metrics": {
+          "keys": 1024,
+          "width": 64,
+          "bytes": 256,
+          "changing": true,
+          "depth": 16,
+          "operations": 65536,
+          "validated": 1024,
+          "ns": 32371.937606811523,
+          "get_ns": 17090.70132446289
+        }
+      },
+      {
+        "run": 1,
+        "variant": "baseline",
+        "metrics": {
+          "keys": 1024,
+          "width": 16,
+          "bytes": 256,
+          "changing": true,
+          "depth": 64,
+          "operations": 65536,
+          "validated": 1024,
+          "ns": 10950.863662719727,
+          "get_ns": 14629.856735229492
+        }
+      },
+      {
+        "run": 1,
+        "variant": "baseline",
+        "metrics": {
+          "keys": 1024,
+          "width": 64,
+          "bytes": 256,
+          "changing": true,
+          "depth": 64,
+          "operations": 65536,
+          "validated": 1024,
+          "ns": 18447.24058532715,
+          "get_ns": 13527.901657104492
+        }
+      },
+      {
+        "run": 1,
+        "variant": "baseline",
+        "metrics": {
+          "keys": 65536,
+          "width": 16,
+          "bytes": 32,
+          "changing": true,
+          "depth": 16,
+          "operations": 131072,
+          "validated": 65536,
+          "ns": 36932.36576843262,
+          "get_ns": 14639.325775146484
+        }
+      },
+      {
+        "run": 1,
+        "variant": "baseline",
+        "metrics": {
+          "keys": 65536,
+          "width": 64,
+          "bytes": 32,
+          "changing": true,
+          "depth": 16,
+          "operations": 131072,
+          "validated": 65536,
+          "ns": 33918.530418395996,
+          "get_ns": 9677.330833435059
+        }
+      },
+      {
+        "run": 1,
+        "variant": "baseline",
+        "metrics": {
+          "keys": 65536,
+          "width": 16,
+          "bytes": 32,
+          "changing": true,
+          "depth": 64,
+          "operations": 131072,
+          "validated": 65536,
+          "ns": 9813.864944458008,
+          "get_ns": 10033.37102508545
+        }
+      },
+      {
+        "run": 1,
+        "variant": "baseline",
+        "metrics": {
+          "keys": 65536,
+          "width": 64,
+          "bytes": 32,
+          "changing": true,
+          "depth": 64,
+          "operations": 131072,
+          "validated": 65536,
+          "ns": 11207.205261230469,
+          "get_ns": 9191.63134765625
+        }
+      },
+      {
+        "run": 1,
+        "variant": "baseline",
+        "metrics": {
+          "keys": 65536,
+          "width": 16,
+          "bytes": 256,
+          "changing": true,
+          "depth": 16,
+          "operations": 131072,
+          "validated": 65536,
+          "ns": 33516.62229156494,
+          "get_ns": 22065.830337524414
+        }
+      },
+      {
+        "run": 1,
+        "variant": "baseline",
+        "metrics": {
+          "keys": 65536,
+          "width": 64,
+          "bytes": 256,
+          "changing": true,
+          "depth": 16,
+          "operations": 131072,
+          "validated": 65536,
+          "ns": 28329.142150878906,
+          "get_ns": 19401.442840576172
+        }
+      },
+      {
+        "run": 1,
+        "variant": "baseline",
+        "metrics": {
+          "keys": 65536,
+          "width": 16,
+          "bytes": 256,
+          "changing": true,
+          "depth": 64,
+          "operations": 131072,
+          "validated": 65536,
+          "ns": 10585.05712890625,
+          "get_ns": 9554.476989746094
+        }
+      },
+      {
+        "run": 1,
+        "variant": "baseline",
+        "metrics": {
+          "keys": 65536,
+          "width": 64,
+          "bytes": 256,
+          "changing": true,
+          "depth": 64,
+          "operations": 131072,
+          "validated": 65536,
+          "ns": 9046.66675567627,
+          "get_ns": 8021.107521057129
+        }
+      },
+      {
+        "run": 2,
+        "variant": "inline",
+        "metrics": {
+          "keys": 1024,
+          "width": 16,
+          "bytes": 32,
+          "changing": true,
+          "depth": 16,
+          "operations": 65536,
+          "validated": 1024,
+          "ns": 21922.818084716797,
+          "get_ns": 31949.690399169922
+        }
+      },
+      {
+        "run": 2,
+        "variant": "inline",
+        "metrics": {
+          "keys": 1024,
+          "width": 64,
+          "bytes": 32,
+          "changing": true,
+          "depth": 16,
+          "operations": 65536,
+          "validated": 1024,
+          "ns": 16241.355972290039,
+          "get_ns": 14529.573135375977
+        }
+      },
+      {
+        "run": 2,
+        "variant": "inline",
+        "metrics": {
+          "keys": 1024,
+          "width": 16,
+          "bytes": 32,
+          "changing": true,
+          "depth": 64,
+          "operations": 65536,
+          "validated": 1024,
+          "ns": 5466.412368774414,
+          "get_ns": 2205.3436431884766
+        }
+      },
+      {
+        "run": 2,
+        "variant": "inline",
+        "metrics": {
+          "keys": 1024,
+          "width": 64,
+          "bytes": 32,
+          "changing": true,
+          "depth": 64,
+          "operations": 65536,
+          "validated": 1024,
+          "ns": 4192.224136352539,
+          "get_ns": 2695.050064086914
+        }
+      },
+      {
+        "run": 2,
+        "variant": "inline",
+        "metrics": {
+          "keys": 1024,
+          "width": 16,
+          "bytes": 256,
+          "changing": true,
+          "depth": 16,
+          "operations": 65536,
+          "validated": 1024,
+          "ns": 10205.885375976562,
+          "get_ns": 13962.492431640625
+        }
+      },
+      {
+        "run": 2,
+        "variant": "inline",
+        "metrics": {
+          "keys": 1024,
+          "width": 64,
+          "bytes": 256,
+          "changing": true,
+          "depth": 16,
+          "operations": 65536,
+          "validated": 1024,
+          "ns": 11002.059982299805,
+          "get_ns": 8281.535385131836
+        }
+      },
+      {
+        "run": 2,
+        "variant": "inline",
+        "metrics": {
+          "keys": 1024,
+          "width": 16,
+          "bytes": 256,
+          "changing": true,
+          "depth": 64,
+          "operations": 65536,
+          "validated": 1024,
+          "ns": 2944.201705932617,
+          "get_ns": 1936.2884826660156
+        }
+      },
+      {
+        "run": 2,
+        "variant": "inline",
+        "metrics": {
+          "keys": 1024,
+          "width": 64,
+          "bytes": 256,
+          "changing": true,
+          "depth": 64,
+          "operations": 65536,
+          "validated": 1024,
+          "ns": 2940.332077026367,
+          "get_ns": 3447.4075927734375
+        }
+      },
+      {
+        "run": 2,
+        "variant": "inline",
+        "metrics": {
+          "keys": 65536,
+          "width": 16,
+          "bytes": 32,
+          "changing": true,
+          "depth": 16,
+          "operations": 131072,
+          "validated": 65536,
+          "ns": 7354.238243103027,
+          "get_ns": 7701.834228515625
+        }
+      },
+      {
+        "run": 2,
+        "variant": "inline",
+        "metrics": {
+          "keys": 65536,
+          "width": 64,
+          "bytes": 32,
+          "changing": true,
+          "depth": 16,
+          "operations": 131072,
+          "validated": 65536,
+          "ns": 23226.713180541992,
+          "get_ns": 11373.430961608887
+        }
+      },
+      {
+        "run": 2,
+        "variant": "inline",
+        "metrics": {
+          "keys": 65536,
+          "width": 16,
+          "bytes": 32,
+          "changing": true,
+          "depth": 64,
+          "operations": 131072,
+          "validated": 65536,
+          "ns": 7058.739677429199,
+          "get_ns": 3709.639846801758
+        }
+      },
+      {
+        "run": 2,
+        "variant": "inline",
+        "metrics": {
+          "keys": 65536,
+          "width": 64,
+          "bytes": 32,
+          "changing": true,
+          "depth": 64,
+          "operations": 131072,
+          "validated": 65536,
+          "ns": 5231.5057373046875,
+          "get_ns": 11401.905387878418
+        }
+      },
+      {
+        "run": 2,
+        "variant": "inline",
+        "metrics": {
+          "keys": 65536,
+          "width": 16,
+          "bytes": 256,
+          "changing": true,
+          "depth": 16,
+          "operations": 131072,
+          "validated": 65536,
+          "ns": 18860.91022491455,
+          "get_ns": 15419.84878540039
+        }
+      },
+      {
+        "run": 2,
+        "variant": "inline",
+        "metrics": {
+          "keys": 65536,
+          "width": 64,
+          "bytes": 256,
+          "changing": true,
+          "depth": 16,
+          "operations": 131072,
+          "validated": 65536,
+          "ns": 18657.515144348145,
+          "get_ns": 34472.06240081787
+        }
+      },
+      {
+        "run": 2,
+        "variant": "inline",
+        "metrics": {
+          "keys": 65536,
+          "width": 16,
+          "bytes": 256,
+          "changing": true,
+          "depth": 64,
+          "operations": 131072,
+          "validated": 65536,
+          "ns": 24494.35984802246,
+          "get_ns": 19997.3321685791
+        }
+      },
+      {
+        "run": 2,
+        "variant": "inline",
+        "metrics": {
+          "keys": 65536,
+          "width": 64,
+          "bytes": 256,
+          "changing": true,
+          "depth": 64,
+          "operations": 131072,
+          "validated": 65536,
+          "ns": 30277.057121276855,
+          "get_ns": 28935.386116027832
+        }
+      },
+      {
+        "run": 3,
+        "variant": "inline",
+        "metrics": {
+          "keys": 65536,
+          "width": 64,
+          "bytes": 256,
+          "changing": true,
+          "depth": 64,
+          "operations": 131072,
+          "validated": 65536,
+          "ns": 28430.519302368164,
+          "get_ns": 21121.119842529297
+        }
+      },
+      {
+        "run": 3,
+        "variant": "inline",
+        "metrics": {
+          "keys": 65536,
+          "width": 16,
+          "bytes": 256,
+          "changing": true,
+          "depth": 64,
+          "operations": 131072,
+          "validated": 65536,
+          "ns": 38634.25032043457,
+          "get_ns": 33502.154945373535
+        }
+      },
+      {
+        "run": 3,
+        "variant": "inline",
+        "metrics": {
+          "keys": 65536,
+          "width": 64,
+          "bytes": 256,
+          "changing": true,
+          "depth": 16,
+          "operations": 131072,
+          "validated": 65536,
+          "ns": 52603.436752319336,
+          "get_ns": 52533.221115112305
+        }
+      },
+      {
+        "run": 3,
+        "variant": "inline",
+        "metrics": {
+          "keys": 65536,
+          "width": 16,
+          "bytes": 256,
+          "changing": true,
+          "depth": 16,
+          "operations": 131072,
+          "validated": 65536,
+          "ns": 34452.322662353516,
+          "get_ns": 33849.83394622803
+        }
+      },
+      {
+        "run": 3,
+        "variant": "inline",
+        "metrics": {
+          "keys": 65536,
+          "width": 64,
+          "bytes": 32,
+          "changing": true,
+          "depth": 64,
+          "operations": 131072,
+          "validated": 65536,
+          "ns": 11644.880004882812,
+          "get_ns": 5599.003646850586
+        }
+      },
+      {
+        "run": 3,
+        "variant": "inline",
+        "metrics": {
+          "keys": 65536,
+          "width": 16,
+          "bytes": 32,
+          "changing": true,
+          "depth": 64,
+          "operations": 131072,
+          "validated": 65536,
+          "ns": 4135.54386138916,
+          "get_ns": 9052.539894104004
+        }
+      },
+      {
+        "run": 3,
+        "variant": "inline",
+        "metrics": {
+          "keys": 65536,
+          "width": 64,
+          "bytes": 32,
+          "changing": true,
+          "depth": 16,
+          "operations": 131072,
+          "validated": 65536,
+          "ns": 35923.83449554443,
+          "get_ns": 23572.88454437256
+        }
+      },
+      {
+        "run": 3,
+        "variant": "inline",
+        "metrics": {
+          "keys": 65536,
+          "width": 16,
+          "bytes": 32,
+          "changing": true,
+          "depth": 16,
+          "operations": 131072,
+          "validated": 65536,
+          "ns": 15068.492240905762,
+          "get_ns": 14285.960494995117
+        }
+      },
+      {
+        "run": 3,
+        "variant": "inline",
+        "metrics": {
+          "keys": 1024,
+          "width": 64,
+          "bytes": 256,
+          "changing": true,
+          "depth": 64,
+          "operations": 65536,
+          "validated": 1024,
+          "ns": 7443.808044433594,
+          "get_ns": 2486.767593383789
+        }
+      },
+      {
+        "run": 3,
+        "variant": "inline",
+        "metrics": {
+          "keys": 1024,
+          "width": 16,
+          "bytes": 256,
+          "changing": true,
+          "depth": 64,
+          "operations": 65536,
+          "validated": 1024,
+          "ns": 10847.119216918945,
+          "get_ns": 2784.582534790039
+        }
+      },
+      {
+        "run": 3,
+        "variant": "inline",
+        "metrics": {
+          "keys": 1024,
+          "width": 64,
+          "bytes": 256,
+          "changing": true,
+          "depth": 16,
+          "operations": 65536,
+          "validated": 1024,
+          "ns": 10098.98080444336,
+          "get_ns": 13515.965362548828
+        }
+      },
+      {
+        "run": 3,
+        "variant": "inline",
+        "metrics": {
+          "keys": 1024,
+          "width": 16,
+          "bytes": 256,
+          "changing": true,
+          "depth": 16,
+          "operations": 65536,
+          "validated": 1024,
+          "ns": 25092.614944458008,
+          "get_ns": 8035.356201171875
+        }
+      },
+      {
+        "run": 3,
+        "variant": "inline",
+        "metrics": {
+          "keys": 1024,
+          "width": 64,
+          "bytes": 32,
+          "changing": true,
+          "depth": 64,
+          "operations": 65536,
+          "validated": 1024,
+          "ns": 3096.6812438964844,
+          "get_ns": 2683.7539825439453
+        }
+      },
+      {
+        "run": 3,
+        "variant": "inline",
+        "metrics": {
+          "keys": 1024,
+          "width": 16,
+          "bytes": 32,
+          "changing": true,
+          "depth": 64,
+          "operations": 65536,
+          "validated": 1024,
+          "ns": 4612.069732666016,
+          "get_ns": 3930.450469970703
+        }
+      },
+      {
+        "run": 3,
+        "variant": "inline",
+        "metrics": {
+          "keys": 1024,
+          "width": 64,
+          "bytes": 32,
+          "changing": true,
+          "depth": 16,
+          "operations": 65536,
+          "validated": 1024,
+          "ns": 6492.326416015625,
+          "get_ns": 6356.393478393555
+        }
+      },
+      {
+        "run": 3,
+        "variant": "inline",
+        "metrics": {
+          "keys": 1024,
+          "width": 16,
+          "bytes": 32,
+          "changing": true,
+          "depth": 16,
+          "operations": 65536,
+          "validated": 1024,
+          "ns": 7828.887985229492,
+          "get_ns": 17872.47023010254
+        }
+      },
+      {
+        "run": 4,
+        "variant": "baseline",
+        "metrics": {
+          "keys": 65536,
+          "width": 64,
+          "bytes": 256,
+          "changing": true,
+          "depth": 64,
+          "operations": 131072,
+          "validated": 65536,
+          "ns": 8173.006492614746,
+          "get_ns": 5360.023536682129
+        }
+      },
+      {
+        "run": 4,
+        "variant": "baseline",
+        "metrics": {
+          "keys": 65536,
+          "width": 16,
+          "bytes": 256,
+          "changing": true,
+          "depth": 64,
+          "operations": 131072,
+          "validated": 65536,
+          "ns": 7493.350250244141,
+          "get_ns": 7088.8969802856445
+        }
+      },
+      {
+        "run": 4,
+        "variant": "baseline",
+        "metrics": {
+          "keys": 65536,
+          "width": 64,
+          "bytes": 256,
+          "changing": true,
+          "depth": 16,
+          "operations": 131072,
+          "validated": 65536,
+          "ns": 10129.197738647461,
+          "get_ns": 17491.769500732422
+        }
+      },
+      {
+        "run": 4,
+        "variant": "baseline",
+        "metrics": {
+          "keys": 65536,
+          "width": 16,
+          "bytes": 256,
+          "changing": true,
+          "depth": 16,
+          "operations": 131072,
+          "validated": 65536,
+          "ns": 16160.386772155762,
+          "get_ns": 14161.237434387207
+        }
+      },
+      {
+        "run": 4,
+        "variant": "baseline",
+        "metrics": {
+          "keys": 65536,
+          "width": 64,
+          "bytes": 32,
+          "changing": true,
+          "depth": 64,
+          "operations": 131072,
+          "validated": 65536,
+          "ns": 6974.078414916992,
+          "get_ns": 8331.744453430176
+        }
+      },
+      {
+        "run": 4,
+        "variant": "baseline",
+        "metrics": {
+          "keys": 65536,
+          "width": 16,
+          "bytes": 32,
+          "changing": true,
+          "depth": 64,
+          "operations": 131072,
+          "validated": 65536,
+          "ns": 4762.262001037598,
+          "get_ns": 4758.0986404418945
+        }
+      },
+      {
+        "run": 4,
+        "variant": "baseline",
+        "metrics": {
+          "keys": 65536,
+          "width": 64,
+          "bytes": 32,
+          "changing": true,
+          "depth": 16,
+          "operations": 131072,
+          "validated": 65536,
+          "ns": 13225.330459594727,
+          "get_ns": 12654.462532043457
+        }
+      },
+      {
+        "run": 4,
+        "variant": "baseline",
+        "metrics": {
+          "keys": 65536,
+          "width": 16,
+          "bytes": 32,
+          "changing": true,
+          "depth": 16,
+          "operations": 131072,
+          "validated": 65536,
+          "ns": 19999.350929260254,
+          "get_ns": 26521.832527160645
+        }
+      },
+      {
+        "run": 4,
+        "variant": "baseline",
+        "metrics": {
+          "keys": 1024,
+          "width": 64,
+          "bytes": 256,
+          "changing": true,
+          "depth": 64,
+          "operations": 65536,
+          "validated": 1024,
+          "ns": 6240.646453857422,
+          "get_ns": 5765.626617431641
+        }
+      },
+      {
+        "run": 4,
+        "variant": "baseline",
+        "metrics": {
+          "keys": 1024,
+          "width": 16,
+          "bytes": 256,
+          "changing": true,
+          "depth": 64,
+          "operations": 65536,
+          "validated": 1024,
+          "ns": 4605.6473388671875,
+          "get_ns": 3198.791549682617
+        }
+      },
+      {
+        "run": 4,
+        "variant": "baseline",
+        "metrics": {
+          "keys": 1024,
+          "width": 64,
+          "bytes": 256,
+          "changing": true,
+          "depth": 16,
+          "operations": 65536,
+          "validated": 1024,
+          "ns": 14988.289093017578,
+          "get_ns": 10741.95571899414
+        }
+      },
+      {
+        "run": 4,
+        "variant": "baseline",
+        "metrics": {
+          "keys": 1024,
+          "width": 16,
+          "bytes": 256,
+          "changing": true,
+          "depth": 16,
+          "operations": 65536,
+          "validated": 1024,
+          "ns": 7169.075119018555,
+          "get_ns": 7866.827499389648
+        }
+      },
+      {
+        "run": 4,
+        "variant": "baseline",
+        "metrics": {
+          "keys": 1024,
+          "width": 64,
+          "bytes": 32,
+          "changing": true,
+          "depth": 64,
+          "operations": 65536,
+          "validated": 1024,
+          "ns": 9001.539749145508,
+          "get_ns": 2640.7562713623047
+        }
+      },
+      {
+        "run": 4,
+        "variant": "baseline",
+        "metrics": {
+          "keys": 1024,
+          "width": 16,
+          "bytes": 32,
+          "changing": true,
+          "depth": 64,
+          "operations": 65536,
+          "validated": 1024,
+          "ns": 4565.390090942383,
+          "get_ns": 2958.978317260742
+        }
+      },
+      {
+        "run": 4,
+        "variant": "baseline",
+        "metrics": {
+          "keys": 1024,
+          "width": 64,
+          "bytes": 32,
+          "changing": true,
+          "depth": 16,
+          "operations": 65536,
+          "validated": 1024,
+          "ns": 8656.263870239258,
+          "get_ns": 8423.495620727539
+        }
+      },
+      {
+        "run": 4,
+        "variant": "baseline",
+        "metrics": {
+          "keys": 1024,
+          "width": 16,
+          "bytes": 32,
+          "changing": true,
+          "depth": 16,
+          "operations": 65536,
+          "validated": 1024,
+          "ns": 8209.01350402832,
+          "get_ns": 8465.664794921875
+        }
+      },
+      {
+        "run": 5,
+        "variant": "inline",
+        "metrics": {
+          "keys": 1024,
+          "width": 16,
+          "bytes": 32,
+          "changing": true,
+          "depth": 16,
+          "operations": 65536,
+          "validated": 1024,
+          "ns": 7458.769348144531,
+          "get_ns": 7071.481430053711
+        }
+      },
+      {
+        "run": 5,
+        "variant": "inline",
+        "metrics": {
+          "keys": 1024,
+          "width": 64,
+          "bytes": 32,
+          "changing": true,
+          "depth": 16,
+          "operations": 65536,
+          "validated": 1024,
+          "ns": 6159.329315185547,
+          "get_ns": 5778.147979736328
+        }
+      },
+      {
+        "run": 5,
+        "variant": "inline",
+        "metrics": {
+          "keys": 1024,
+          "width": 16,
+          "bytes": 32,
+          "changing": true,
+          "depth": 64,
+          "operations": 65536,
+          "validated": 1024,
+          "ns": 2228.2974548339844,
+          "get_ns": 1659.8999328613281
+        }
+      },
+      {
+        "run": 5,
+        "variant": "inline",
+        "metrics": {
+          "keys": 1024,
+          "width": 64,
+          "bytes": 32,
+          "changing": true,
+          "depth": 64,
+          "operations": 65536,
+          "validated": 1024,
+          "ns": 7875.689788818359,
+          "get_ns": 3988.6932830810547
+        }
+      },
+      {
+        "run": 5,
+        "variant": "inline",
+        "metrics": {
+          "keys": 1024,
+          "width": 16,
+          "bytes": 256,
+          "changing": true,
+          "depth": 16,
+          "operations": 65536,
+          "validated": 1024,
+          "ns": 6362.426818847656,
+          "get_ns": 6768.736343383789
+        }
+      },
+      {
+        "run": 5,
+        "variant": "inline",
+        "metrics": {
+          "keys": 1024,
+          "width": 64,
+          "bytes": 256,
+          "changing": true,
+          "depth": 16,
+          "operations": 65536,
+          "validated": 1024,
+          "ns": 5846.484436035156,
+          "get_ns": 11271.760681152344
+        }
+      },
+      {
+        "run": 5,
+        "variant": "inline",
+        "metrics": {
+          "keys": 1024,
+          "width": 16,
+          "bytes": 256,
+          "changing": true,
+          "depth": 64,
+          "operations": 65536,
+          "validated": 1024,
+          "ns": 3937.078903198242,
+          "get_ns": 2550.9308166503906
+        }
+      },
+      {
+        "run": 5,
+        "variant": "inline",
+        "metrics": {
+          "keys": 1024,
+          "width": 64,
+          "bytes": 256,
+          "changing": true,
+          "depth": 64,
+          "operations": 65536,
+          "validated": 1024,
+          "ns": 3226.945541381836,
+          "get_ns": 2242.8665313720703
+        }
+      },
+      {
+        "run": 5,
+        "variant": "inline",
+        "metrics": {
+          "keys": 65536,
+          "width": 16,
+          "bytes": 32,
+          "changing": true,
+          "depth": 16,
+          "operations": 131072,
+          "validated": 65536,
+          "ns": 8260.790344238281,
+          "get_ns": 9864.158912658691
+        }
+      },
+      {
+        "run": 5,
+        "variant": "inline",
+        "metrics": {
+          "keys": 65536,
+          "width": 64,
+          "bytes": 32,
+          "changing": true,
+          "depth": 16,
+          "operations": 131072,
+          "validated": 65536,
+          "ns": 7411.277816772461,
+          "get_ns": 7684.870231628418
+        }
+      },
+      {
+        "run": 5,
+        "variant": "inline",
+        "metrics": {
+          "keys": 65536,
+          "width": 16,
+          "bytes": 32,
+          "changing": true,
+          "depth": 64,
+          "operations": 131072,
+          "validated": 65536,
+          "ns": 2485.793571472168,
+          "get_ns": 2665.499412536621
+        }
+      },
+      {
+        "run": 5,
+        "variant": "inline",
+        "metrics": {
+          "keys": 65536,
+          "width": 64,
+          "bytes": 32,
+          "changing": true,
+          "depth": 64,
+          "operations": 131072,
+          "validated": 65536,
+          "ns": 3479.2285919189453,
+          "get_ns": 2608.822914123535
+        }
+      },
+      {
+        "run": 5,
+        "variant": "inline",
+        "metrics": {
+          "keys": 65536,
+          "width": 16,
+          "bytes": 256,
+          "changing": true,
+          "depth": 16,
+          "operations": 131072,
+          "validated": 65536,
+          "ns": 6801.708206176758,
+          "get_ns": 7813.517036437988
+        }
+      },
+      {
+        "run": 5,
+        "variant": "inline",
+        "metrics": {
+          "keys": 65536,
+          "width": 64,
+          "bytes": 256,
+          "changing": true,
+          "depth": 16,
+          "operations": 131072,
+          "validated": 65536,
+          "ns": 7217.560440063477,
+          "get_ns": 9185.894813537598
+        }
+      },
+      {
+        "run": 5,
+        "variant": "inline",
+        "metrics": {
+          "keys": 65536,
+          "width": 16,
+          "bytes": 256,
+          "changing": true,
+          "depth": 64,
+          "operations": 131072,
+          "validated": 65536,
+          "ns": 3214.020820617676,
+          "get_ns": 2262.718391418457
+        }
+      },
+      {
+        "run": 5,
+        "variant": "inline",
+        "metrics": {
+          "keys": 65536,
+          "width": 64,
+          "bytes": 256,
+          "changing": true,
+          "depth": 64,
+          "operations": 131072,
+          "validated": 65536,
+          "ns": 4931.930976867676,
+          "get_ns": 2791.3248596191406
+        }
+      },
+      {
+        "run": 6,
+        "variant": "baseline",
+        "metrics": {
+          "keys": 1024,
+          "width": 16,
+          "bytes": 32,
+          "changing": true,
+          "depth": 16,
+          "operations": 65536,
+          "validated": 1024,
+          "ns": 6041.838607788086,
+          "get_ns": 5256.915740966797
+        }
+      },
+      {
+        "run": 6,
+        "variant": "baseline",
+        "metrics": {
+          "keys": 1024,
+          "width": 64,
+          "bytes": 32,
+          "changing": true,
+          "depth": 16,
+          "operations": 65536,
+          "validated": 1024,
+          "ns": 7115.7476806640625,
+          "get_ns": 5697.4217529296875
+        }
+      },
+      {
+        "run": 6,
+        "variant": "baseline",
+        "metrics": {
+          "keys": 1024,
+          "width": 16,
+          "bytes": 32,
+          "changing": true,
+          "depth": 64,
+          "operations": 65536,
+          "validated": 1024,
+          "ns": 2789.4683990478516,
+          "get_ns": 1699.060073852539
+        }
+      },
+      {
+        "run": 6,
+        "variant": "baseline",
+        "metrics": {
+          "keys": 1024,
+          "width": 64,
+          "bytes": 32,
+          "changing": true,
+          "depth": 64,
+          "operations": 65536,
+          "validated": 1024,
+          "ns": 1743.5531616210938,
+          "get_ns": 1466.442886352539
+        }
+      },
+      {
+        "run": 6,
+        "variant": "baseline",
+        "metrics": {
+          "keys": 1024,
+          "width": 16,
+          "bytes": 256,
+          "changing": true,
+          "depth": 16,
+          "operations": 65536,
+          "validated": 1024,
+          "ns": 5641.081268310547,
+          "get_ns": 6890.608245849609
+        }
+      },
+      {
+        "run": 6,
+        "variant": "baseline",
+        "metrics": {
+          "keys": 1024,
+          "width": 64,
+          "bytes": 256,
+          "changing": true,
+          "depth": 16,
+          "operations": 65536,
+          "validated": 1024,
+          "ns": 13965.608276367188,
+          "get_ns": 12387.643493652344
+        }
+      },
+      {
+        "run": 6,
+        "variant": "baseline",
+        "metrics": {
+          "keys": 1024,
+          "width": 16,
+          "bytes": 256,
+          "changing": true,
+          "depth": 64,
+          "operations": 65536,
+          "validated": 1024,
+          "ns": 5656.341583251953,
+          "get_ns": 1932.6370239257812
+        }
+      },
+      {
+        "run": 6,
+        "variant": "baseline",
+        "metrics": {
+          "keys": 1024,
+          "width": 64,
+          "bytes": 256,
+          "changing": true,
+          "depth": 64,
+          "operations": 65536,
+          "validated": 1024,
+          "ns": 2630.3909454345703,
+          "get_ns": 1990.0863800048828
+        }
+      },
+      {
+        "run": 6,
+        "variant": "baseline",
+        "metrics": {
+          "keys": 65536,
+          "width": 16,
+          "bytes": 32,
+          "changing": true,
+          "depth": 16,
+          "operations": 131072,
+          "validated": 65536,
+          "ns": 7634.661895751953,
+          "get_ns": 12357.51806640625
+        }
+      },
+      {
+        "run": 6,
+        "variant": "baseline",
+        "metrics": {
+          "keys": 65536,
+          "width": 64,
+          "bytes": 32,
+          "changing": true,
+          "depth": 16,
+          "operations": 131072,
+          "validated": 65536,
+          "ns": 11117.28532409668,
+          "get_ns": 11222.490859985352
+        }
+      },
+      {
+        "run": 6,
+        "variant": "baseline",
+        "metrics": {
+          "keys": 65536,
+          "width": 16,
+          "bytes": 32,
+          "changing": true,
+          "depth": 64,
+          "operations": 131072,
+          "validated": 65536,
+          "ns": 5024.335556030273,
+          "get_ns": 5668.573081970215
+        }
+      },
+      {
+        "run": 6,
+        "variant": "baseline",
+        "metrics": {
+          "keys": 65536,
+          "width": 64,
+          "bytes": 32,
+          "changing": true,
+          "depth": 64,
+          "operations": 131072,
+          "validated": 65536,
+          "ns": 6579.917839050293,
+          "get_ns": 5930.456481933594
+        }
+      },
+      {
+        "run": 6,
+        "variant": "baseline",
+        "metrics": {
+          "keys": 65536,
+          "width": 16,
+          "bytes": 256,
+          "changing": true,
+          "depth": 16,
+          "operations": 131072,
+          "validated": 65536,
+          "ns": 12202.831146240234,
+          "get_ns": 8404.354011535645
+        }
+      },
+      {
+        "run": 6,
+        "variant": "baseline",
+        "metrics": {
+          "keys": 65536,
+          "width": 64,
+          "bytes": 256,
+          "changing": true,
+          "depth": 16,
+          "operations": 131072,
+          "validated": 65536,
+          "ns": 11344.855140686035,
+          "get_ns": 14964.498664855957
+        }
+      },
+      {
+        "run": 6,
+        "variant": "baseline",
+        "metrics": {
+          "keys": 65536,
+          "width": 16,
+          "bytes": 256,
+          "changing": true,
+          "depth": 64,
+          "operations": 131072,
+          "validated": 65536,
+          "ns": 5314.6023025512695,
+          "get_ns": 2972.295944213867
+        }
+      },
+      {
+        "run": 6,
+        "variant": "baseline",
+        "metrics": {
+          "keys": 65536,
+          "width": 64,
+          "bytes": 256,
+          "changing": true,
+          "depth": 64,
+          "operations": 131072,
+          "validated": 65536,
+          "ns": 4412.756050109863,
+          "get_ns": 2937.653923034668
+        }
+      },
+      {
+        "run": 7,
+        "variant": "baseline",
+        "metrics": {
+          "keys": 65536,
+          "width": 64,
+          "bytes": 256,
+          "changing": true,
+          "depth": 64,
+          "operations": 131072,
+          "validated": 65536,
+          "ns": 4015.914649963379,
+          "get_ns": 2708.4737854003906
+        }
+      },
+      {
+        "run": 7,
+        "variant": "baseline",
+        "metrics": {
+          "keys": 65536,
+          "width": 16,
+          "bytes": 256,
+          "changing": true,
+          "depth": 64,
+          "operations": 131072,
+          "validated": 65536,
+          "ns": 4383.271812438965,
+          "get_ns": 3082.1319732666016
+        }
+      },
+      {
+        "run": 7,
+        "variant": "baseline",
+        "metrics": {
+          "keys": 65536,
+          "width": 64,
+          "bytes": 256,
+          "changing": true,
+          "depth": 16,
+          "operations": 131072,
+          "validated": 65536,
+          "ns": 7542.100563049316,
+          "get_ns": 6794.933349609375
+        }
+      },
+      {
+        "run": 7,
+        "variant": "baseline",
+        "metrics": {
+          "keys": 65536,
+          "width": 16,
+          "bytes": 256,
+          "changing": true,
+          "depth": 16,
+          "operations": 131072,
+          "validated": 65536,
+          "ns": 10903.115898132324,
+          "get_ns": 9723.155326843262
+        }
+      },
+      {
+        "run": 7,
+        "variant": "baseline",
+        "metrics": {
+          "keys": 65536,
+          "width": 64,
+          "bytes": 32,
+          "changing": true,
+          "depth": 64,
+          "operations": 131072,
+          "validated": 65536,
+          "ns": 5959.732208251953,
+          "get_ns": 4385.158653259277
+        }
+      },
+      {
+        "run": 7,
+        "variant": "baseline",
+        "metrics": {
+          "keys": 65536,
+          "width": 16,
+          "bytes": 32,
+          "changing": true,
+          "depth": 64,
+          "operations": 131072,
+          "validated": 65536,
+          "ns": 10277.072410583496,
+          "get_ns": 10680.139434814453
+        }
+      },
+      {
+        "run": 7,
+        "variant": "baseline",
+        "metrics": {
+          "keys": 65536,
+          "width": 64,
+          "bytes": 32,
+          "changing": true,
+          "depth": 16,
+          "operations": 131072,
+          "validated": 65536,
+          "ns": 18985.878707885742,
+          "get_ns": 19876.4672164917
+        }
+      },
+      {
+        "run": 7,
+        "variant": "baseline",
+        "metrics": {
+          "keys": 65536,
+          "width": 16,
+          "bytes": 32,
+          "changing": true,
+          "depth": 16,
+          "operations": 131072,
+          "validated": 65536,
+          "ns": 9819.09871673584,
+          "get_ns": 8070.32869720459
+        }
+      },
+      {
+        "run": 7,
+        "variant": "baseline",
+        "metrics": {
+          "keys": 1024,
+          "width": 64,
+          "bytes": 256,
+          "changing": true,
+          "depth": 64,
+          "operations": 65536,
+          "validated": 1024,
+          "ns": 5809.979782104492,
+          "get_ns": 10409.763061523438
+        }
+      },
+      {
+        "run": 7,
+        "variant": "baseline",
+        "metrics": {
+          "keys": 1024,
+          "width": 16,
+          "bytes": 256,
+          "changing": true,
+          "depth": 64,
+          "operations": 65536,
+          "validated": 1024,
+          "ns": 6858.080902099609,
+          "get_ns": 8209.563720703125
+        }
+      },
+      {
+        "run": 7,
+        "variant": "baseline",
+        "metrics": {
+          "keys": 1024,
+          "width": 64,
+          "bytes": 256,
+          "changing": true,
+          "depth": 16,
+          "operations": 65536,
+          "validated": 1024,
+          "ns": 11459.178405761719,
+          "get_ns": 15502.863327026367
+        }
+      },
+      {
+        "run": 7,
+        "variant": "baseline",
+        "metrics": {
+          "keys": 1024,
+          "width": 16,
+          "bytes": 256,
+          "changing": true,
+          "depth": 16,
+          "operations": 65536,
+          "validated": 1024,
+          "ns": 9943.890991210938,
+          "get_ns": 9642.940444946289
+        }
+      },
+      {
+        "run": 7,
+        "variant": "baseline",
+        "metrics": {
+          "keys": 1024,
+          "width": 64,
+          "bytes": 32,
+          "changing": true,
+          "depth": 64,
+          "operations": 65536,
+          "validated": 1024,
+          "ns": 4550.659591674805,
+          "get_ns": 4464.186538696289
+        }
+      },
+      {
+        "run": 7,
+        "variant": "baseline",
+        "metrics": {
+          "keys": 1024,
+          "width": 16,
+          "bytes": 32,
+          "changing": true,
+          "depth": 64,
+          "operations": 65536,
+          "validated": 1024,
+          "ns": 8092.914886474609,
+          "get_ns": 4516.226623535156
+        }
+      },
+      {
+        "run": 7,
+        "variant": "baseline",
+        "metrics": {
+          "keys": 1024,
+          "width": 64,
+          "bytes": 32,
+          "changing": true,
+          "depth": 16,
+          "operations": 65536,
+          "validated": 1024,
+          "ns": 12893.10774230957,
+          "get_ns": 10485.389724731445
+        }
+      },
+      {
+        "run": 7,
+        "variant": "baseline",
+        "metrics": {
+          "keys": 1024,
+          "width": 16,
+          "bytes": 32,
+          "changing": true,
+          "depth": 16,
+          "operations": 65536,
+          "validated": 1024,
+          "ns": 12826.11849975586,
+          "get_ns": 10208.422866821289
+        }
+      },
+      {
+        "run": 8,
+        "variant": "inline",
+        "metrics": {
+          "keys": 65536,
+          "width": 64,
+          "bytes": 256,
+          "changing": true,
+          "depth": 64,
+          "operations": 131072,
+          "validated": 65536,
+          "ns": 10060.034202575684,
+          "get_ns": 5151.139839172363
+        }
+      },
+      {
+        "run": 8,
+        "variant": "inline",
+        "metrics": {
+          "keys": 65536,
+          "width": 16,
+          "bytes": 256,
+          "changing": true,
+          "depth": 64,
+          "operations": 131072,
+          "validated": 65536,
+          "ns": 12314.303718566895,
+          "get_ns": 6008.559516906738
+        }
+      },
+      {
+        "run": 8,
+        "variant": "inline",
+        "metrics": {
+          "keys": 65536,
+          "width": 64,
+          "bytes": 256,
+          "changing": true,
+          "depth": 16,
+          "operations": 131072,
+          "validated": 65536,
+          "ns": 11273.489562988281,
+          "get_ns": 9476.893768310547
+        }
+      },
+      {
+        "run": 8,
+        "variant": "inline",
+        "metrics": {
+          "keys": 65536,
+          "width": 16,
+          "bytes": 256,
+          "changing": true,
+          "depth": 16,
+          "operations": 131072,
+          "validated": 65536,
+          "ns": 14375.761360168457,
+          "get_ns": 12306.059982299805
+        }
+      },
+      {
+        "run": 8,
+        "variant": "inline",
+        "metrics": {
+          "keys": 65536,
+          "width": 64,
+          "bytes": 32,
+          "changing": true,
+          "depth": 64,
+          "operations": 131072,
+          "validated": 65536,
+          "ns": 3388.2438583374023,
+          "get_ns": 3126.1802520751953
+        }
+      },
+      {
+        "run": 8,
+        "variant": "inline",
+        "metrics": {
+          "keys": 65536,
+          "width": 16,
+          "bytes": 32,
+          "changing": true,
+          "depth": 64,
+          "operations": 131072,
+          "validated": 65536,
+          "ns": 2968.2075424194336,
+          "get_ns": 3397.137435913086
+        }
+      },
+      {
+        "run": 8,
+        "variant": "inline",
+        "metrics": {
+          "keys": 65536,
+          "width": 64,
+          "bytes": 32,
+          "changing": true,
+          "depth": 16,
+          "operations": 131072,
+          "validated": 65536,
+          "ns": 9735.398056030273,
+          "get_ns": 10951.59058380127
+        }
+      },
+      {
+        "run": 8,
+        "variant": "inline",
+        "metrics": {
+          "keys": 65536,
+          "width": 16,
+          "bytes": 32,
+          "changing": true,
+          "depth": 16,
+          "operations": 131072,
+          "validated": 65536,
+          "ns": 15679.595733642578,
+          "get_ns": 15021.301063537598
+        }
+      },
+      {
+        "run": 8,
+        "variant": "inline",
+        "metrics": {
+          "keys": 1024,
+          "width": 64,
+          "bytes": 256,
+          "changing": true,
+          "depth": 64,
+          "operations": 65536,
+          "validated": 1024,
+          "ns": 9980.352615356445,
+          "get_ns": 5619.526580810547
+        }
+      },
+      {
+        "run": 8,
+        "variant": "inline",
+        "metrics": {
+          "keys": 1024,
+          "width": 16,
+          "bytes": 256,
+          "changing": true,
+          "depth": 64,
+          "operations": 65536,
+          "validated": 1024,
+          "ns": 10032.844375610352,
+          "get_ns": 4899.24919128418
+        }
+      },
+      {
+        "run": 8,
+        "variant": "inline",
+        "metrics": {
+          "keys": 1024,
+          "width": 64,
+          "bytes": 256,
+          "changing": true,
+          "depth": 16,
+          "operations": 65536,
+          "validated": 1024,
+          "ns": 26276.758911132812,
+          "get_ns": 18250.8526763916
+        }
+      },
+      {
+        "run": 8,
+        "variant": "inline",
+        "metrics": {
+          "keys": 1024,
+          "width": 16,
+          "bytes": 256,
+          "changing": true,
+          "depth": 16,
+          "operations": 65536,
+          "validated": 1024,
+          "ns": 20335.4656829834,
+          "get_ns": 23788.517944335938
+        }
+      },
+      {
+        "run": 8,
+        "variant": "inline",
+        "metrics": {
+          "keys": 1024,
+          "width": 64,
+          "bytes": 32,
+          "changing": true,
+          "depth": 64,
+          "operations": 65536,
+          "validated": 1024,
+          "ns": 10328.650131225586,
+          "get_ns": 9342.274826049805
+        }
+      },
+      {
+        "run": 8,
+        "variant": "inline",
+        "metrics": {
+          "keys": 1024,
+          "width": 16,
+          "bytes": 32,
+          "changing": true,
+          "depth": 64,
+          "operations": 65536,
+          "validated": 1024,
+          "ns": 4561.73649597168,
+          "get_ns": 6501.152755737305
+        }
+      },
+      {
+        "run": 8,
+        "variant": "inline",
+        "metrics": {
+          "keys": 1024,
+          "width": 64,
+          "bytes": 32,
+          "changing": true,
+          "depth": 16,
+          "operations": 65536,
+          "validated": 1024,
+          "ns": 28902.485107421875,
+          "get_ns": 17857.552856445312
+        }
+      },
+      {
+        "run": 8,
+        "variant": "inline",
+        "metrics": {
+          "keys": 1024,
+          "width": 16,
+          "bytes": 32,
+          "changing": true,
+          "depth": 16,
+          "operations": 65536,
+          "validated": 1024,
+          "ns": 18811.752182006836,
+          "get_ns": 22261.183013916016
+        }
+      }
+    ]
+  },
+  "micro": {
+    "cpu": 6,
+    "order": [
+      "baseline",
+      "inline",
+      "inline",
+      "baseline",
+      "inline",
+      "baseline",
+      "baseline",
+      "inline"
+    ],
+    "rows": [
+      {
+        "run": 1,
+        "variant": "baseline",
+        "metrics": {
+          "width": 8,
+          "scan_ns": 25.3326416015625,
+          "materialize": [
+            1,
+            32768,
+            0
+          ],
+          "n": 1024,
+          "obj": 48,
+          "list": 64,
+          "sorted": 48,
+          "hash": 40,
+          "settype": 40,
+          "fill": [
+            2447,
+            710092,
+            451676
+          ],
+          "rss_fill": 1183744,
+          "get_ns": 283.13521575927734,
+          "set_ns": 463.42010498046875,
+          "get_alloc": [
+            0,
+            0,
+            0
+          ],
+          "set_alloc": [
+            0,
+            0,
+            0
+          ],
+          "clone": [
+            0,
+            0,
+            0
+          ],
+          "first": [
+            15,
+            3088,
+            3088
+          ],
+          "snap_write": [
+            1267,
+            363952,
+            363952
+          ],
+          "snap_ns": 983.30078125,
+          "rss_cow": 372736
+        }
+      },
+      {
+        "run": 2,
+        "variant": "inline",
+        "metrics": {
+          "key_object_size": 32,
+          "width": 8,
+          "scan_ns": 96.91009521484375,
+          "materialize": [
+            1025,
+            40960,
+            0
+          ],
+          "n": 1024,
+          "obj": 48,
+          "list": 64,
+          "sorted": 48,
+          "hash": 40,
+          "settype": 40,
+          "fill": [
+            1424,
+            690408,
+            436908
+          ],
+          "rss_fill": 1105920,
+          "get_ns": 196.69723510742188,
+          "set_ns": 532.8834457397461,
+          "get_alloc": [
+            0,
+            0,
+            0
+          ],
+          "set_alloc": [
+            0,
+            0,
+            0
+          ],
+          "clone": [
+            0,
+            0,
+            0
+          ],
+          "first": [
+            3,
+            2800,
+            2800
+          ],
+          "snap_write": [
+            255,
+            331992,
+            331992
+          ],
+          "snap_ns": 1571.58203125,
+          "rss_cow": 372736
+        }
+      },
+      {
+        "run": 3,
+        "variant": "inline",
+        "metrics": {
+          "key_object_size": 32,
+          "width": 8,
+          "scan_ns": 33.44268798828125,
+          "materialize": [
+            1025,
+            40960,
+            0
+          ],
+          "n": 1024,
+          "obj": 48,
+          "list": 64,
+          "sorted": 48,
+          "hash": 40,
+          "settype": 40,
+          "fill": [
+            1421,
+            690908,
+            438004
+          ],
+          "rss_fill": 1015808,
+          "get_ns": 172.76687622070312,
+          "set_ns": 421.84447479248047,
+          "get_alloc": [
+            0,
+            0,
+            0
+          ],
+          "set_alloc": [
+            0,
+            0,
+            0
+          ],
+          "clone": [
+            0,
+            0,
+            0
+          ],
+          "first": [
+            3,
+            2800,
+            2800
+          ],
+          "snap_write": [
+            255,
+            333636,
+            333636
+          ],
+          "snap_ns": 2497.36328125,
+          "rss_cow": 372736
+        }
+      },
+      {
+        "run": 4,
+        "variant": "baseline",
+        "metrics": {
+          "width": 8,
+          "scan_ns": 362.64190673828125,
+          "materialize": [
+            1,
+            32768,
+            0
+          ],
+          "n": 1024,
+          "obj": 48,
+          "list": 64,
+          "sorted": 48,
+          "hash": 40,
+          "settype": 40,
+          "fill": [
+            2434,
+            681388,
+            441264
+          ],
+          "rss_fill": 1073152,
+          "get_ns": 202.6153564453125,
+          "set_ns": 374.6742172241211,
+          "get_alloc": [
+            0,
+            0,
+            0
+          ],
+          "set_alloc": [
+            0,
+            0,
+            0
+          ],
+          "clone": [
+            0,
+            0,
+            0
+          ],
+          "first": [
+            11,
+            2992,
+            2992
+          ],
+          "snap_write": [
+            1271,
+            353636,
+            353636
+          ],
+          "snap_ns": 1108.7890625,
+          "rss_cow": 364544
+        }
+      },
+      {
+        "run": 5,
+        "variant": "inline",
+        "metrics": {
+          "key_object_size": 32,
+          "width": 8,
+          "scan_ns": 76.177978515625,
+          "materialize": [
+            1025,
+            40960,
+            0
+          ],
+          "n": 1024,
+          "obj": 48,
+          "list": 64,
+          "sorted": 48,
+          "hash": 40,
+          "settype": 40,
+          "fill": [
+            1413,
+            661736,
+            422660
+          ],
+          "rss_fill": 1089536,
+          "get_ns": 161.90032958984375,
+          "set_ns": 640.6455917358398,
+          "get_alloc": [
+            0,
+            0,
+            0
+          ],
+          "set_alloc": [
+            0,
+            0,
+            0
+          ],
+          "clone": [
+            0,
+            0,
+            0
+          ],
+          "first": [
+            3,
+            4992,
+            4992
+          ],
+          "snap_write": [
+            255,
+            318840,
+            318840
+          ],
+          "snap_ns": 991.11328125,
+          "rss_cow": 364544
+        }
+      },
+      {
+        "run": 6,
+        "variant": "baseline",
+        "metrics": {
+          "width": 8,
+          "scan_ns": 140.19927978515625,
+          "materialize": [
+            1,
+            32768,
+            0
+          ],
+          "n": 1024,
+          "obj": 48,
+          "list": 64,
+          "sorted": 48,
+          "hash": 40,
+          "settype": 40,
+          "fill": [
+            2441,
+            696844,
+            447292
+          ],
+          "rss_fill": 1056768,
+          "get_ns": 192.52700805664062,
+          "set_ns": 586.4364547729492,
+          "get_alloc": [
+            0,
+            0,
+            0
+          ],
+          "set_alloc": [
+            0,
+            0,
+            0
+          ],
+          "clone": [
+            0,
+            0,
+            0
+          ],
+          "first": [
+            15,
+            5280,
+            5280
+          ],
+          "snap_write": [
+            1267,
+            349704,
+            349704
+          ],
+          "snap_ns": 1484.375,
+          "rss_cow": 450560
+        }
+      },
+      {
+        "run": 7,
+        "variant": "baseline",
+        "metrics": {
+          "width": 8,
+          "scan_ns": 135.56365966796875,
+          "materialize": [
+            1,
+            32768,
+            0
+          ],
+          "n": 1024,
+          "obj": 48,
+          "list": 64,
+          "sorted": 48,
+          "hash": 40,
+          "settype": 40,
+          "fill": [
+            2438,
+            702824,
+            453320
+          ],
+          "rss_fill": 1060864,
+          "get_ns": 145.89309692382812,
+          "set_ns": 345.9915084838867,
+          "get_alloc": [
+            0,
+            0,
+            0
+          ],
+          "set_alloc": [
+            0,
+            0,
+            0
+          ],
+          "clone": [
+            0,
+            0,
+            0
+          ],
+          "first": [
+            15,
+            3088,
+            3088
+          ],
+          "snap_write": [
+            1265,
+            355120,
+            355120
+          ],
+          "snap_ns": 1331.4453125,
+          "rss_cow": 421888
+        }
+      },
+      {
+        "run": 8,
+        "variant": "inline",
+        "metrics": {
+          "key_object_size": 32,
+          "width": 8,
+          "scan_ns": 138.6215057373047,
+          "materialize": [
+            1025,
+            40960,
+            0
+          ],
+          "n": 1024,
+          "obj": 48,
+          "list": 64,
+          "sorted": 48,
+          "hash": 40,
+          "settype": 40,
+          "fill": [
+            1417,
+            694132,
+            441292
+          ],
+          "rss_fill": 1015808,
+          "get_ns": 261.6843948364258,
+          "set_ns": 411.7797393798828,
+          "get_alloc": [
+            0,
+            0,
+            0
+          ],
+          "set_alloc": [
+            0,
+            0,
+            0
+          ],
+          "clone": [
+            0,
+            0,
+            0
+          ],
+          "first": [
+            3,
+            2800,
+            2800
+          ],
+          "snap_write": [
+            255,
+            329800,
+            329800
+          ],
+          "snap_ns": 2301.953125,
+          "rss_cow": 364544
+        }
+      },
+      {
+        "run": 1,
+        "variant": "baseline",
+        "metrics": {
+          "width": 16,
+          "scan_ns": 119.35270690917969,
+          "materialize": [
+            1,
+            32768,
+            0
+          ],
+          "n": 1024,
+          "obj": 48,
+          "list": 64,
+          "sorted": 48,
+          "hash": 40,
+          "settype": 40,
+          "fill": [
+            2445,
+            714964,
+            460964
+          ],
+          "rss_fill": 1089536,
+          "get_ns": 385.8260726928711,
+          "set_ns": 534.3741760253906,
+          "get_alloc": [
+            0,
+            0,
+            0
+          ],
+          "set_alloc": [
+            0,
+            0,
+            0
+          ],
+          "clone": [
+            0,
+            0,
+            0
+          ],
+          "first": [
+            10,
+            5160,
+            5160
+          ],
+          "snap_write": [
+            1272,
+            362428,
+            362428
+          ],
+          "snap_ns": 2005.2724609375,
+          "rss_cow": 380928
+        }
+      },
+      {
+        "run": 2,
+        "variant": "inline",
+        "metrics": {
+          "key_object_size": 32,
+          "width": 16,
+          "scan_ns": 102.14231872558594,
+          "materialize": [
+            1025,
+            49152,
+            0
+          ],
+          "n": 1024,
+          "obj": 48,
+          "list": 64,
+          "sorted": 48,
+          "hash": 40,
+          "settype": 40,
+          "fill": [
+            1420,
+            698016,
+            444032
+          ],
+          "rss_fill": 1114112,
+          "get_ns": 123.99671936035156,
+          "set_ns": 403.3012008666992,
+          "get_alloc": [
+            0,
+            0,
+            0
+          ],
+          "set_alloc": [
+            0,
+            0,
+            0
+          ],
+          "clone": [
+            0,
+            0,
+            0
+          ],
+          "first": [
+            3,
+            4992,
+            4992
+          ],
+          "snap_write": [
+            255,
+            328704,
+            328704
+          ],
+          "snap_ns": 2215.0390625,
+          "rss_cow": 360448
+        }
+      },
+      {
+        "run": 3,
+        "variant": "inline",
+        "metrics": {
+          "key_object_size": 32,
+          "width": 16,
+          "scan_ns": 25.238037109375,
+          "materialize": [
+            1025,
+            49152,
+            0
+          ],
+          "n": 1024,
+          "obj": 48,
+          "list": 64,
+          "sorted": 48,
+          "hash": 40,
+          "settype": 40,
+          "fill": [
+            1420,
+            696372,
+            442388
+          ],
+          "rss_fill": 1019904,
+          "get_ns": 151.5823211669922,
+          "set_ns": 482.24710845947266,
+          "get_alloc": [
+            0,
+            0,
+            0
+          ],
+          "set_alloc": [
+            0,
+            0,
+            0
+          ],
+          "clone": [
+            0,
+            0,
+            0
+          ],
+          "first": [
+            3,
+            2800,
+            2800
+          ],
+          "snap_write": [
+            255,
+            337472,
+            337472
+          ],
+          "snap_ns": 950.5859375,
+          "rss_cow": 376832
+        }
+      },
+      {
+        "run": 4,
+        "variant": "baseline",
+        "metrics": {
+          "width": 16,
+          "scan_ns": 30.39703369140625,
+          "materialize": [
+            1,
+            32768,
+            0
+          ],
+          "n": 1024,
+          "obj": 48,
+          "list": 64,
+          "sorted": 48,
+          "hash": 40,
+          "settype": 40,
+          "fill": [
+            2440,
+            698992,
+            451648
+          ],
+          "rss_fill": 929792,
+          "get_ns": 290.9316711425781,
+          "set_ns": 548.5679016113281,
+          "get_alloc": [
+            0,
+            0,
+            0
+          ],
+          "set_alloc": [
+            0,
+            0,
+            0
+          ],
+          "clone": [
+            0,
+            0,
+            0
+          ],
+          "first": [
+            11,
+            2992,
+            2992
+          ],
+          "snap_write": [
+            1271,
+            351992,
+            351992
+          ],
+          "snap_ns": 13965.916015625,
+          "rss_cow": 458752
+        }
+      },
+      {
+        "run": 5,
+        "variant": "inline",
+        "metrics": {
+          "key_object_size": 32,
+          "width": 16,
+          "scan_ns": 185.62315368652344,
+          "materialize": [
+            1025,
+            49152,
+            0
+          ],
+          "n": 1024,
+          "obj": 48,
+          "list": 64,
+          "sorted": 48,
+          "hash": 40,
+          "settype": 40,
+          "fill": [
+            1419,
+            690876,
+            440196
+          ],
+          "rss_fill": 1011712,
+          "get_ns": 341.55879974365234,
+          "set_ns": 492.87027740478516,
+          "get_alloc": [
+            0,
+            0,
+            0
+          ],
+          "set_alloc": [
+            0,
+            0,
+            0
+          ],
+          "clone": [
+            0,
+            0,
+            0
+          ],
+          "first": [
+            3,
+            2800,
+            2800
+          ],
+          "snap_write": [
+            255,
+            329252,
+            329252
+          ],
+          "snap_ns": 15961.716796875,
+          "rss_cow": 360448
+        }
+      },
+      {
+        "run": 6,
+        "variant": "baseline",
+        "metrics": {
+          "width": 16,
+          "scan_ns": 48.8250732421875,
+          "materialize": [
+            1,
+            32768,
+            0
+          ],
+          "n": 1024,
+          "obj": 48,
+          "list": 64,
+          "sorted": 48,
+          "hash": 40,
+          "settype": 40,
+          "fill": [
+            2453,
+            734272,
+            469184
+          ],
+          "rss_fill": 1028096,
+          "get_ns": 180.8090057373047,
+          "set_ns": 431.2171401977539,
+          "get_alloc": [
+            0,
+            0,
+            0
+          ],
+          "set_alloc": [
+            0,
+            0,
+            0
+          ],
+          "clone": [
+            0,
+            0,
+            0
+          ],
+          "first": [
+            11,
+            5184,
+            5184
+          ],
+          "snap_write": [
+            1271,
+            365144,
+            365144
+          ],
+          "snap_ns": 2068.0654296875,
+          "rss_cow": 483328
+        }
+      },
+      {
+        "run": 7,
+        "variant": "baseline",
+        "metrics": {
+          "width": 16,
+          "scan_ns": 28.266891479492188,
+          "materialize": [
+            1,
+            32768,
+            0
+          ],
+          "n": 1024,
+          "obj": 48,
+          "list": 64,
+          "sorted": 48,
+          "hash": 40,
+          "settype": 40,
+          "fill": [
+            2442,
+            697928,
+            449456
+          ],
+          "rss_fill": 1007616,
+          "get_ns": 299.9007873535156,
+          "set_ns": 594.1153793334961,
+          "get_alloc": [
+            0,
+            0,
+            0
+          ],
+          "set_alloc": [
+            0,
+            0,
+            0
+          ],
+          "clone": [
+            0,
+            0,
+            0
+          ],
+          "first": [
+            16,
+            3112,
+            3112
+          ],
+          "snap_write": [
+            1266,
+            350776,
+            350776
+          ],
+          "snap_ns": 1062.3046875,
+          "rss_cow": 471040
+        }
+      },
+      {
+        "run": 8,
+        "variant": "inline",
+        "metrics": {
+          "key_object_size": 32,
+          "width": 16,
+          "scan_ns": 70.58409118652344,
+          "materialize": [
+            1025,
+            49152,
+            0
+          ],
+          "n": 1024,
+          "obj": 48,
+          "list": 64,
+          "sorted": 48,
+          "hash": 40,
+          "settype": 40,
+          "fill": [
+            1416,
+            683156,
+            435812
+          ],
+          "rss_fill": 1011712,
+          "get_ns": 232.76898956298828,
+          "set_ns": 580.0895004272461,
+          "get_alloc": [
+            0,
+            0,
+            0
+          ],
+          "set_alloc": [
+            0,
+            0,
+            0
+          ],
+          "clone": [
+            0,
+            0,
+            0
+          ],
+          "first": [
+            3,
+            2800,
+            2800
+          ],
+          "snap_write": [
+            255,
+            329800,
+            329800
+          ],
+          "snap_ns": 965.33203125,
+          "rss_cow": 368640
+        }
+      },
+      {
+        "run": 1,
+        "variant": "baseline",
+        "metrics": {
+          "width": 23,
+          "scan_ns": 128.93064880371094,
+          "materialize": [
+            1,
+            32768,
+            0
+          ],
+          "n": 1024,
+          "obj": 48,
+          "list": 64,
+          "sorted": 48,
+          "hash": 40,
+          "settype": 40,
+          "fill": [
+            2437,
+            690220,
+            449500
+          ],
+          "rss_fill": 1015808,
+          "get_ns": 235.80167388916016,
+          "set_ns": 484.3970718383789,
+          "get_alloc": [
+            0,
+            0,
+            0
+          ],
+          "set_alloc": [
+            0,
+            0,
+            0
+          ],
+          "clone": [
+            0,
+            0,
+            0
+          ],
+          "first": [
+            13,
+            3040,
+            3040
+          ],
+          "snap_write": [
+            1269,
+            347012,
+            347012
+          ],
+          "snap_ns": 1412.59765625,
+          "rss_cow": 471040
+        }
+      },
+      {
+        "run": 2,
+        "variant": "inline",
+        "metrics": {
+          "key_object_size": 32,
+          "width": 23,
+          "scan_ns": 168.62181091308594,
+          "materialize": [
+            1025,
+            56320,
+            0
+          ],
+          "n": 1024,
+          "obj": 48,
+          "list": 64,
+          "sorted": 48,
+          "hash": 40,
+          "settype": 40,
+          "fill": [
+            1415,
+            677112,
+            433072
+          ],
+          "rss_fill": 1028096,
+          "get_ns": 153.4263458251953,
+          "set_ns": 542.1233520507812,
+          "get_alloc": [
+            0,
+            0,
+            0
+          ],
+          "set_alloc": [
+            0,
+            0,
+            0
+          ],
+          "clone": [
+            0,
+            0,
+            0
+          ],
+          "first": [
+            3,
+            2800,
+            2800
+          ],
+          "snap_write": [
+            255,
+            325416,
+            325416
+          ],
+          "snap_ns": 1046.58203125,
+          "rss_cow": 360448
+        }
+      },
+      {
+        "run": 3,
+        "variant": "inline",
+        "metrics": {
+          "key_object_size": 32,
+          "width": 23,
+          "scan_ns": 32.83537292480469,
+          "materialize": [
+            1025,
+            56320,
+            0
+          ],
+          "n": 1024,
+          "obj": 48,
+          "list": 64,
+          "sorted": 48,
+          "hash": 40,
+          "settype": 40,
+          "fill": [
+            1407,
+            661640,
+            427592
+          ],
+          "rss_fill": 1040384,
+          "get_ns": 162.59992218017578,
+          "set_ns": 417.95726013183594,
+          "get_alloc": [
+            0,
+            0,
+            0
+          ],
+          "set_alloc": [
+            0,
+            0,
+            0
+          ],
+          "clone": [
+            0,
+            0,
+            0
+          ],
+          "first": [
+            3,
+            2800,
+            2800
+          ],
+          "snap_write": [
+            255,
+            317744,
+            317744
+          ],
+          "snap_ns": 912.6953125,
+          "rss_cow": 368640
+        }
+      },
+      {
+        "run": 4,
+        "variant": "baseline",
+        "metrics": {
+          "width": 23,
+          "scan_ns": 199.22178649902344,
+          "materialize": [
+            1,
+            32768,
+            0
+          ],
+          "n": 1024,
+          "obj": 48,
+          "list": 64,
+          "sorted": 48,
+          "hash": 40,
+          "settype": 40,
+          "fill": [
+            2450,
+            727692,
+            469228
+          ],
+          "rss_fill": 1060864,
+          "get_ns": 249.39115142822266,
+          "set_ns": 591.3932113647461,
+          "get_alloc": [
+            0,
+            0,
+            0
+          ],
+          "set_alloc": [
+            0,
+            0,
+            0
+          ],
+          "clone": [
+            0,
+            0,
+            0
+          ],
+          "first": [
+            9,
+            1848,
+            1848
+          ],
+          "snap_write": [
+            1273,
+            363548,
+            363548
+          ],
+          "snap_ns": 1879.8828125,
+          "rss_cow": 434176
+        }
+      },
+      {
+        "run": 5,
+        "variant": "inline",
+        "metrics": {
+          "key_object_size": 32,
+          "width": 23,
+          "scan_ns": 32.66143798828125,
+          "materialize": [
+            1025,
+            56320,
+            0
+          ],
+          "n": 1024,
+          "obj": 48,
+          "list": 64,
+          "sorted": 48,
+          "hash": 40,
+          "settype": 40,
+          "fill": [
+            1425,
+            703028,
+            444032
+          ],
+          "rss_fill": 1064960,
+          "get_ns": 175.16095733642578,
+          "set_ns": 553.9893493652344,
+          "get_alloc": [
+            0,
+            0,
+            0
+          ],
+          "set_alloc": [
+            0,
+            0,
+            0
+          ],
+          "clone": [
+            0,
+            0,
+            0
+          ],
+          "first": [
+            3,
+            1704,
+            1704
+          ],
+          "snap_write": [
+            255,
+            339664,
+            339664
+          ],
+          "snap_ns": 2260.3505859375,
+          "rss_cow": 393216
+        }
+      },
+      {
+        "run": 6,
+        "variant": "baseline",
+        "metrics": {
+          "width": 23,
+          "scan_ns": 51.65556335449219,
+          "materialize": [
+            1,
+            32768,
+            0
+          ],
+          "n": 1024,
+          "obj": 48,
+          "list": 64,
+          "sorted": 48,
+          "hash": 40,
+          "settype": 40,
+          "fill": [
+            2447,
+            728192,
+            470324
+          ],
+          "rss_fill": 925696,
+          "get_ns": 225.24411010742188,
+          "set_ns": 624.8343734741211,
+          "get_alloc": [
+            0,
+            0,
+            0
+          ],
+          "set_alloc": [
+            0,
+            0,
+            0
+          ],
+          "clone": [
+            0,
+            0,
+            0
+          ],
+          "first": [
+            15,
+            3088,
+            3088
+          ],
+          "snap_write": [
+            1267,
+            366144,
+            366144
+          ],
+          "snap_ns": 7400.1943359375,
+          "rss_cow": 446464
+        }
+      },
+      {
+        "run": 7,
+        "variant": "baseline",
+        "metrics": {
+          "width": 23,
+          "scan_ns": 270.9472351074219,
+          "materialize": [
+            1,
+            32768,
+            0
+          ],
+          "n": 1024,
+          "obj": 48,
+          "list": 64,
+          "sorted": 48,
+          "hash": 40,
+          "settype": 40,
+          "fill": [
+            2444,
+            729788,
+            472516
+          ],
+          "rss_fill": 1024000,
+          "get_ns": 277.393310546875,
+          "set_ns": 584.3680648803711,
+          "get_alloc": [
+            0,
+            0,
+            0
+          ],
+          "set_alloc": [
+            0,
+            0,
+            0
+          ],
+          "clone": [
+            0,
+            0,
+            0
+          ],
+          "first": [
+            14,
+            5256,
+            5256
+          ],
+          "snap_write": [
+            1268,
+            366716,
+            366716
+          ],
+          "snap_ns": 1130.859375,
+          "rss_cow": 487424
+        }
+      },
+      {
+        "run": 8,
+        "variant": "inline",
+        "metrics": {
+          "key_object_size": 32,
+          "width": 23,
+          "scan_ns": 140.35948181152344,
+          "materialize": [
+            1025,
+            56320,
+            0
+          ],
+          "n": 1024,
+          "obj": 48,
+          "list": 64,
+          "sorted": 48,
+          "hash": 40,
+          "settype": 40,
+          "fill": [
+            1425,
+            699740,
+            443484
+          ],
+          "rss_fill": 1110016,
+          "get_ns": 206.2011489868164,
+          "set_ns": 359.4749069213867,
+          "get_alloc": [
+            0,
+            0,
+            0
+          ],
+          "set_alloc": [
+            0,
+            0,
+            0
+          ],
+          "clone": [
+            0,
+            0,
+            0
+          ],
+          "first": [
+            3,
+            2800,
+            2800
+          ],
+          "snap_write": [
+            255,
+            340212,
+            340212
+          ],
+          "snap_ns": 1099.51171875,
+          "rss_cow": 327680
+        }
+      },
+      {
+        "run": 1,
+        "variant": "baseline",
+        "metrics": {
+          "width": 24,
+          "scan_ns": 313.8015441894531,
+          "materialize": [
+            1,
+            32768,
+            0
+          ],
+          "n": 1024,
+          "obj": 48,
+          "list": 64,
+          "sorted": 48,
+          "hash": 40,
+          "settype": 40,
+          "fill": [
+            2440,
+            716500,
+            465868
+          ],
+          "rss_fill": 1064960,
+          "get_ns": 296.51485443115234,
+          "set_ns": 616.9516906738281,
+          "get_alloc": [
+            0,
+            0,
+            0
+          ],
+          "set_alloc": [
+            0,
+            0,
+            0
+          ],
+          "clone": [
+            0,
+            0,
+            0
+          ],
+          "first": [
+            11,
+            2992,
+            2992
+          ],
+          "snap_write": [
+            1271,
+            363500,
+            363500
+          ],
+          "snap_ns": 12781.345703125,
+          "rss_cow": 462848
+        }
+      },
+      {
+        "run": 2,
+        "variant": "inline",
+        "metrics": {
+          "key_object_size": 32,
+          "width": 24,
+          "scan_ns": 102.3223876953125,
+          "materialize": [
+            1,
+            32768,
+            0
+          ],
+          "n": 1024,
+          "obj": 48,
+          "list": 64,
+          "sorted": 48,
+          "hash": 40,
+          "settype": 40,
+          "fill": [
+            2440,
+            704444,
+            459292
+          ],
+          "rss_fill": 1101824,
+          "get_ns": 260.2760009765625,
+          "set_ns": 654.4692306518555,
+          "get_alloc": [
+            0,
+            0,
+            0
+          ],
+          "set_alloc": [
+            0,
+            0,
+            0
+          ],
+          "clone": [
+            0,
+            0,
+            0
+          ],
+          "first": [
+            12,
+            3016,
+            3016
+          ],
+          "snap_write": [
+            1270,
+            352516,
+            352516
+          ],
+          "snap_ns": 20925.974609375,
+          "rss_cow": 393216
+        }
+      },
+      {
+        "run": 3,
+        "variant": "inline",
+        "metrics": {
+          "key_object_size": 32,
+          "width": 24,
+          "scan_ns": 334.4619598388672,
+          "materialize": [
+            1,
+            32768,
+            0
+          ],
+          "n": 1024,
+          "obj": 48,
+          "list": 64,
+          "sorted": 48,
+          "hash": 40,
+          "settype": 40,
+          "fill": [
+            2439,
+            711004,
+            463676
+          ],
+          "rss_fill": 1028096,
+          "get_ns": 225.3631362915039,
+          "set_ns": 576.2290344238281,
+          "get_alloc": [
+            0,
+            0,
+            0
+          ],
+          "set_alloc": [
+            0,
+            0,
+            0
+          ],
+          "clone": [
+            0,
+            0,
+            0
+          ],
+          "first": [
+            9,
+            5136,
+            5136
+          ],
+          "snap_write": [
+            1273,
+            359712,
+            359712
+          ],
+          "snap_ns": 2982.12890625,
+          "rss_cow": 389120
+        }
+      },
+      {
+        "run": 4,
+        "variant": "baseline",
+        "metrics": {
+          "width": 24,
+          "scan_ns": 36.96136474609375,
+          "materialize": [
+            1,
+            32768,
+            0
+          ],
+          "n": 1024,
+          "obj": 48,
+          "list": 64,
+          "sorted": 48,
+          "hash": 40,
+          "settype": 40,
+          "fill": [
+            2432,
+            688424,
+            452168
+          ],
+          "rss_fill": 1052672,
+          "get_ns": 297.7142105102539,
+          "set_ns": 652.8136749267578,
+          "get_alloc": [
+            0,
+            0,
+            0
+          ],
+          "set_alloc": [
+            0,
+            0,
+            0
+          ],
+          "clone": [
+            0,
+            0,
+            0
+          ],
+          "first": [
+            16,
+            5304,
+            5304
+          ],
+          "snap_write": [
+            1266,
+            343104,
+            343104
+          ],
+          "snap_ns": 1024.90234375,
+          "rss_cow": 438272
+        }
+      },
+      {
+        "run": 5,
+        "variant": "inline",
+        "metrics": {
+          "key_object_size": 32,
+          "width": 24,
+          "scan_ns": 47.56622314453125,
+          "materialize": [
+            1,
+            32768,
+            0
+          ],
+          "n": 1024,
+          "obj": 48,
+          "list": 64,
+          "sorted": 48,
+          "hash": 40,
+          "settype": 40,
+          "fill": [
+            2440,
+            724172,
+            471896
+          ],
+          "rss_fill": 1044480,
+          "get_ns": 283.6540069580078,
+          "set_ns": 443.43487548828125,
+          "get_alloc": [
+            0,
+            0,
+            0
+          ],
+          "set_alloc": [
+            0,
+            0,
+            0
+          ],
+          "clone": [
+            0,
+            0,
+            0
+          ],
+          "first": [
+            14,
+            5256,
+            5256
+          ],
+          "snap_write": [
+            1268,
+            363976,
+            363976
+          ],
+          "snap_ns": 1237.01171875,
+          "rss_cow": 413696
+        }
+      },
+      {
+        "run": 6,
+        "variant": "baseline",
+        "metrics": {
+          "width": 24,
+          "scan_ns": 149.92369079589844,
+          "materialize": [
+            1,
+            32768,
+            0
+          ],
+          "n": 1024,
+          "obj": 48,
+          "list": 64,
+          "sorted": 48,
+          "hash": 40,
+          "settype": 40,
+          "fill": [
+            2453,
+            752876,
+            482856
+          ],
+          "rss_fill": 1171456,
+          "get_ns": 280.9951629638672,
+          "set_ns": 515.2206039428711,
+          "get_alloc": [
+            0,
+            0,
+            0
+          ],
+          "set_alloc": [
+            0,
+            0,
+            0
+          ],
+          "clone": [
+            0,
+            0,
+            0
+          ],
+          "first": [
+            14,
+            3064,
+            3064
+          ],
+          "snap_write": [
+            1268,
+            373840,
+            373840
+          ],
+          "snap_ns": 3545.99609375,
+          "rss_cow": 401408
+        }
+      },
+      {
+        "run": 7,
+        "variant": "baseline",
+        "metrics": {
+          "width": 24,
+          "scan_ns": 144.56480407714844,
+          "materialize": [
+            1,
+            32768,
+            0
+          ],
+          "n": 1024,
+          "obj": 48,
+          "list": 64,
+          "sorted": 48,
+          "hash": 40,
+          "settype": 40,
+          "fill": [
+            2437,
+            713164,
+            463676
+          ],
+          "rss_fill": 1064960,
+          "get_ns": 255.46263122558594,
+          "set_ns": 568.6057586669922,
+          "get_alloc": [
+            0,
+            0,
+            0
+          ],
+          "set_alloc": [
+            0,
+            0,
+            0
+          ],
+          "clone": [
+            0,
+            0,
+            0
+          ],
+          "first": [
+            17,
+            5328,
+            5328
+          ],
+          "snap_write": [
+            1265,
+            350752,
+            350752
+          ],
+          "snap_ns": 1244.23828125,
+          "rss_cow": 442368
+        }
+      },
+      {
+        "run": 8,
+        "variant": "inline",
+        "metrics": {
+          "key_object_size": 32,
+          "width": 24,
+          "scan_ns": 141.20787048339844,
+          "materialize": [
+            1,
+            32768,
+            0
+          ],
+          "n": 1024,
+          "obj": 48,
+          "list": 64,
+          "sorted": 48,
+          "hash": 40,
+          "settype": 40,
+          "fill": [
+            2438,
+            693452,
+            452716
+          ],
+          "rss_fill": 1081344,
+          "get_ns": 187.64952087402344,
+          "set_ns": 343.73548126220703,
+          "get_alloc": [
+            0,
+            0,
+            0
+          ],
+          "set_alloc": [
+            0,
+            0,
+            0
+          ],
+          "clone": [
+            0,
+            0,
+            0
+          ],
+          "first": [
+            13,
+            5232,
+            5232
+          ],
+          "snap_write": [
+            1269,
+            346464,
+            346464
+          ],
+          "snap_ns": 1184.765625,
+          "rss_cow": 413696
+        }
+      },
+      {
+        "run": 1,
+        "variant": "baseline",
+        "metrics": {
+          "width": 64,
+          "scan_ns": 61.79046630859375,
+          "materialize": [
+            1,
+            32768,
+            0
+          ],
+          "n": 1024,
+          "obj": 48,
+          "list": 64,
+          "sorted": 48,
+          "hash": 40,
+          "settype": 40,
+          "fill": [
+            2436,
+            738764,
+            494224
+          ],
+          "rss_fill": 1105920,
+          "get_ns": 179.88890838623047,
+          "set_ns": 430.6472473144531,
+          "get_alloc": [
+            0,
+            0,
+            0
+          ],
+          "set_alloc": [
+            0,
+            0,
+            0
+          ],
+          "clone": [
+            0,
+            0,
+            0
+          ],
+          "first": [
+            10,
+            2968,
+            2968
+          ],
+          "snap_write": [
+            1272,
+            351468,
+            351468
+          ],
+          "snap_ns": 1888.0859375,
+          "rss_cow": 450560
+        }
+      },
+      {
+        "run": 2,
+        "variant": "inline",
+        "metrics": {
+          "key_object_size": 32,
+          "width": 64,
+          "scan_ns": 54.84007263183594,
+          "materialize": [
+            1,
+            32768,
+            0
+          ],
+          "n": 1024,
+          "obj": 48,
+          "list": 64,
+          "sorted": 48,
+          "hash": 40,
+          "settype": 40,
+          "fill": [
+            2442,
+            753656,
+            503540
+          ],
+          "rss_fill": 1118208,
+          "get_ns": 269.38246154785156,
+          "set_ns": 784.1582641601562,
+          "get_alloc": [
+            0,
+            0,
+            0
+          ],
+          "set_alloc": [
+            0,
+            0,
+            0
+          ],
+          "clone": [
+            0,
+            0,
+            0
+          ],
+          "first": [
+            14,
+            3064,
+            3064
+          ],
+          "snap_write": [
+            1268,
+            355208,
+            355208
+          ],
+          "snap_ns": 1234.9609375,
+          "rss_cow": 397312
+        }
+      },
+      {
+        "run": 3,
+        "variant": "inline",
+        "metrics": {
+          "key_object_size": 32,
+          "width": 64,
+          "scan_ns": 77.21099853515625,
+          "materialize": [
+            1,
+            32768,
+            0
+          ],
+          "n": 1024,
+          "obj": 48,
+          "list": 64,
+          "sorted": 48,
+          "hash": 40,
+          "settype": 40,
+          "fill": [
+            2451,
+            787776,
+            521624
+          ],
+          "rss_fill": 1159168,
+          "get_ns": 310.4728469848633,
+          "set_ns": 704.6195449829102,
+          "get_alloc": [
+            0,
+            0,
+            0
+          ],
+          "set_alloc": [
+            0,
+            0,
+            0
+          ],
+          "clone": [
+            0,
+            0,
+            0
+          ],
+          "first": [
+            10,
+            5160,
+            5160
+          ],
+          "snap_write": [
+            1272,
+            367360,
+            367360
+          ],
+          "snap_ns": 1299.1201171875,
+          "rss_cow": 425984
+        }
+      },
+      {
+        "run": 4,
+        "variant": "baseline",
+        "metrics": {
+          "width": 64,
+          "scan_ns": 102.0843505859375,
+          "materialize": [
+            1,
+            32768,
+            0
+          ],
+          "n": 1024,
+          "obj": 48,
+          "list": 64,
+          "sorted": 48,
+          "hash": 40,
+          "settype": 40,
+          "fill": [
+            2447,
+            761408,
+            506828
+          ],
+          "rss_fill": 1232896,
+          "get_ns": 234.5603790283203,
+          "set_ns": 607.5171966552734,
+          "get_alloc": [
+            0,
+            0,
+            0
+          ],
+          "set_alloc": [
+            0,
+            0,
+            0
+          ],
+          "clone": [
+            0,
+            0,
+            0
+          ],
+          "first": [
+            14,
+            3064,
+            3064
+          ],
+          "snap_write": [
+            1268,
+            355208,
+            355208
+          ],
+          "snap_ns": 1381.8359375,
+          "rss_cow": 356352
+        }
+      },
+      {
+        "run": 5,
+        "variant": "inline",
+        "metrics": {
+          "key_object_size": 32,
+          "width": 64,
+          "scan_ns": 74.19737243652344,
+          "materialize": [
+            1,
+            32768,
+            0
+          ],
+          "n": 1024,
+          "obj": 48,
+          "list": 64,
+          "sorted": 48,
+          "hash": 40,
+          "settype": 40,
+          "fill": [
+            2446,
+            763584,
+            509020
+          ],
+          "rss_fill": 1060864,
+          "get_ns": 207.5401153564453,
+          "set_ns": 559.989128112793,
+          "get_alloc": [
+            0,
+            0,
+            0
+          ],
+          "set_alloc": [
+            0,
+            0,
+            0
+          ],
+          "clone": [
+            0,
+            0,
+            0
+          ],
+          "first": [
+            17,
+            5328,
+            5328
+          ],
+          "snap_write": [
+            1265,
+            352396,
+            352396
+          ],
+          "snap_ns": 1462.79296875,
+          "rss_cow": 393216
+        }
+      },
+      {
+        "run": 6,
+        "variant": "baseline",
+        "metrics": {
+          "width": 64,
+          "scan_ns": 58.22904968261719,
+          "materialize": [
+            1,
+            32768,
+            0
+          ],
+          "n": 1024,
+          "obj": 48,
+          "list": 64,
+          "sorted": 48,
+          "hash": 40,
+          "settype": 40,
+          "fill": [
+            2434,
+            722292,
+            487648
+          ],
+          "rss_fill": 1007616,
+          "get_ns": 272.70352935791016,
+          "set_ns": 502.43831634521484,
+          "get_alloc": [
+            0,
+            0,
+            0
+          ],
+          "set_alloc": [
+            0,
+            0,
+            0
+          ],
+          "clone": [
+            0,
+            0,
+            0
+          ],
+          "first": [
+            11,
+            2992,
+            2992
+          ],
+          "snap_write": [
+            1271,
+            336648,
+            336648
+          ],
+          "snap_ns": 1666.796875,
+          "rss_cow": 442368
+        }
+      },
+      {
+        "run": 7,
+        "variant": "baseline",
+        "metrics": {
+          "width": 64,
+          "scan_ns": 86.61041259765625,
+          "materialize": [
+            1,
+            32768,
+            0
+          ],
+          "n": 1024,
+          "obj": 48,
+          "list": 64,
+          "sorted": 48,
+          "hash": 40,
+          "settype": 40,
+          "fill": [
+            2435,
+            716828,
+            483264
+          ],
+          "rss_fill": 1044480,
+          "get_ns": 238.9510955810547,
+          "set_ns": 452.7496032714844,
+          "get_alloc": [
+            0,
+            0,
+            0
+          ],
+          "set_alloc": [
+            0,
+            0,
+            0
+          ],
+          "clone": [
+            0,
+            0,
+            0
+          ],
+          "first": [
+            11,
+            2992,
+            2992
+          ],
+          "snap_write": [
+            1271,
+            341032,
+            341032
+          ],
+          "snap_ns": 1777.05078125,
+          "rss_cow": 454656
+        }
+      },
+      {
+        "run": 8,
+        "variant": "inline",
+        "metrics": {
+          "key_object_size": 32,
+          "width": 64,
+          "scan_ns": 108.76768493652344,
+          "materialize": [
+            1,
+            32768,
+            0
+          ],
+          "n": 1024,
+          "obj": 48,
+          "list": 64,
+          "sorted": 48,
+          "hash": 40,
+          "settype": 40,
+          "fill": [
+            2439,
+            744840,
+            499704
+          ],
+          "rss_fill": 1077248,
+          "get_ns": 211.1526336669922,
+          "set_ns": 595.8785552978516,
+          "get_alloc": [
+            0,
+            0,
+            0
+          ],
+          "set_alloc": [
+            0,
+            0,
+            0
+          ],
+          "clone": [
+            0,
+            0,
+            0
+          ],
+          "first": [
+            18,
+            5352,
+            5352
+          ],
+          "snap_write": [
+            1264,
+            340316,
+            340316
+          ],
+          "snap_ns": 1655.56640625,
+          "rss_cow": 352256
+        }
+      },
+      {
+        "run": 1,
+        "variant": "baseline",
+        "metrics": {
+          "width": 8,
+          "scan_ns": 627.8106384277344,
+          "materialize": [
+            37123,
+            2988080,
+            890928
+          ],
+          "n": 65536,
+          "obj": 48,
+          "list": 64,
+          "sorted": 48,
+          "hash": 40,
+          "settype": 40,
+          "fill": [
+            216779,
+            37519120,
+            27072544
+          ],
+          "rss_fill": 31387648,
+          "get_ns": 4179.755104064941,
+          "set_ns": 4809.791229248047,
+          "get_alloc": [
+            4096,
+            98304,
+            98304
+          ],
+          "set_alloc": [
+            0,
+            0,
+            -98304
+          ],
+          "clone": [
+            0,
+            0,
+            0
+          ],
+          "first": [
+            37,
+            8952,
+            8952
+          ],
+          "snap_write": [
+            67472,
+            10526228,
+            10526228
+          ],
+          "snap_ns": 9655.24853515625,
+          "rss_cow": 9125888
+        }
+      },
+      {
+        "run": 2,
+        "variant": "inline",
+        "metrics": {
+          "key_object_size": 32,
+          "width": 8,
+          "scan_ns": 530.4107360839844,
+          "materialize": [
+            65537,
+            2621440,
+            0
+          ],
+          "n": 65536,
+          "obj": 48,
+          "list": 64,
+          "sorted": 48,
+          "hash": 40,
+          "settype": 40,
+          "fill": [
+            151248,
+            37072180,
+            26588808
+          ],
+          "rss_fill": 29265920,
+          "get_ns": 3232.3675842285156,
+          "set_ns": 8074.194038391113,
+          "get_alloc": [
+            4096,
+            98304,
+            98304
+          ],
+          "set_alloc": [
+            0,
+            0,
+            -98304
+          ],
+          "clone": [
+            0,
+            0,
+            0
+          ],
+          "first": [
+            18,
+            6304,
+            6304
+          ],
+          "snap_write": [
+            39035,
+            9884984,
+            9884984
+          ],
+          "snap_ns": 25504.759765625,
+          "rss_cow": 8265728
+        }
+      },
+      {
+        "run": 3,
+        "variant": "inline",
+        "metrics": {
+          "key_object_size": 32,
+          "width": 8,
+          "scan_ns": 235.8673095703125,
+          "materialize": [
+            65537,
+            2621440,
+            0
+          ],
+          "n": 65536,
+          "obj": 48,
+          "list": 64,
+          "sorted": 48,
+          "hash": 40,
+          "settype": 40,
+          "fill": [
+            151211,
+            36969660,
+            26534008
+          ],
+          "rss_fill": 29310976,
+          "get_ns": 2026.5860748291016,
+          "set_ns": 4855.784423828125,
+          "get_alloc": [
+            4096,
+            98304,
+            98304
+          ],
+          "set_alloc": [
+            0,
+            0,
+            -98304
+          ],
+          "clone": [
+            0,
+            0,
+            0
+          ],
+          "first": [
+            9,
+            4444,
+            4444
+          ],
+          "snap_write": [
+            39168,
+            9918848,
+            9918848
+          ],
+          "snap_ns": 11950.781005859375,
+          "rss_cow": 8302592
+        }
+      },
+      {
+        "run": 4,
+        "variant": "baseline",
+        "metrics": {
+          "width": 8,
+          "scan_ns": 335.0494079589844,
+          "materialize": [
+            37099,
+            2987504,
+            890352
+          ],
+          "n": 65536,
+          "obj": 48,
+          "list": 64,
+          "sorted": 48,
+          "hash": 40,
+          "settype": 40,
+          "fill": [
+            216700,
+            37607180,
+            27151456
+          ],
+          "rss_fill": 31236096,
+          "get_ns": 4113.918151855469,
+          "set_ns": 4961.7800216674805,
+          "get_alloc": [
+            4096,
+            98304,
+            98304
+          ],
+          "set_alloc": [
+            0,
+            0,
+            -98304
+          ],
+          "clone": [
+            0,
+            0,
+            0
+          ],
+          "first": [
+            15,
+            8424,
+            8424
+          ],
+          "snap_write": [
+            67514,
+            10586744,
+            10586744
+          ],
+          "snap_ns": 13430.66259765625,
+          "rss_cow": 9232384
+        }
+      },
+      {
+        "run": 5,
+        "variant": "inline",
+        "metrics": {
+          "key_object_size": 32,
+          "width": 8,
+          "scan_ns": 326.3213806152344,
+          "materialize": [
+            65537,
+            2621440,
+            0
+          ],
+          "n": 65536,
+          "obj": 48,
+          "list": 64,
+          "sorted": 48,
+          "hash": 40,
+          "settype": 40,
+          "fill": [
+            151234,
+            37242384,
+            26697860
+          ],
+          "rss_fill": 29388800,
+          "get_ns": 2589.2727966308594,
+          "set_ns": 4560.129051208496,
+          "get_alloc": [
+            4096,
+            98304,
+            98304
+          ],
+          "set_alloc": [
+            0,
+            0,
+            -98304
+          ],
+          "clone": [
+            0,
+            0,
+            0
+          ],
+          "first": [
+            19,
+            6328,
+            6328
+          ],
+          "snap_write": [
+            39118,
+            9936232,
+            9936232
+          ],
+          "snap_ns": 15639.866455078125,
+          "rss_cow": 8294400
+        }
+      },
+      {
+        "run": 6,
+        "variant": "baseline",
+        "metrics": {
+          "width": 8,
+          "scan_ns": 454.70423889160156,
+          "materialize": [
+            37256,
+            2991272,
+            894120
+          ],
+          "n": 65536,
+          "obj": 48,
+          "list": 64,
+          "sorted": 48,
+          "hash": 40,
+          "settype": 40,
+          "fill": [
+            216676,
+            37433080,
+            27055008
+          ],
+          "rss_fill": 31158272,
+          "get_ns": 3440.980155944824,
+          "set_ns": 5021.933204650879,
+          "get_alloc": [
+            4096,
+            98304,
+            98304
+          ],
+          "set_alloc": [
+            0,
+            0,
+            -98304
+          ],
+          "clone": [
+            0,
+            0,
+            0
+          ],
+          "first": [
+            25,
+            6472,
+            6472
+          ],
+          "snap_write": [
+            67200,
+            10585316,
+            10585316
+          ],
+          "snap_ns": 9867.4794921875,
+          "rss_cow": 9248768
+        }
+      },
+      {
+        "run": 7,
+        "variant": "baseline",
+        "metrics": {
+          "width": 8,
+          "scan_ns": 494.3466033935547,
+          "materialize": [
+            37220,
+            2990408,
+            893256
+          ],
+          "n": 65536,
+          "obj": 48,
+          "list": 64,
+          "sorted": 48,
+          "hash": 40,
+          "settype": 40,
+          "fill": [
+            216799,
+            37595064,
+            27089532
+          ],
+          "rss_fill": 31272960,
+          "get_ns": 3936.4567260742188,
+          "set_ns": 5739.065444946289,
+          "get_alloc": [
+            4096,
+            98304,
+            98304
+          ],
+          "set_alloc": [
+            0,
+            0,
+            -98304
+          ],
+          "clone": [
+            0,
+            0,
+            0
+          ],
+          "first": [
+            23,
+            8616,
+            8616
+          ],
+          "snap_write": [
+            67272,
+            10542092,
+            10542092
+          ],
+          "snap_ns": 17091.479248046875,
+          "rss_cow": 9236480
+        }
+      },
+      {
+        "run": 8,
+        "variant": "inline",
+        "metrics": {
+          "key_object_size": 32,
+          "width": 8,
+          "scan_ns": 570.6924438476562,
+          "materialize": [
+            65537,
+            2621440,
+            0
+          ],
+          "n": 65536,
+          "obj": 48,
+          "list": 64,
+          "sorted": 48,
+          "hash": 40,
+          "settype": 40,
+          "fill": [
+            151200,
+            37040724,
+            26583328
+          ],
+          "rss_fill": 29274112,
+          "get_ns": 2777.336067199707,
+          "set_ns": 3969.740219116211,
+          "get_alloc": [
+            4096,
+            98304,
+            98304
+          ],
+          "set_alloc": [
+            0,
+            0,
+            -98304
+          ],
+          "clone": [
+            0,
+            0,
+            0
+          ],
+          "first": [
+            12,
+            6160,
+            6160
+          ],
+          "snap_write": [
+            39035,
+            9867512,
+            9867512
+          ],
+          "snap_ns": 13066.503662109375,
+          "rss_cow": 8224768
+        }
+      },
+      {
+        "run": 1,
+        "variant": "baseline",
+        "metrics": {
+          "width": 16,
+          "scan_ns": 368.21287536621094,
+          "materialize": [
+            37251,
+            2991152,
+            894000
+          ],
+          "n": 65536,
+          "obj": 48,
+          "list": 64,
+          "sorted": 48,
+          "hash": 40,
+          "settype": 40,
+          "fill": [
+            216773,
+            38111812,
+            27625328
+          ],
+          "rss_fill": 31301632,
+          "get_ns": 2547.9415435791016,
+          "set_ns": 4018.5111236572266,
+          "get_alloc": [
+            4096,
+            98304,
+            98304
+          ],
+          "set_alloc": [
+            0,
+            0,
+            -98304
+          ],
+          "clone": [
+            0,
+            0,
+            0
+          ],
+          "first": [
+            21,
+            8568,
+            8568
+          ],
+          "snap_write": [
+            67258,
+            10645696,
+            10645696
+          ],
+          "snap_ns": 13746.288818359375,
+          "rss_cow": 9293824
+        }
+      },
+      {
+        "run": 2,
+        "variant": "inline",
+        "metrics": {
+          "key_object_size": 32,
+          "width": 16,
+          "scan_ns": 321.673583984375,
+          "materialize": [
+            65537,
+            3145728,
+            0
+          ],
+          "n": 65536,
+          "obj": 48,
+          "list": 64,
+          "sorted": 48,
+          "hash": 40,
+          "settype": 40,
+          "fill": [
+            151258,
+            37095904,
+            26595384
+          ],
+          "rss_fill": 29319168,
+          "get_ns": 2676.119972229004,
+          "set_ns": 4699.593307495117,
+          "get_alloc": [
+            4096,
+            98304,
+            98304
+          ],
+          "set_alloc": [
+            0,
+            0,
+            -98304
+          ],
+          "clone": [
+            0,
+            0,
+            0
+          ],
+          "first": [
+            21,
+            8568,
+            8568
+          ],
+          "snap_write": [
+            39264,
+            9960124,
+            9960124
+          ],
+          "snap_ns": 8827.953857421875,
+          "rss_cow": 8318976
+        }
+      },
+      {
+        "run": 3,
+        "variant": "inline",
+        "metrics": {
+          "key_object_size": 32,
+          "width": 16,
+          "scan_ns": 873.3978118896484,
+          "materialize": [
+            65537,
+            3145728,
+            0
+          ],
+          "n": 65536,
+          "obj": 48,
+          "list": 64,
+          "sorted": 48,
+          "hash": 40,
+          "settype": 40,
+          "fill": [
+            151261,
+            37083348,
+            26571820
+          ],
+          "rss_fill": 29196288,
+          "get_ns": 2468.6042556762695,
+          "set_ns": 3786.854522705078,
+          "get_alloc": [
+            4096,
+            98304,
+            98304
+          ],
+          "set_alloc": [
+            0,
+            0,
+            -98304
+          ],
+          "clone": [
+            0,
+            0,
+            0
+          ],
+          "first": [
+            14,
+            6208,
+            6208
+          ],
+          "snap_write": [
+            38670,
+            9839512,
+            9839512
+          ],
+          "snap_ns": 11722.9736328125,
+          "rss_cow": 8212480
+        }
+      },
+      {
+        "run": 4,
+        "variant": "baseline",
+        "metrics": {
+          "width": 16,
+          "scan_ns": 495.37811279296875,
+          "materialize": [
+            37237,
+            2990816,
+            893664
+          ],
+          "n": 65536,
+          "obj": 48,
+          "list": 64,
+          "sorted": 48,
+          "hash": 40,
+          "settype": 40,
+          "fill": [
+            216751,
+            37989256,
+            27582036
+          ],
+          "rss_fill": 31178752,
+          "get_ns": 3034.4169387817383,
+          "set_ns": 5229.746955871582,
+          "get_alloc": [
+            4096,
+            98304,
+            98304
+          ],
+          "set_alloc": [
+            0,
+            0,
+            -98304
+          ],
+          "clone": [
+            0,
+            0,
+            0
+          ],
+          "first": [
+            19,
+            5232,
+            5232
+          ],
+          "snap_write": [
+            67240,
+            10531444,
+            10531444
+          ],
+          "snap_ns": 14856.860107421875,
+          "rss_cow": 9199616
+        }
+      },
+      {
+        "run": 5,
+        "variant": "inline",
+        "metrics": {
+          "key_object_size": 32,
+          "width": 16,
+          "scan_ns": 215.55178833007812,
+          "materialize": [
+            65537,
+            3145728,
+            0
+          ],
+          "n": 65536,
+          "obj": 48,
+          "list": 64,
+          "sorted": 48,
+          "hash": 40,
+          "settype": 40,
+          "fill": [
+            151123,
+            36762752,
+            26435916
+          ],
+          "rss_fill": 29159424,
+          "get_ns": 3524.9050216674805,
+          "set_ns": 5100.294296264648,
+          "get_alloc": [
+            4096,
+            98304,
+            98304
+          ],
+          "set_alloc": [
+            0,
+            0,
+            -98304
+          ],
+          "clone": [
+            0,
+            0,
+            0
+          ],
+          "first": [
+            15,
+            6232,
+            6232
+          ],
+          "snap_write": [
+            38622,
+            9769604,
+            9769604
+          ],
+          "snap_ns": 12079.102783203125,
+          "rss_cow": 8122368
+        }
+      },
+      {
+        "run": 6,
+        "variant": "baseline",
+        "metrics": {
+          "width": 16,
+          "scan_ns": 385.5682830810547,
+          "materialize": [
+            37320,
+            2992808,
+            895656
+          ],
+          "n": 65536,
+          "obj": 48,
+          "list": 64,
+          "sorted": 48,
+          "hash": 40,
+          "settype": 40,
+          "fill": [
+            216810,
+            38119528,
+            27631904
+          ],
+          "rss_fill": 31322112,
+          "get_ns": 3136.6366958618164,
+          "set_ns": 4083.6178588867188,
+          "get_alloc": [
+            4096,
+            98304,
+            98304
+          ],
+          "set_alloc": [
+            0,
+            0,
+            -98304
+          ],
+          "clone": [
+            0,
+            0,
+            0
+          ],
+          "first": [
+            27,
+            6520,
+            6520
+          ],
+          "snap_write": [
+            67058,
+            10517696,
+            10517696
+          ],
+          "snap_ns": 27641.3359375,
+          "rss_cow": 9109504
+        }
+      },
+      {
+        "run": 7,
+        "variant": "baseline",
+        "metrics": {
+          "width": 16,
+          "scan_ns": 861.6578063964844,
+          "materialize": [
+            37306,
+            2992472,
+            895320
+          ],
+          "n": 65536,
+          "obj": 48,
+          "list": 64,
+          "sorted": 48,
+          "hash": 40,
+          "settype": 40,
+          "fill": [
+            216746,
+            38012740,
+            27591900
+          ],
+          "rss_fill": 31346688,
+          "get_ns": 4395.960723876953,
+          "set_ns": 5626.382308959961,
+          "get_alloc": [
+            4096,
+            98304,
+            98304
+          ],
+          "set_alloc": [
+            0,
+            0,
+            -98304
+          ],
+          "clone": [
+            0,
+            0,
+            0
+          ],
+          "first": [
+            31,
+            6616,
+            6616
+          ],
+          "snap_write": [
+            67118,
+            10576416,
+            10576416
+          ],
+          "snap_ns": 18294.484375,
+          "rss_cow": 9162752
+        }
+      },
+      {
+        "run": 8,
+        "variant": "inline",
+        "metrics": {
+          "key_object_size": 32,
+          "width": 16,
+          "scan_ns": 241.63211059570312,
+          "materialize": [
+            65537,
+            3145728,
+            0
+          ],
+          "n": 65536,
+          "obj": 48,
+          "list": 64,
+          "sorted": 48,
+          "hash": 40,
+          "settype": 40,
+          "fill": [
+            151273,
+            37213964,
+            26675940
+          ],
+          "rss_fill": 29470720,
+          "get_ns": 3781.960922241211,
+          "set_ns": 4708.31298828125,
+          "get_alloc": [
+            4096,
+            98304,
+            98304
+          ],
+          "set_alloc": [
+            0,
+            0,
+            -98304
+          ],
+          "clone": [
+            0,
+            0,
+            0
+          ],
+          "first": [
+            16,
+            8448,
+            8448
+          ],
+          "snap_write": [
+            38885,
+            9946920,
+            9946920
+          ],
+          "snap_ns": 11751.857421875,
+          "rss_cow": 8335360
+        }
+      },
+      {
+        "run": 1,
+        "variant": "baseline",
+        "metrics": {
+          "width": 23,
+          "scan_ns": 762.4711303710938,
+          "materialize": [
+            37177,
+            2989376,
+            892224
+          ],
+          "n": 65536,
+          "obj": 48,
+          "list": 64,
+          "sorted": 48,
+          "hash": 40,
+          "settype": 40,
+          "fill": [
+            216808,
+            38658256,
+            28131208
+          ],
+          "rss_fill": 31268864,
+          "get_ns": 4252.313163757324,
+          "set_ns": 5464.241165161133,
+          "get_alloc": [
+            4096,
+            98304,
+            98304
+          ],
+          "set_alloc": [
+            0,
+            0,
+            -98304
+          ],
+          "clone": [
+            0,
+            0,
+            0
+          ],
+          "first": [
+            31,
+            8808,
+            8808
+          ],
+          "snap_write": [
+            67406,
+            10615352,
+            10615352
+          ],
+          "snap_ns": 14271.388916015625,
+          "rss_cow": 9285632
+        }
+      },
+      {
+        "run": 2,
+        "variant": "inline",
+        "metrics": {
+          "key_object_size": 32,
+          "width": 23,
+          "scan_ns": 412.35357666015625,
+          "materialize": [
+            65537,
+            3604480,
+            0
+          ],
+          "n": 65536,
+          "obj": 48,
+          "list": 64,
+          "sorted": 48,
+          "hash": 40,
+          "settype": 40,
+          "fill": [
+            151247,
+            37044764,
+            26570176
+          ],
+          "rss_fill": 29331456,
+          "get_ns": 3099.1994247436523,
+          "set_ns": 4397.563125610352,
+          "get_alloc": [
+            4096,
+            98304,
+            98304
+          ],
+          "set_alloc": [
+            0,
+            0,
+            -98304
+          ],
+          "clone": [
+            0,
+            0,
+            0
+          ],
+          "first": [
+            14,
+            6208,
+            6208
+          ],
+          "snap_write": [
+            39144,
+            9954712,
+            9954712
+          ],
+          "snap_ns": 7672.095947265625,
+          "rss_cow": 8294400
+        }
+      },
+      {
+        "run": 3,
+        "variant": "inline",
+        "metrics": {
+          "key_object_size": 32,
+          "width": 23,
+          "scan_ns": 337.591552734375,
+          "materialize": [
+            65537,
+            3604480,
+            0
+          ],
+          "n": 65536,
+          "obj": 48,
+          "list": 64,
+          "sorted": 48,
+          "hash": 40,
+          "settype": 40,
+          "fill": [
+            151239,
+            37033128,
+            26572916
+          ],
+          "rss_fill": 29339648,
+          "get_ns": 3565.290786743164,
+          "set_ns": 5038.297210693359,
+          "get_alloc": [
+            4096,
+            98304,
+            98304
+          ],
+          "set_alloc": [
+            0,
+            0,
+            -98304
+          ],
+          "clone": [
+            0,
+            0,
+            0
+          ],
+          "first": [
+            15,
+            6232,
+            6232
+          ],
+          "snap_write": [
+            38731,
+            9791108,
+            9791108
+          ],
+          "snap_ns": 10363.525146484375,
+          "rss_cow": 8171520
+        }
+      },
+      {
+        "run": 4,
+        "variant": "baseline",
+        "metrics": {
+          "width": 23,
+          "scan_ns": 612.8585815429688,
+          "materialize": [
+            37254,
+            2991224,
+            894072
+          ],
+          "n": 65536,
+          "obj": 48,
+          "list": 64,
+          "sorted": 48,
+          "hash": 40,
+          "settype": 40,
+          "fill": [
+            216759,
+            38648704,
+            28142168
+          ],
+          "rss_fill": 31342592,
+          "get_ns": 2947.0763778686523,
+          "set_ns": 4923.4267578125,
+          "get_alloc": [
+            4096,
+            98304,
+            98304
+          ],
+          "set_alloc": [
+            0,
+            0,
+            -98304
+          ],
+          "clone": [
+            0,
+            0,
+            0
+          ],
+          "first": [
+            31,
+            8808,
+            8808
+          ],
+          "snap_write": [
+            67188,
+            10576728,
+            10576728
+          ],
+          "snap_ns": 11022.924560546875,
+          "rss_cow": 9273344
+        }
+      },
+      {
+        "run": 5,
+        "variant": "inline",
+        "metrics": {
+          "key_object_size": 32,
+          "width": 23,
+          "scan_ns": 297.88665771484375,
+          "materialize": [
+            65537,
+            3604480,
+            0
+          ],
+          "n": 65536,
+          "obj": 48,
+          "list": 64,
+          "sorted": 48,
+          "hash": 40,
+          "settype": 40,
+          "fill": [
+            151254,
+            37022956,
+            26545516
+          ],
+          "rss_fill": 29270016,
+          "get_ns": 2784.5595932006836,
+          "set_ns": 5204.631736755371,
+          "get_alloc": [
+            4096,
+            98304,
+            98304
+          ],
+          "set_alloc": [
+            0,
+            0,
+            -98304
+          ],
+          "clone": [
+            0,
+            0,
+            0
+          ],
+          "first": [
+            16,
+            6256,
+            6256
+          ],
+          "snap_write": [
+            39062,
+            9956260,
+            9956260
+          ],
+          "snap_ns": 9511.864990234375,
+          "rss_cow": 8310784
+        }
+      },
+      {
+        "run": 6,
+        "variant": "baseline",
+        "metrics": {
+          "width": 23,
+          "scan_ns": 549.5941009521484,
+          "materialize": [
+            37332,
+            2993096,
+            895944
+          ],
+          "n": 65536,
+          "obj": 48,
+          "list": 64,
+          "sorted": 48,
+          "hash": 40,
+          "settype": 40,
+          "fill": [
+            216730,
+            38631800,
+            28154772
+          ],
+          "rss_fill": 31330304,
+          "get_ns": 3578.578140258789,
+          "set_ns": 4840.082489013672,
+          "get_alloc": [
+            4096,
+            98304,
+            98304
+          ],
+          "set_alloc": [
+            0,
+            0,
+            -98304
+          ],
+          "clone": [
+            0,
+            0,
+            0
+          ],
+          "first": [
+            25,
+            6472,
+            6472
+          ],
+          "snap_write": [
+            67084,
+            10458972,
+            10458972
+          ],
+          "snap_ns": 12665.5517578125,
+          "rss_cow": 9150464
+        }
+      },
+      {
+        "run": 7,
+        "variant": "baseline",
+        "metrics": {
+          "width": 23,
+          "scan_ns": 499.92523193359375,
+          "materialize": [
+            37108,
+            2987720,
+            890568
+          ],
+          "n": 65536,
+          "obj": 48,
+          "list": 64,
+          "sorted": 48,
+          "hash": 40,
+          "settype": 40,
+          "fill": [
+            216759,
+            38605960,
+            28113672
+          ],
+          "rss_fill": 31346688,
+          "get_ns": 3483.3968658447266,
+          "set_ns": 4423.763214111328,
+          "get_alloc": [
+            4096,
+            98304,
+            98304
+          ],
+          "set_alloc": [
+            0,
+            0,
+            -98304
+          ],
+          "clone": [
+            0,
+            0,
+            0
+          ],
+          "first": [
+            27,
+            6520,
+            6520
+          ],
+          "snap_write": [
+            67536,
+            10680848,
+            10680848
+          ],
+          "snap_ns": 10339.477294921875,
+          "rss_cow": 9277440
+        }
+      },
+      {
+        "run": 8,
+        "variant": "inline",
+        "metrics": {
+          "key_object_size": 32,
+          "width": 23,
+          "scan_ns": 218.13812255859375,
+          "materialize": [
+            65537,
+            3604480,
+            0
+          ],
+          "n": 65536,
+          "obj": 48,
+          "list": 64,
+          "sorted": 48,
+          "hash": 40,
+          "settype": 40,
+          "fill": [
+            151189,
+            36927660,
+            26510444
+          ],
+          "rss_fill": 29270016,
+          "get_ns": 2881.6917037963867,
+          "set_ns": 3989.700263977051,
+          "get_alloc": [
+            4096,
+            98304,
+            98304
+          ],
+          "set_alloc": [
+            0,
+            0,
+            -98304
+          ],
+          "clone": [
+            0,
+            0,
+            0
+          ],
+          "first": [
+            12,
+            5064,
+            5064
+          ],
+          "snap_write": [
+            38363,
+            9740936,
+            9740936
+          ],
+          "snap_ns": 8506.591552734375,
+          "rss_cow": 8073216
+        }
+      },
+      {
+        "run": 1,
+        "variant": "baseline",
+        "metrics": {
+          "width": 24,
+          "scan_ns": 507.0510711669922,
+          "materialize": [
+            37205,
+            2990048,
+            892896
+          ],
+          "n": 65536,
+          "obj": 48,
+          "list": 64,
+          "sorted": 48,
+          "hash": 40,
+          "settype": 40,
+          "fill": [
+            216738,
+            38607592,
+            28164412
+          ],
+          "rss_fill": 31256576,
+          "get_ns": 3571.317237854004,
+          "set_ns": 4895.3475341796875,
+          "get_alloc": [
+            4096,
+            98304,
+            98304
+          ],
+          "set_alloc": [
+            0,
+            0,
+            -98304
+          ],
+          "clone": [
+            0,
+            0,
+            0
+          ],
+          "first": [
+            35,
+            8904,
+            8904
+          ],
+          "snap_write": [
+            67322,
+            10694248,
+            10694248
+          ],
+          "snap_ns": 10262.158203125,
+          "rss_cow": 9351168
+        }
+      },
+      {
+        "run": 2,
+        "variant": "inline",
+        "metrics": {
+          "key_object_size": 32,
+          "width": 24,
+          "scan_ns": 550.6759643554688,
+          "materialize": [
+            37515,
+            2997488,
+            900336
+          ],
+          "n": 65536,
+          "obj": 48,
+          "list": 64,
+          "sorted": 48,
+          "hash": 40,
+          "settype": 40,
+          "fill": [
+            216718,
+            38566720,
+            28143588
+          ],
+          "rss_fill": 31490048,
+          "get_ns": 3434.9471588134766,
+          "set_ns": 4556.296478271484,
+          "get_alloc": [
+            4096,
+            98304,
+            98304
+          ],
+          "set_alloc": [
+            0,
+            0,
+            -98304
+          ],
+          "clone": [
+            0,
+            0,
+            0
+          ],
+          "first": [
+            25,
+            6472,
+            6472
+          ],
+          "snap_write": [
+            66646,
+            10410072,
+            10410072
+          ],
+          "snap_ns": 13493.5302734375,
+          "rss_cow": 9023488
+        }
+      },
+      {
+        "run": 3,
+        "variant": "inline",
+        "metrics": {
+          "key_object_size": 32,
+          "width": 24,
+          "scan_ns": 631.77490234375,
+          "materialize": [
+            37294,
+            2992184,
+            895032
+          ],
+          "n": 65536,
+          "obj": 48,
+          "list": 64,
+          "sorted": 48,
+          "hash": 40,
+          "settype": 40,
+          "fill": [
+            216808,
+            38784072,
+            28245516
+          ],
+          "rss_fill": 31465472,
+          "get_ns": 2813.4116744995117,
+          "set_ns": 4950.163200378418,
+          "get_alloc": [
+            4096,
+            98304,
+            98304
+          ],
+          "set_alloc": [
+            0,
+            0,
+            -98304
+          ],
+          "clone": [
+            0,
+            0,
+            0
+          ],
+          "first": [
+            19,
+            5232,
+            5232
+          ],
+          "snap_write": [
+            67132,
+            10617128,
+            10617128
+          ],
+          "snap_ns": 10830.859130859375,
+          "rss_cow": 9199616
+        }
+      },
+      {
+        "run": 4,
+        "variant": "baseline",
+        "metrics": {
+          "width": 24,
+          "scan_ns": 544.9722137451172,
+          "materialize": [
+            37286,
+            2991992,
+            894840
+          ],
+          "n": 65536,
+          "obj": 48,
+          "list": 64,
+          "sorted": 48,
+          "hash": 40,
+          "settype": 40,
+          "fill": [
+            216672,
+            38306780,
+            27992888
+          ],
+          "rss_fill": 31031296,
+          "get_ns": 3357.386734008789,
+          "set_ns": 4947.386100769043,
+          "get_alloc": [
+            4096,
+            98304,
+            98304
+          ],
+          "set_alloc": [
+            0,
+            0,
+            -98304
+          ],
+          "clone": [
+            0,
+            0,
+            0
+          ],
+          "first": [
+            23,
+            8616,
+            8616
+          ],
+          "snap_write": [
+            67182,
+            10518348,
+            10518348
+          ],
+          "snap_ns": 11539.745849609375,
+          "rss_cow": 9158656
+        }
+      },
+      {
+        "run": 5,
+        "variant": "inline",
+        "metrics": {
+          "key_object_size": 32,
+          "width": 24,
+          "scan_ns": 855.9753265380859,
+          "materialize": [
+            37048,
+            2986280,
+            889128
+          ],
+          "n": 65536,
+          "obj": 48,
+          "list": 64,
+          "sorted": 48,
+          "hash": 40,
+          "settype": 40,
+          "fill": [
+            216722,
+            38569524,
+            28145232
+          ],
+          "rss_fill": 31526912,
+          "get_ns": 3723.203224182129,
+          "set_ns": 5623.326034545898,
+          "get_alloc": [
+            4096,
+            98304,
+            98304
+          ],
+          "set_alloc": [
+            0,
+            0,
+            -98304
+          ],
+          "clone": [
+            0,
+            0,
+            0
+          ],
+          "first": [
+            23,
+            6424,
+            6424
+          ],
+          "snap_write": [
+            67692,
+            10574700,
+            10574700
+          ],
+          "snap_ns": 13557.153076171875,
+          "rss_cow": 9199616
+        }
+      },
+      {
+        "run": 6,
+        "variant": "baseline",
+        "metrics": {
+          "width": 24,
+          "scan_ns": 1297.8545837402344,
+          "materialize": [
+            37367,
+            2993936,
+            896784
+          ],
+          "n": 65536,
+          "obj": 48,
+          "list": 64,
+          "sorted": 48,
+          "hash": 40,
+          "settype": 40,
+          "fill": [
+            216754,
+            38687856,
+            28190168
+          ],
+          "rss_fill": 31232000,
+          "get_ns": 3790.5280532836914,
+          "set_ns": 5953.585731506348,
+          "get_alloc": [
+            4096,
+            98304,
+            98304
+          ],
+          "set_alloc": [
+            0,
+            0,
+            -98304
+          ],
+          "clone": [
+            0,
+            0,
+            0
+          ],
+          "first": [
+            25,
+            8664,
+            8664
+          ],
+          "snap_write": [
+            67000,
+            10621792,
+            10621792
+          ],
+          "snap_ns": 20566.283935546875,
+          "rss_cow": 9265152
+        }
+      },
+      {
+        "run": 7,
+        "variant": "baseline",
+        "metrics": {
+          "width": 24,
+          "scan_ns": 656.9290161132812,
+          "materialize": [
+            37152,
+            2988776,
+            891624
+          ],
+          "n": 65536,
+          "obj": 48,
+          "list": 64,
+          "sorted": 48,
+          "hash": 40,
+          "settype": 40,
+          "fill": [
+            216721,
+            38583756,
+            28142492
+          ],
+          "rss_fill": 31199232,
+          "get_ns": 3605.118507385254,
+          "set_ns": 5056.987686157227,
+          "get_alloc": [
+            4096,
+            98304,
+            98304
+          ],
+          "set_alloc": [
+            0,
+            0,
+            -98304
+          ],
+          "clone": [
+            0,
+            0,
+            0
+          ],
+          "first": [
+            19,
+            5232,
+            5232
+          ],
+          "snap_write": [
+            67470,
+            10598820,
+            10598820
+          ],
+          "snap_ns": 15504.198974609375,
+          "rss_cow": 9265152
+        }
+      },
+      {
+        "run": 8,
+        "variant": "inline",
+        "metrics": {
+          "key_object_size": 32,
+          "width": 24,
+          "scan_ns": 938.9800872802734,
+          "materialize": [
+            37279,
+            2991824,
+            894672
+          ],
+          "n": 65536,
+          "obj": 48,
+          "list": 64,
+          "sorted": 48,
+          "hash": 40,
+          "settype": 40,
+          "fill": [
+            216710,
+            38591800,
+            28140848
+          ],
+          "rss_fill": 31346688,
+          "get_ns": 4138.2430419921875,
+          "set_ns": 5711.371520996094,
+          "get_alloc": [
+            4096,
+            98304,
+            98304
+          ],
+          "set_alloc": [
+            0,
+            0,
+            -98304
+          ],
+          "clone": [
+            0,
+            0,
+            0
+          ],
+          "first": [
+            25,
+            8664,
+            8664
+          ],
+          "snap_write": [
+            67122,
+            10554692,
+            10554692
+          ],
+          "snap_ns": 17207.104248046875,
+          "rss_cow": 9162752
+        }
+      },
+      {
+        "run": 1,
+        "variant": "baseline",
+        "metrics": {
+          "width": 64,
+          "scan_ns": 1148.7197723388672,
+          "materialize": [
+            37276,
+            2991752,
+            894600
+          ],
+          "n": 65536,
+          "obj": 48,
+          "list": 64,
+          "sorted": 48,
+          "hash": 40,
+          "settype": 40,
+          "fill": [
+            216796,
+            41226124,
+            30749684
+          ],
+          "rss_fill": 34533376,
+          "get_ns": 3919.3381729125977,
+          "set_ns": 8019.614288330078,
+          "get_alloc": [
+            4096,
+            98304,
+            98304
+          ],
+          "set_alloc": [
+            0,
+            0,
+            -98304
+          ],
+          "clone": [
+            0,
+            0,
+            0
+          ],
+          "first": [
+            25,
+            6472,
+            6472
+          ],
+          "snap_write": [
+            67198,
+            10525292,
+            10525292
+          ],
+          "snap_ns": 13199.023193359375,
+          "rss_cow": 9117696
+        }
+      },
+      {
+        "run": 2,
+        "variant": "inline",
+        "metrics": {
+          "key_object_size": 32,
+          "width": 64,
+          "scan_ns": 712.7197113037109,
+          "materialize": [
+            37565,
+            2998688,
+            901536
+          ],
+          "n": 65536,
+          "obj": 48,
+          "list": 64,
+          "sorted": 48,
+          "hash": 40,
+          "settype": 40,
+          "fill": [
+            216749,
+            41268116,
+            30794620
+          ],
+          "rss_fill": 34697216,
+          "get_ns": 3555.772346496582,
+          "set_ns": 6326.32283782959,
+          "get_alloc": [
+            4096,
+            98304,
+            98304
+          ],
+          "set_alloc": [
+            0,
+            0,
+            -98304
+          ],
+          "clone": [
+            0,
+            0,
+            0
+          ],
+          "first": [
+            25,
+            6472,
+            6472
+          ],
+          "snap_write": [
+            66504,
+            10480856,
+            10480856
+          ],
+          "snap_ns": 11597.338623046875,
+          "rss_cow": 9093120
+        }
+      },
+      {
+        "run": 3,
+        "variant": "inline",
+        "metrics": {
+          "key_object_size": 32,
+          "width": 64,
+          "scan_ns": 842.2836151123047,
+          "materialize": [
+            37550,
+            2998328,
+            901176
+          ],
+          "n": 65536,
+          "obj": 48,
+          "list": 64,
+          "sorted": 48,
+          "hash": 40,
+          "settype": 40,
+          "fill": [
+            216792,
+            41340592,
+            30812704
+          ],
+          "rss_fill": 34545664,
+          "get_ns": 4043.8292846679688,
+          "set_ns": 5580.907363891602,
+          "get_alloc": [
+            4096,
+            98304,
+            98304
+          ],
+          "set_alloc": [
+            0,
+            0,
+            -98304
+          ],
+          "clone": [
+            0,
+            0,
+            0
+          ],
+          "first": [
+            23,
+            6424,
+            6424
+          ],
+          "snap_write": [
+            66562,
+            10470400,
+            10470400
+          ],
+          "snap_ns": 12481.713623046875,
+          "rss_cow": 9072640
+        }
+      },
+      {
+        "run": 4,
+        "variant": "baseline",
+        "metrics": {
+          "width": 64,
+          "scan_ns": 1266.009506225586,
+          "materialize": [
+            37520,
+            2997608,
+            900456
+          ],
+          "n": 65536,
+          "obj": 48,
+          "list": 64,
+          "sorted": 48,
+          "hash": 40,
+          "settype": 40,
+          "fill": [
+            216778,
+            41308584,
+            30808320
+          ],
+          "rss_fill": 34508800,
+          "get_ns": 5645.975410461426,
+          "set_ns": 4918.429496765137,
+          "get_alloc": [
+            4096,
+            98304,
+            98304
+          ],
+          "set_alloc": [
+            0,
+            0,
+            -98304
+          ],
+          "clone": [
+            0,
+            0,
+            0
+          ],
+          "first": [
+            23,
+            6424,
+            6424
+          ],
+          "snap_write": [
+            66624,
+            10473548,
+            10473548
+          ],
+          "snap_ns": 11619.701904296875,
+          "rss_cow": 9105408
+        }
+      },
+      {
+        "run": 5,
+        "variant": "inline",
+        "metrics": {
+          "key_object_size": 32,
+          "width": 64,
+          "scan_ns": 1361.0977020263672,
+          "materialize": [
+            37084,
+            2987144,
+            889992
+          ],
+          "n": 65536,
+          "obj": 48,
+          "list": 64,
+          "sorted": 48,
+          "hash": 40,
+          "settype": 40,
+          "fill": [
+            216767,
+            41313340,
+            30816540
+          ],
+          "rss_fill": 34590720,
+          "get_ns": 5213.265914916992,
+          "set_ns": 6556.289581298828,
+          "get_alloc": [
+            4096,
+            98304,
+            98304
+          ],
+          "set_alloc": [
+            0,
+            0,
+            -98304
+          ],
+          "clone": [
+            0,
+            0,
+            0
+          ],
+          "first": [
+            33,
+            8856,
+            8856
+          ],
+          "snap_write": [
+            67568,
+            10622900,
+            10622900
+          ],
+          "snap_ns": 24040.429443359375,
+          "rss_cow": 9203712
+        }
+      },
+      {
+        "run": 6,
+        "variant": "baseline",
+        "metrics": {
+          "width": 64,
+          "scan_ns": 937.5839080810547,
+          "materialize": [
+            37407,
+            2994896,
+            897744
+          ],
+          "n": 65536,
+          "obj": 48,
+          "list": 64,
+          "sorted": 48,
+          "hash": 40,
+          "settype": 40,
+          "fill": [
+            216766,
+            41383468,
+            30859832
+          ],
+          "rss_fill": 34611200,
+          "get_ns": 4532.347793579102,
+          "set_ns": 5362.045196533203,
+          "get_alloc": [
+            4096,
+            98304,
+            98304
+          ],
+          "set_alloc": [
+            0,
+            0,
+            -98304
+          ],
+          "clone": [
+            0,
+            0,
+            0
+          ],
+          "first": [
+            27,
+            6520,
+            6520
+          ],
+          "snap_write": [
+            66884,
+            10529412,
+            10529412
+          ],
+          "snap_ns": 16370.629638671875,
+          "rss_cow": 9179136
+        }
+      },
+      {
+        "run": 7,
+        "variant": "baseline",
+        "metrics": {
+          "width": 64,
+          "scan_ns": 1022.5768890380859,
+          "materialize": [
+            37480,
+            2996648,
+            899496
+          ],
+          "n": 65536,
+          "obj": 48,
+          "list": 64,
+          "sorted": 48,
+          "hash": 40,
+          "settype": 40,
+          "fill": [
+            216767,
+            41418008,
+            30886120
+          ],
+          "rss_fill": 34500608,
+          "get_ns": 3866.9089584350586,
+          "set_ns": 5524.298004150391,
+          "get_alloc": [
+            4096,
+            98304,
+            98304
+          ],
+          "set_alloc": [
+            0,
+            0,
+            -98304
+          ],
+          "clone": [
+            0,
+            0,
+            0
+          ],
+          "first": [
+            29,
+            8760,
+            8760
+          ],
+          "snap_write": [
+            66700,
+            10481964,
+            10481964
+          ],
+          "snap_ns": 24849.51123046875,
+          "rss_cow": 9129984
+        }
+      },
+      {
+        "run": 8,
+        "variant": "inline",
+        "metrics": {
+          "key_object_size": 32,
+          "width": 64,
+          "scan_ns": 1362.0895233154297,
+          "materialize": [
+            37393,
+            2994560,
+            897408
+          ],
+          "n": 65536,
+          "obj": 48,
+          "list": 64,
+          "sorted": 48,
+          "hash": 40,
+          "settype": 40,
+          "fill": [
+            216715,
+            41268120,
+            30803936
+          ],
+          "rss_fill": 34578432,
+          "get_ns": 4018.0671005249023,
+          "set_ns": 5140.981964111328,
+          "get_alloc": [
+            4096,
+            98304,
+            98304
+          ],
+          "set_alloc": [
+            0,
+            0,
+            -98304
+          ],
+          "clone": [
+            0,
+            0,
+            0
+          ],
+          "first": [
+            37,
+            8952,
+            8952
+          ],
+          "snap_write": [
+            66896,
+            10549928,
+            10549928
+          ],
+          "snap_ns": 45940.135986328125,
+          "rss_cow": 9175040
+        }
+      }
+    ]
+  },
+  "profiles": {
+    "baseline-16.callgrind": {
+      "Ir": 247283770,
+      "Dr": 59920332,
+      "Dw": 43897452,
+      "I1mr": 142,
+      "D1mr": 2461290,
+      "D1mw": 152187,
+      "ILmr": 65,
+      "DLmr": 2819,
+      "DLmw": 5634,
+      "Ge": 814116
+    },
+    "baseline-64.callgrind": {
+      "Ir": 295917442,
+      "Dr": 62956459,
+      "Dw": 43897168,
+      "I1mr": 154,
+      "D1mr": 2843684,
+      "D1mw": 161232,
+      "ILmr": 65,
+      "DLmr": 2819,
+      "DLmw": 5635,
+      "Ge": 814122
+    },
+    "inline-16.callgrind": {
+      "Ir": 247531719,
+      "Dr": 59859464,
+      "Dw": 43626339,
+      "I1mr": 97,
+      "D1mr": 2231739,
+      "D1mw": 106278,
+      "ILmr": 63,
+      "DLmr": 2818,
+      "DLmw": 5634,
+      "Ge": 814124
+    },
+    "inline-64.callgrind": {
+      "Ir": 295128394,
+      "Dr": 63021691,
+      "Dw": 43624289,
+      "I1mr": 98,
+      "D1mr": 2862260,
+      "D1mw": 140047,
+      "ILmr": 63,
+      "DLmr": 2818,
+      "DLmw": 5634,
+      "Ge": 814120
+    }
+  },
+  "sha256": {
+    "baseline-probe": "3ab4e5b2d5c68eff3dd026c1f33babab66c2fa093d979c8285146ac05b0184f1",
+    "inline-probe": "5f864dd913b53dfadee5eed13e296c2176d4f88bb4fa0738bb0c34ddb7fbaeac",
+    "baseline-server": "f90553d5cd5337da4138626283d47d2f750150e2cc04b23056c38bc3e901e9a8",
+    "inline-server": "07512bb9c5d51afb25d482a375c1b53331234c137a1a6e8a6cf6eca5cc00c384",
+    "socket-client": "fb90a49c2b288af5b05076d128908d9dc317e556605d34524ba5d65a5db75073"
+  },
+  "functional": "43/43 Windows library tests passed"
+}

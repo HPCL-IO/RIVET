@@ -1,0 +1,172 @@
+{
+  "production_source": "c3ae3acefa3fb99f0de2351c34eaa2f11620e4c8",
+  "test_source": "64f02af6c77fa0eb7e4d91864e7e4625c67355f4",
+  "build": "Windows x86-64 MSVC development executables with server,client; throughput adds throughput-pages.",
+  "exe_sha256": {
+    "default": "4037ea869d861f510b31328bf8629b611ec541338fa9f7617ce33431a0876bfc",
+    "throughput": "fba4a71922def267fd851377021678007950e8c39410be492b2e99cc0a4bd287"
+  },
+  "units": {
+    "default": [
+      {
+        "passed": 43,
+        "failed": 0,
+        "ignored": 0
+      },
+      {
+        "passed": 0,
+        "failed": 0,
+        "ignored": 0
+      },
+      {
+        "passed": 0,
+        "failed": 0,
+        "ignored": 0
+      },
+      {
+        "passed": 3,
+        "failed": 0,
+        "ignored": 0
+      },
+      {
+        "passed": 1,
+        "failed": 0,
+        "ignored": 0
+      },
+      {
+        "passed": 1,
+        "failed": 0,
+        "ignored": 0
+      },
+      {
+        "passed": 3,
+        "failed": 0,
+        "ignored": 0
+      },
+      {
+        "passed": 0,
+        "failed": 0,
+        "ignored": 0
+      },
+      {
+        "passed": 0,
+        "failed": 0,
+        "ignored": 0
+      },
+      {
+        "passed": 0,
+        "failed": 0,
+        "ignored": 0
+      }
+    ],
+    "throughput": [
+      {
+        "passed": 44,
+        "failed": 0,
+        "ignored": 0
+      },
+      {
+        "passed": 0,
+        "failed": 0,
+        "ignored": 0
+      },
+      {
+        "passed": 0,
+        "failed": 0,
+        "ignored": 0
+      },
+      {
+        "passed": 3,
+        "failed": 0,
+        "ignored": 0
+      },
+      {
+        "passed": 1,
+        "failed": 0,
+        "ignored": 0
+      },
+      {
+        "passed": 1,
+        "failed": 0,
+        "ignored": 0
+      },
+      {
+        "passed": 3,
+        "failed": 0,
+        "ignored": 0
+      },
+      {
+        "passed": 0,
+        "failed": 0,
+        "ignored": 0
+      },
+      {
+        "passed": 0,
+        "failed": 0,
+        "ignored": 0
+      },
+      {
+        "passed": 0,
+        "failed": 0,
+        "ignored": 0
+      }
+    ]
+  },
+  "live": {
+    "transactions": [
+      "Rollback, ring and WATCH isolation, crash replay, cache validation, fencing and concurrent CAS histories passed"
+    ],
+    "tracking": [
+      "Tracking, redirect, broadcast, expiration, opt-in, NOLOOP, flush and rollback passed"
+    ],
+    "memory": [
+      "Eight eviction policies, exact access counts, memory inspection, atomic OOM and restart passed"
+    ],
+    "tier": [
+      "SSD placement, bounded hot reads, TTL, revisions, recovery and replication passed"
+    ],
+    "replication": [
+      "Replication full copy, interrupted catch-up, cascade, Lua propagation, WAIT, WAITAOF and promotion passed"
+    ],
+    "rdb": [
+      "docker.io/library/redis:8.0.4: 15 values, compact and expanded encodings, multi-DB TTL, DUMP/RESTORE and bidirectional RDB passed"
+    ],
+    "default-journal-repeat": [
+      "always: transaction, script, blocking move, fsync and crash recovery passed",
+      "everysec: transaction, script, blocking move, fsync and crash recovery passed",
+      "no: transaction, script, blocking move, fsync and crash recovery passed"
+    ],
+    "throughput-journal-repeat": [
+      "always: transaction, script, blocking move, fsync and crash recovery passed",
+      "everysec: transaction, script, blocking move, fsync and crash recovery passed",
+      "no: transaction, script, blocking move, fsync and crash recovery passed"
+    ]
+  },
+  "cross": [
+    "default -> throughput -> default 8192 binary keys, TTL, sorted set, hash, verification passed",
+    "throughput -> default -> throughput 8192 binary keys, TTL, sorted set, hash, verification passed"
+  ],
+  "notes": [
+    "The first throughput journal run observed another journal revision before its assertion for the MULTI commit. A subsequent fresh process passed the entire suite in both profiles. The cause of the first observation was not isolated.",
+    "Matched follow-up with the same transaction and a 200 ms TTL recorded revisions 1, 2 and 3 on both binaries, before EXEC, at the immediate INFO and after expiration. The first failed harness assertion did not capture the actual revision or its timing."
+  ],
+  "all_target_tests_revision": "d04c4d18714ead312b1e54237b04d34533efe3a2",
+  "additional_unit": "idle_restoration_obeys_the_page_budget_and_waits_for_snapshots independently passed at 64f02af. No production changes after c3ae3ac.",
+  "clippy": "All targets passed with -D warnings under both selections at d04c4d1.",
+  "controlled_expiry_journal": [
+    {
+      "build": "default",
+      "initial": 1,
+      "immediate": 2,
+      "immediate_elapsed_ms": 2341.1403000354767,
+      "after_expiration": 3
+    },
+    {
+      "build": "throughput",
+      "initial": 1,
+      "immediate": 2,
+      "immediate_elapsed_ms": 2389.000999974087,
+      "after_expiration": 3
+    }
+  ]
+}
