@@ -247,17 +247,16 @@ impl Engine {
             _ => Err(SYNTAX.into()),
         }
     }
-    fn deliver_trigger(
-        &mut self,
+    fn trigger_arguments(
+        &self,
         trigger: &Trigger,
         event: &Event,
         name: &Bytes,
-        now: i64,
-    ) -> Result<(), String> {
+        addr: SocketAddr,
+    ) -> Result<Vec<Bytes>, String> {
         if !self.acl.enabled(&trigger.owner) {
             return Err("NOAUTH trigger owner disabled".into());
         }
-        let addr = SocketAddr::from((Ipv4Addr::LOCALHOST, 0));
         let mut args = vec![
             trigger.module.clone(),
             if trigger.target.is_some() {
@@ -287,14 +286,24 @@ impl Engine {
         )?;
         self.acl
             .check(&trigger.owner, Op::Rvwcall, &args, "trigger", addr)?;
-        self.wasm_as(
-            trigger.db.into(),
-            &trigger.owner,
-            addr,
-            Op::Rvwcall,
-            &args,
-            now,
-        )?;
+        Ok(args)
+    }
+    fn expire_trigger_keys(
+        &mut self,
+        name: &Bytes,
+        trigger: &mut Trigger,
+        now: i64,
+    ) -> io::Result<()> {
+        let db = &mut self.dbs[usize::from(trigger.db)];
+        let before = db.data.revision;
+        db.expire_key(&trigger.pending[0].key, now);
+        if let Some(target) = &trigger.target {
+            db.expire_key(target, now);
+        }
+        if db.data.revision != before {
+            self.capture_triggers()?;
+            *trigger = Trigger::read(&self.dbs[TRIGGER_DB].data.entries[name].value)?;
+        }
         Ok(())
     }
     pub(super) fn run_trigger(&mut self) -> io::Result<()> {
@@ -319,11 +328,26 @@ impl Engine {
                 continue;
             }
             self.last_trigger = name.clone();
+            let addr = SocketAddr::from((Ipv4Addr::LOCALHOST, 0));
+            let args = self.trigger_arguments(&trigger, event, &name, addr);
+            if args.is_ok() {
+                self.expire_trigger_keys(&name, &mut trigger, now)?;
+            }
             let before = (self.admin.memory_limit().0 > 0).then(|| self.live_bytes());
             for db in &mut self.dbs {
                 db.begin_transaction();
             }
-            let mut outcome = self.deliver_trigger(&trigger, event, &name, now);
+            let mut outcome = args.and_then(|args| {
+                self.wasm_as(
+                    trigger.db.into(),
+                    &trigger.owner,
+                    addr,
+                    Op::Rvwcall,
+                    &args,
+                    now,
+                )
+                .map(|_| ())
+            });
             if outcome.is_ok()
                 && let Some(before) = before
             {
@@ -354,3 +378,6 @@ impl Engine {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests;
