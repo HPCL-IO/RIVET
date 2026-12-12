@@ -1,7 +1,7 @@
 use crate::protocol::{self, Op, Reply};
 use bytes::{BufMut, Bytes};
 use std::{
-    io::{self, BufReader, Read, Write},
+    io::{self, BufRead, BufReader, Read, Write},
     net::{TcpStream, ToSocketAddrs},
     time::Duration,
 };
@@ -42,7 +42,14 @@ fn length(r: &mut impl Read) -> io::Result<usize> {
     r.read_exact(&mut b)?;
     Ok(u32::from_be_bytes(b) as usize)
 }
-fn decode(r: &mut impl Read, depth: usize, limit: &mut usize) -> io::Result<Reply> {
+fn text_reply(tag: u8, text: String) -> Reply {
+    if tag == 1 {
+        Reply::Status(text)
+    } else {
+        Reply::Error(text)
+    }
+}
+fn decode(r: &mut BufReader<impl Read>, depth: usize, limit: &mut usize) -> io::Result<Reply> {
     if depth > 32 || *limit == 0 {
         return Err(invalid("reply limit exceeded"));
     }
@@ -56,17 +63,31 @@ fn decode(r: &mut impl Read, depth: usize, limit: &mut usize) -> io::Result<Repl
             *limit = limit
                 .checked_sub(len)
                 .ok_or_else(|| invalid("reply too large"))?;
-            let mut b = vec![0; len];
-            r.read_exact(&mut b)?;
-            Ok(if n == 4 {
-                Reply::Bulk(Bytes::from(b))
-            } else {
-                let s = String::from_utf8_lossy(&b).into_owned();
-                if n == 1 {
-                    Reply::Status(s)
+            if let Some(bytes) = r.buffer().get(..len) {
+                let reply = if n == 4 {
+                    Reply::Bulk(Bytes::copy_from_slice(bytes))
                 } else {
-                    Reply::Error(s)
-                }
+                    text_reply(n, String::from_utf8_lossy(bytes).into_owned())
+                };
+                r.consume(len);
+                return Ok(reply);
+            }
+            let mut bytes = Vec::with_capacity(len);
+            bytes.extend_from_slice(r.buffer());
+            r.consume(bytes.len());
+            let from = bytes.len();
+            bytes.resize(len, 0);
+            if len >= 32768 {
+                r.get_mut().read_exact(&mut bytes[from..])?;
+            } else {
+                r.read_exact(&mut bytes[from..])?;
+            }
+            Ok(if n == 4 {
+                Reply::Bulk(Bytes::from(bytes))
+            } else {
+                let text = String::from_utf8(bytes)
+                    .unwrap_or_else(|error| String::from_utf8_lossy(error.as_bytes()).into_owned());
+                text_reply(n, text)
             })
         }
         3 => {
@@ -80,13 +101,13 @@ fn decode(r: &mut impl Read, depth: usize, limit: &mut usize) -> io::Result<Repl
                 return Err(invalid("too many reply items"));
             }
             if n == 6 {
-                let mut pairs = Vec::new();
+                let mut pairs = Vec::with_capacity(len.min(32));
                 for _ in 0..len {
                     pairs.push((decode(r, depth + 1, limit)?, decode(r, depth + 1, limit)?));
                 }
                 return Ok(Reply::Map(pairs));
             }
-            let mut vals = Vec::new();
+            let mut vals = Vec::with_capacity(len.min(32));
             for _ in 0..len {
                 vals.push(decode(r, depth + 1, limit)?);
             }
@@ -202,6 +223,13 @@ impl<S: Read + Write> NativeClient<S> {
         }
         self.io.get_mut().write_all(&self.scratch)?;
         self.io.get_mut().flush()?;
-        (0..commands.len()).map(|_| self.receive()).collect()
+        let mut replies = Vec::with_capacity(commands.len().min(1024));
+        for _ in commands {
+            replies.push(self.receive()?);
+        }
+        Ok(replies)
     }
 }
+
+#[cfg(test)]
+mod tests;
