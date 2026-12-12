@@ -37,11 +37,15 @@ jobs:
         shell: pwsh
         run: |
           cargo build --locked --features server --bin rivet-server
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python tests/verify_fragmented.py target/debug/rivet-server.exe
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           ./tests/verify_windows_service.ps1 -Server ./target/debug/rivet-server.exe
       - name: TLS and certificate rotation
         if: runner.os == 'Linux'
         run: |
           cargo build --locked --features server,client --bins
+          python3 tests/verify_fragmented.py target/debug/rivet-server
           python3 tests/verify_tls.py --server target/debug/rivet-server --cli target/debug/rivet-cli
           python3 tests/verify_handoff.py --server target/debug/rivet-server
           python3 tests/verify_tier.py --server target/debug/rivet-server
