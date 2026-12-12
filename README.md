@@ -252,6 +252,8 @@ The [library guide](LIBRARY.md) covers concurrency, retention, `io_uring` wakeup
 |---|---|
 | [Server guide](SERVER.md) | Configuration, Redis command coverage, RVT/1 wire format, Rust client, Podman, migration from Redis, benchmarks |
 | [Library guide](LIBRARY.md) | Embedded table, cargo features, concurrency and retention, `io_uring` wakeups, HTTP adapter |
+| [Network gateways](gateway/README.md) | HTTP/OpenAPI, WebSocket, gRPC, memcached TCP, web console and telemetry |
+| [Verification results](VERIFICATION.md) | Upstream Redis functional tests, reference versions and benchmark conditions |
 | [Releases](https://github.com/HPCL-IO/RIVET/releases) | Binaries for Linux and Windows, the OCI image and checksums |
 
 ## Development

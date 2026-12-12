@@ -1,0 +1,546 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>RIVET Console</title>
+    <style>
+      :root {
+        font:
+          15px Inter,
+          "Segoe UI",
+          sans-serif;
+        color: #25302d;
+        background: #f5f6f2;
+        color-scheme: light;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+      }
+      button,
+      select,
+      input,
+      textarea {
+        font: inherit;
+      }
+      button {
+        cursor: pointer;
+      }
+      button:disabled {
+        opacity: 0.45;
+        cursor: default;
+      }
+      .layout {
+        display: grid;
+        grid-template-columns: 205px 1fr;
+        min-height: 100vh;
+      }
+      aside {
+        background: #122c26;
+        color: #d4e3db;
+        padding: 36px 20px;
+        display: flex;
+        flex-direction: column;
+        gap: 30px;
+      }
+      .brand {
+        font-weight: 750;
+        letter-spacing: 0.17em;
+        font-size: 23px;
+        color: #f5faf7;
+      }
+      .brand small {
+        display: block;
+        font-size: 12px;
+        letter-spacing: 0.04em;
+        font-weight: 450;
+        margin-top: 5px;
+        color: #a1b8ad;
+      }
+      nav {
+        display: grid;
+        gap: 6px;
+      }
+      nav button {
+        background: none;
+        border: 0;
+        text-align: left;
+        color: inherit;
+        padding: 11px 14px;
+        border-radius: 5px;
+      }
+      nav button[aria-current="true"] {
+        color: white;
+        background: #285343;
+      }
+      aside a {
+        color: #c8d9d0;
+        text-decoration: none;
+        font-size: 13px;
+      }
+      main {
+        padding: 36px clamp(20px, 4vw, 70px);
+        min-width: 0;
+      }
+      header,
+      .actions,
+      .line,
+      .field {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+      }
+      header {
+        justify-content: space-between;
+        margin-bottom: 26px;
+      }
+      h1 {
+        margin: 0;
+        font-size: clamp(28px, 3.4vw, 45px);
+        letter-spacing: -0.05em;
+        font-weight: 600;
+      }
+      .field {
+        font-size: 13px;
+        color: #4c6359;
+      }
+      select,
+      input,
+      textarea {
+        border: 1px solid #bbc9be;
+        border-radius: 5px;
+        background: #fff;
+        color: #22392f;
+        padding: 9px 12px;
+      }
+      .actions {
+        flex-wrap: wrap;
+        margin-bottom: 16px;
+      }
+      .actions input {
+        flex: 1;
+        min-width: 120px;
+      }
+      button.control {
+        background: #fff;
+        color: #264235;
+        border: 1px solid #b6c8bb;
+        border-radius: 5px;
+        padding: 8px 14px;
+      }
+      button.primary {
+        background: #245a42;
+        color: white;
+        border-color: #245a42;
+      }
+      .panes {
+        display: grid;
+        grid-template-columns: minmax(180px, 0.8fr) minmax(230px, 1.35fr);
+        gap: 16px;
+      }
+      .panel {
+        border: 1px solid #d1dbd1;
+        border-radius: 10px;
+        background: #fff;
+        overflow: hidden;
+      }
+      .panel h2 {
+        margin: 0;
+        padding: 17px 20px;
+        font-size: 15px;
+        border-bottom: 1px solid #e1e7df;
+      }
+      .content {
+        padding: 20px;
+      }
+      .list {
+        list-style: none;
+        margin: 0;
+        padding: 4px 0;
+        max-height: 59vh;
+        overflow: auto;
+      }
+      .list li button {
+        display: block;
+        width: 100%;
+        text-align: left;
+        border: 0;
+        background: #fff;
+        padding: 12px 20px;
+        font:
+          14px "Cascadia Mono",
+          monospace;
+        overflow-wrap: anywhere;
+      }
+      .list li button:hover,
+      .list li button[aria-selected="true"] {
+        background: #eaf2e8;
+      }
+      .muted {
+        color: #64776c;
+        font-size: 13px;
+      }
+      .line {
+        justify-content: space-between;
+        flex-wrap: wrap;
+      }
+      code,
+      pre,
+      textarea {
+        font:
+          13px/1.6 "Cascadia Mono",
+          Consolas,
+          monospace;
+      }
+      pre {
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+        background: #f4f7f2;
+        border-radius: 5px;
+        padding: 12px;
+        max-height: 56vh;
+        overflow-y: auto;
+      }
+      textarea {
+        width: 100%;
+        display: block;
+        margin: 10px 0 14px;
+        min-height: 170px;
+        resize: vertical;
+      }
+      #message {
+        min-height: 22px;
+        color: #774422;
+        margin: 12px 0;
+      }
+      table {
+        border-collapse: collapse;
+        width: 100%;
+      }
+      td,
+      th {
+        text-align: left;
+        padding: 11px;
+        border-bottom: 1px solid #e1e7df;
+      }
+      td:last-child {
+        font-variant-numeric: tabular-nums;
+      }
+      [hidden] {
+        display: none !important;
+      }
+      button:focus-visible,
+      a:focus-visible {
+        outline: 3px solid #8db5a1;
+        outline-offset: 2px;
+      }
+      @media (max-width: 820px) {
+        .layout {
+          grid-template-columns: 1fr;
+        }
+        aside {
+          padding: 14px 20px;
+          flex-direction: row;
+          align-items: center;
+          gap: 18px;
+          flex-wrap: wrap;
+        }
+        .brand {
+          font-size: 16px;
+        }
+        .brand small {
+          display: none;
+        }
+        nav {
+          display: flex;
+        }
+        nav button {
+          padding: 6px 9px;
+        }
+        main {
+          padding: 22px 16px;
+        }
+        .panes {
+          grid-template-columns: 1fr;
+        }
+        .list {
+          max-height: 30vh;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="layout">
+      <aside>
+        <div class="brand">RIVET<small>Server console</small></div>
+        <nav aria-label="Views">
+          <button id="keysTab" aria-current="true">Keys</button
+          ><button id="metricsTab">Metrics</button>
+        </nav>
+        <a href="/docs">API reference ↗</a>
+      </aside>
+      <main>
+        <header>
+          <h1 id="title">Key explorer</h1>
+          <label class="field"
+            >Database
+            <select id="db" aria-label="Database"></select
+          ></label>
+        </header>
+        <section id="keys">
+          <form class="actions" id="filterForm">
+            <input
+              id="pattern"
+              aria-label="Key pattern"
+              placeholder="Key pattern"
+              value="*"
+            /><button class="control" type="submit">Filter</button
+            ><button class="control primary" type="button" id="newKey">
+              New key
+            </button>
+          </form>
+          <div class="panes">
+            <section class="panel">
+              <h2>Keys</h2>
+              <ul id="list" class="list"></ul>
+              <div class="content">
+                <span class="muted" id="count"></span>
+                <button class="control" id="more" hidden>Load more</button>
+              </div>
+            </section>
+            <section class="panel">
+              <h2>Value inspector</h2>
+              <div class="content">
+                <div id="selection" class="muted">
+                  Select a key to read its value.
+                </div>
+                <div id="detail" hidden>
+                  <div class="line">
+                    <code id="keyName"></code
+                    ><span class="muted" id="revision"></span>
+                  </div>
+                  <pre id="structured" hidden></pre>
+                  <textarea
+                    id="editor"
+                    aria-label="String value"
+                    spellcheck="false"
+                  ></textarea
+                  ><button class="control primary" id="save">Save value</button>
+                </div>
+              </div>
+            </section>
+          </div>
+        </section>
+        <section class="panel" id="metrics" hidden>
+          <h2>Server metrics</h2>
+          <div class="content">
+            <button class="control" id="refresh">Refresh</button>
+            <table>
+              <thead>
+                <tr>
+                  <th>Metric</th>
+                  <th>Value</th>
+                </tr>
+              </thead>
+              <tbody id="samples"></tbody>
+            </table>
+          </div>
+        </section>
+        <p id="message" role="status" aria-live="polite"></p>
+      </main>
+    </div>
+    <dialog id="dialog">
+      <form id="createForm">
+        <label class="field">Key name <input required id="newName" /></label>
+        <p>
+          <button class="control" type="button" id="cancel">Cancel</button>
+          <button class="control primary">Open key</button>
+        </p>
+      </form>
+    </dialog>
+    <script>
+      const el = (id) => document.getElementById(id);
+      const utf = new TextEncoder(),
+        decoder = new TextDecoder("utf-8", { fatal: true });
+      function encode(text) {
+        const bytes = utf.encode(text);
+        let raw = "";
+        for (const b of bytes) raw += String.fromCharCode(b);
+        return btoa(raw);
+      }
+      function decode(b64) {
+        const raw = atob(b64);
+        return decoder.decode(Uint8Array.from(raw, (c) => c.charCodeAt(0)));
+      }
+      function label(b64) {
+        try {
+          return decode(b64);
+        } catch {
+          return b64 + " (base64)";
+        }
+      }
+      let cursor = "0",
+        names = new Set(),
+        selected = null,
+        guard = null,
+        generation = 0,
+        selectionId = 0;
+      for (let i = 0; i < 16; i++) el("db").add(new Option(String(i), i));
+      async function call(name, args) {
+        const db = el("db").value;
+        const res = await fetch("/v1/databases/" + db + "/execute", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ name, args }),
+        });
+        const body = await res.json();
+        if (!res.ok) throw Error(body.detail);
+        return body;
+      }
+      function run(fn) {
+        return async (event) => {
+          event?.preventDefault();
+          el("message").textContent = "";
+          try {
+            await fn();
+          } catch (e) {
+            el("message").textContent = e.message;
+          }
+        };
+      }
+      function draw() {
+        const list = el("list");
+        list.replaceChildren();
+        for (const key of names) {
+          const li = document.createElement("li"),
+            btn = document.createElement("button");
+          btn.textContent = label(key);
+          btn.setAttribute("aria-selected", String(selected === key));
+          btn.onclick = run(() => openKey(key));
+          li.append(btn);
+          list.append(li);
+        }
+        el("count").textContent =
+          names.size + (names.size === 1 ? " key loaded" : " keys loaded");
+        el("more").hidden = cursor === "0";
+      }
+      async function page(reset) {
+        const g = ++generation;
+        if (reset) {
+          cursor = "0";
+          names = new Set();
+          selected = null;
+          guard = null;
+          selectionId++;
+          el("selection").hidden = false;
+          el("detail").hidden = true;
+          draw();
+        }
+        const [c, keys] = await call("SCAN", [
+          encode(cursor),
+          encode("MATCH"),
+          encode(el("pattern").value || "*"),
+          encode("COUNT"),
+          encode("100"),
+        ]);
+        if (g !== generation) return;
+        cursor = label(c.bytes);
+        for (const k of keys) names.add(k.bytes);
+        draw();
+      }
+      async function openKey(key) {
+        const g = ++selectionId;
+        const [ep, rev, val] = await call("RVGET", [key]);
+        if (g !== selectionId) return;
+        selected = key;
+        const revision = String(rev?.integer ?? rev);
+        guard = [ep.bytes, revision];
+        el("keyName").textContent = label(key);
+        el("revision").textContent = "Revision " + revision;
+        el("selection").hidden = true;
+        el("detail").hidden = false;
+        let editable = val === null || val.bytes !== undefined;
+        let text = "";
+        if (editable && val !== null) {
+          try {
+            text = decode(val.bytes);
+          } catch {
+            editable = false;
+          }
+        }
+        el("editor").hidden = !editable;
+        el("editor").value = text;
+        el("save").hidden = !editable;
+        el("structured").hidden = editable;
+        el("structured").textContent = editable
+          ? ""
+          : JSON.stringify(val, null, 2);
+        draw();
+      }
+      el("save").onclick = run(async () => {
+        if (!guard || !selected) return;
+        await call("RVCAS", [
+          guard[0],
+          encode("1"),
+          selected,
+          encode(guard[1]),
+          encode("SET"),
+          selected,
+          encode(el("editor").value),
+        ]);
+        names.add(selected);
+        await openKey(selected);
+        el("message").textContent = "Value saved.";
+      });
+      el("filterForm").onsubmit = run(() => page(true));
+      el("more").onclick = run(() => page(false));
+      el("db").onchange = run(() => page(true));
+      el("newKey").onclick = () => {
+        el("newName").value = "";
+        el("dialog").showModal();
+        el("newName").focus();
+      };
+      el("cancel").onclick = () => el("dialog").close();
+      el("createForm").onsubmit = run(async () => {
+        el("dialog").close();
+        await openKey(encode(el("newName").value));
+      });
+      async function metrics() {
+        const res = await fetch("/metrics");
+        if (!res.ok) throw Error((await res.json()).detail);
+        const rows = (await res.text())
+          .split("\n")
+          .filter((x) => x && !x.startsWith("#"));
+        const body = el("samples");
+        body.replaceChildren();
+        for (const line of rows) {
+          const [name, v] = line.split(" ");
+          const row = body.insertRow();
+          row.insertCell().textContent = name;
+          row.insertCell().textContent = v;
+        }
+      }
+      function tab(show) {
+        el("keys").hidden = !show;
+        el("metrics").hidden = show;
+        el("title").textContent = show ? "Key explorer" : "Metrics";
+        el("keysTab").setAttribute("aria-current", String(show));
+        el("metricsTab").setAttribute("aria-current", String(!show));
+        el("db").disabled = !show;
+      }
+      el("keysTab").onclick = run(() => {
+        tab(true);
+        return page(true);
+      });
+      el("metricsTab").onclick = run(() => {
+        tab(false);
+        return metrics();
+      });
+      el("refresh").onclick = run(metrics);
+      run(() => page(true))();
+    </script>
+  </body>
+</html>
