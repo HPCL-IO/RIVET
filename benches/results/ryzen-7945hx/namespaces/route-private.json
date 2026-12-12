@@ -1,0 +1,41 @@
+{
+  "destination": "127.0.0.1",
+  "device": "lo",
+  "route_type": "local",
+  "table": null,
+  "uses_gateway": false,
+  "route_device_mtu": 65536,
+  "lo_mtu": 65536,
+  "tcp": {
+    "connected": {
+      "client": {
+        "tcp_maxseg": 32741,
+        "ip_mtu": 65535
+      },
+      "server": {
+        "tcp_maxseg": 32768,
+        "ip_mtu": 65535
+      }
+    },
+    "client_sent_8192": {
+      "client": {
+        "tcp_maxseg": 54784,
+        "ip_mtu": 65535
+      },
+      "server": {
+        "tcp_maxseg": 32768,
+        "ip_mtu": 65535
+      }
+    },
+    "each_sent_8192": {
+      "client": {
+        "tcp_maxseg": 54784,
+        "ip_mtu": 65535
+      },
+      "server": {
+        "tcp_maxseg": 54784,
+        "ip_mtu": 65535
+      }
+    }
+  }
+}

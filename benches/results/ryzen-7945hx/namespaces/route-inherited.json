@@ -1,0 +1,41 @@
+{
+  "destination": "127.0.0.1",
+  "device": "loopback0",
+  "route_type": "unicast",
+  "table": "127",
+  "uses_gateway": true,
+  "route_device_mtu": 1500,
+  "lo_mtu": 65536,
+  "tcp": {
+    "connected": {
+      "client": {
+        "tcp_maxseg": 1448,
+        "ip_mtu": 1500
+      },
+      "server": {
+        "tcp_maxseg": 1448,
+        "ip_mtu": 1500
+      }
+    },
+    "client_sent_8192": {
+      "client": {
+        "tcp_maxseg": 1448,
+        "ip_mtu": 1500
+      },
+      "server": {
+        "tcp_maxseg": 1448,
+        "ip_mtu": 1500
+      }
+    },
+    "each_sent_8192": {
+      "client": {
+        "tcp_maxseg": 1448,
+        "ip_mtu": 1500
+      },
+      "server": {
+        "tcp_maxseg": 1448,
+        "ip_mtu": 1500
+      }
+    }
+  }
+}

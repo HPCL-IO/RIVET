@@ -1,0 +1,15 @@
+{
+  "network": "private",
+  "separate_user_namespace": true,
+  "separate_network_namespace": true,
+  "loopback": {
+    "mtu": 65536,
+    "qdisc": "noqueue",
+    "flags": [
+      "LOOPBACK",
+      "UP",
+      "LOWER_UP"
+    ],
+    "txqlen": 1000
+  }
+}
