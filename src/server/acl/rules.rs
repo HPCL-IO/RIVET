@@ -141,7 +141,7 @@ impl Selector {
             })
             .unwrap_or(false)
     }
-    fn key(&self, key: &Bytes, mode: Access) -> bool {
+    pub(super) fn key(&self, key: &Bytes, mode: Access) -> bool {
         let mut read = false;
         let mut write = false;
         for (m, pattern) in &self.keys {

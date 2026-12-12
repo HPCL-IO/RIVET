@@ -46,6 +46,7 @@ impl Engine {
         let previous = s.user.clone();
         let result = self.acl.authenticate(s, args);
         if s.user != previous {
+            self.forget_tracking(s.id);
             self.admin.monitors.remove(&s.id);
             self.hub.cleanup(&s.members, s.id);
             s.members = Default::default();
@@ -65,7 +66,7 @@ impl Engine {
             let subscribed = self.hub.has_client(id);
             let monitored = self.admin.monitors.contains_key(&id);
             let waiting = self.dbs.iter().any(|d| d.blocked.contains(id));
-            if !(deleted || subscribed || monitored || waiting) {
+            if !(deleted || subscribed || monitored || waiting || self.tracking.active(id)) {
                 continue;
             }
             for db in &mut self.dbs {
@@ -602,6 +603,16 @@ impl Registry {
             .read()
             .get(user)
             .is_some_and(|u| Self::permission(u, op, args).is_ok())
+    }
+    pub fn client_reads_key(&self, id: u64, key: &Bytes) -> bool {
+        let Some(name) = self.sessions.lock().get(&id).cloned() else {
+            return false;
+        };
+        self.users.read().get(&name).is_some_and(|u| {
+            u.on && std::iter::once(&u.main)
+                .chain(&u.selectors)
+                .any(|s| s.key(key, keys::Access::Read))
+        })
     }
     pub fn audit(&self, s: &Session, op: Op, args: &[Bytes], outcome: &str) -> io::Result<()> {
         let Some(file) = &self.audit else {

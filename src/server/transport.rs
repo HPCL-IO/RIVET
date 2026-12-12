@@ -244,6 +244,7 @@ impl Drop for ConnectionSession {
         let s = &mut self.session;
         db.acl.unbind(s.id);
         db.admin.monitors.remove(&s.id);
+        db.disconnect_tracking(s.id);
         db.admin.clients.remove(&s.id);
         db.replication.disconnect(s.id);
         db.connections -= 1;
@@ -373,6 +374,14 @@ async fn connection(
     let authed = {
         let mut engine = acquire(&db).await;
         engine.admin.clients.insert(id, (addr, peer.clone()));
+        engine.tracking.format(
+            id,
+            if native {
+                Format::Native
+            } else {
+                Format::Resp2
+            },
+        );
         engine.connections += 1;
         engine.total_connections += 1;
         let open = engine.acl.default_open();

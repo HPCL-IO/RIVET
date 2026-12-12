@@ -320,6 +320,12 @@ The migration test requires a **disposable** Redis 7+ on loopback, with empty da
 
 The functions test replaces all libraries on its disposable reference server. It compares read-only calls and library interchange, then checks cancellation, snapshot restore and journal recovery against local RIVET processes.
 
+## Client caching and keyspace notifications
+
+`CLIENT TRACKING ON` remembers keys read on a connection, including misses. RESP3 clients receive invalidate pushes after committed writes. `BCAST PREFIX`, `NOLOOP`, `OPTIN`, `OPTOUT`, `CLIENT CACHING`, `GETREDIR` and `TRACKINGINFO` control delivery. A RESP2 recipient subscribes to `__redis__:invalidate` and the reader enables `REDIRECT` with that connection's ID. Invalidation keys share a namespace across the numbered databases of one tenant. When the tracking table reaches its distinct-key budget, a flush invalidation releases the remembered reads. `RVVALIDATE` can check individual cached revisions on reconnection.
+
+`CONFIG SET notify-keyspace-events KEA` enables keyspace and keyevent Pub/Sub channels. Select `K` for per-key channels, `E` for per-event channels and the event classes needed by the subscriber. The server publishes after the journal accepts a batch. Rolled-back writes produce no notifications. Expiration and eviction produce events from the same mutation path used by client commands.
+
 ## Benchmarks
 
 Start a disposable password-free RIVET, then run `cargo run --locked --release --features client --example wire_bench -- 127.0.0.1:6379 127.0.0.1:6380`. It writes 1,024 benchmark keys on database 0. One TCP client alternates five runs per interface with pre-encoded requests, 64-byte payloads and response validation. It reports the median throughput and the median of the five p99 batch round-trip times at pipeline depths 1 and 64.

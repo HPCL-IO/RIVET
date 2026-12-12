@@ -204,6 +204,13 @@ impl Connection {
             }
             engine.replaced_changes = engine.total_changes();
             let old = std::mem::replace(&mut engine.dbs, staging.dbs);
+            engine.update_notifications();
+            if engine.tracking.enabled() {
+                engine.invalidate_all();
+                for db in &mut engine.dbs {
+                    db.invalidations = Some(Vec::new());
+                }
+            }
             engine.functions = catalog;
             engine.functions.publish_counts(&engine.running);
             engine.replication.epoch = staging.replication.epoch;

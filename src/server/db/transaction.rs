@@ -5,6 +5,8 @@ use std::collections::HashMap;
 pub(super) struct Savepoint {
     revision: u64,
     memory_bytes: Option<u64>,
+    pending_invalidations: usize,
+    pending_events: usize,
     previous_journal: Option<HashMap<Bytes, super::JournalValue>>,
     elements: super::elements::ElementLog,
     previous_replica: Option<HashMap<Bytes, super::JournalValue>>,
@@ -30,6 +32,8 @@ impl Db {
         self.transaction = Some(Savepoint {
             revision: self.data.revision,
             memory_bytes: self.memory_bytes,
+            pending_invalidations: self.invalidations.as_ref().map_or(0, Vec::len),
+            pending_events: self.key_events.as_ref().map_or(0, Vec::len),
             previous_journal: self.journal_keys.as_mut().map(std::mem::take),
             elements: self.element_log.clone(),
             previous_replica: self.replica_keys.as_mut().map(std::mem::take),
@@ -77,6 +81,12 @@ impl Db {
             }
         } else {
             self.memory_bytes = tx.memory_bytes;
+            if let Some(events) = &mut self.key_events {
+                events.truncate(tx.pending_events);
+            }
+            if let Some(pending) = &mut self.invalidations {
+                pending.truncate(tx.pending_invalidations);
+            }
             self.element_log = tx.elements;
             for (key, (old, ttl)) in tx.previous {
                 self.set_deadline(&key, ttl);
