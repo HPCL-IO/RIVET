@@ -16,6 +16,7 @@ use tokio::{
 };
 #[derive(Clone)]
 pub struct Config {
+    pub observability: super::Observability,
     pub uring_network: bool,
     pub extensions: super::extensions::Extensions,
     pub tenants_file: Option<PathBuf>,
@@ -38,6 +39,7 @@ impl Default for Config {
     fn default() -> Self {
         Self {
             uring_network: false,
+            observability: Default::default(),
             tenants_file: None,
             extensions: Default::default(),
             replica: Default::default(),
@@ -101,7 +103,9 @@ pub async fn serve_ready(
     ready: impl FnOnce() -> io::Result<()>,
 ) -> io::Result<()> {
     cfg.validate()?;
-    let router = Arc::new(Router::open(&cfg)?);
+    let mut opened = Router::open(&cfg)?;
+    opened.telemetry = super::observability::Telemetry::start(&cfg.observability).await?;
+    let router = Arc::new(opened);
     listen_router(cfg, tls, router, shutdown, ready).await
 }
 
@@ -450,6 +454,7 @@ async fn connection(
                         break;
                     }
                 };
+                let mut observation = router.telemetry.as_ref().map(|t| t.observe(r.op, s.format));
                 if endpoint.name.is_some() && matches!(r.op, Op::Rvrepl | Op::Replicaof) {
                     if s.queue.is_some() {s.dirty=true;}
                     wire::encode(&Reply::error("NOPERM replication control is disabled in tenant namespaces"),s.format,&mut output);continue;
@@ -508,10 +513,12 @@ async fn connection(
                         _ = slow.changed() => return Ok(()),
                     }
                 }};
+                if let Some(obs) = &mut observation { obs.failed = replies.iter().any(super::observability::failed); }
                 for reply in replies {
                     wire::encode(&reply, s.format, &mut output);
                 }
                 if let Some(mut wait) = waiting {
+                    if let Some(obs) = &mut observation { obs.failed = true; }
                     if !output.is_empty() {
                         write(&mut stream, &output).await?;
                         output.clear();
@@ -535,6 +542,7 @@ async fn connection(
                             } => {
                                 let (reply, revision) = result.map_err(io::Error::other)?;
                                 s.last_journal = s.last_journal.max(revision);
+                                if let Some(obs) = &mut observation {obs.failed = super::observability::failed(&reply);}
                                 wire::encode(&reply, s.format, &mut output);
                                 break;
                             }
@@ -548,6 +556,7 @@ async fn connection(
                                 } else {
                                     engine.acknowledgements(s.last_journal,s.last_replication)
                                 };
+                                if let Some(obs) = &mut observation {obs.failed=super::observability::failed(&reply);}
                                 wire::encode(&reply, s.format, &mut output);
                                 break;
                             }

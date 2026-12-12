@@ -101,6 +101,7 @@ impl Endpoint {
     }
 }
 pub(super) struct Router {
+    pub telemetry: Option<Arc<super::observability::Telemetry>>,
     pub root: Arc<Endpoint>,
     names: BTreeMap<Bytes, Arc<Endpoint>>,
 }
@@ -187,7 +188,11 @@ impl Router {
                 Arc::new(Endpoint::open(&local, Some(&t))?),
             );
         }
-        Ok(Self { root, names })
+        Ok(Self {
+            root,
+            names,
+            telemetry: None,
+        })
     }
     pub fn shared(&self) -> bool {
         !self.names.is_empty()

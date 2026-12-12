@@ -15,6 +15,8 @@ mod journal_tests;
 mod listener;
 mod memory;
 mod notifications;
+mod observability;
+pub use observability::Observability;
 mod persist;
 mod pubsub;
 mod replication;

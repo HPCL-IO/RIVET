@@ -19,12 +19,13 @@ resolver = "3"
 [features]
 default = []
 client = ["dep:smallvec", "dep:rustls", "dep:zeroize"]
-server = ["dep:windows-service", "dep:wasmi", "dep:wasmparser", "dep:ring", "dep:ciborium", "dep:serde_json", "dep:serde_json_path", "dep:chacha20poly1305", "dep:rustls", "dep:tokio-rustls", "dep:zeroize", "dep:smallvec", "dep:getrandom", "dep:tokio", "dep:mlua", "dep:sha1", "dep:imbl", "dep:tempfile", "dep:bincode", "dep:serde", "bytes/serde", "imbl/serde", "dep:rustc_apfloat", "dep:num-bigint"]
+server = ["dep:reqwest", "dep:windows-service", "dep:wasmi", "dep:wasmparser", "dep:ring", "dep:ciborium", "dep:serde_json", "dep:serde_json_path", "dep:chacha20poly1305", "dep:rustls", "dep:tokio-rustls", "dep:zeroize", "dep:smallvec", "dep:getrandom", "dep:tokio", "dep:mlua", "dep:sha1", "dep:imbl", "dep:tempfile", "dep:bincode", "dep:serde", "bytes/serde", "imbl/serde", "dep:rustc_apfloat", "dep:num-bigint"]
 http = ["dep:actix-web", "dep:serde", "dep:serde_json", "dep:utoipa", "dep:utoipa-actix-web"]
 uring = ["dep:io-uring"]
 uring-network = ["server", "dep:tokio-uring"]
 
 [dependencies]
+reqwest = { version = "0.12", optional = true, default-features = false, features = ["rustls-tls"] }
 wasmi = { version = "2.0.6", optional = true, default-features = false, features = ["stable", "std", "validate", "deterministic", "portable-dispatch"] }
 wasmparser = { version = "0.228", optional = true, default-features = false }
 rustls = { version = "0.23", default-features = false, features = ["std", "aws_lc_rs", "prefer-post-quantum", "tls12"], optional = true }

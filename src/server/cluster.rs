@@ -221,6 +221,7 @@ pub async fn serve_cluster_ready(
     let mut nodes = Vec::new();
     let mut routers = Vec::new();
     let mut binds = HashSet::new();
+    let telemetry = super::observability::Telemetry::start(&cfg.observability).await?;
     for spec in &file.nodes {
         if spec.redis.port() == 0
             || spec.native.port() == 0
@@ -245,7 +246,9 @@ pub async fn serve_cluster_ready(
             c.audit_log = Some(base.join("audit.jsonl"));
         }
         c.validate()?;
-        let router = Arc::new(Router::open(&c)?);
+        let mut opened = Router::open(&c)?;
+        opened.telemetry = telemetry.clone();
+        let router = Arc::new(opened);
         if router.root.engine.lock().replication.upstream.is_some() {
             return Err(io::Error::other("cluster shards must own their storage"));
         }

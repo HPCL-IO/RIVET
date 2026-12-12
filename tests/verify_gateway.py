@@ -34,15 +34,19 @@ def verify(args):
 
     class Collector(BaseHTTPRequestHandler):
         def do_POST(self):
-            trace = ExportTraceServiceRequest.FromString(
-                self.rfile.read(int(self.headers["Content-Length"]))
-            )
-            traces.extend(
-                (s.name, s.trace_id.hex())
-                for r in trace.resource_spans
-                for group in r.scope_spans
-                for s in group.spans
-            )
+            payload = self.rfile.read(int(self.headers["Content-Length"]))
+            if self.headers.get_content_type() == "application/json":
+                for resource in json.loads(payload)["resourceSpans"]:
+                    for scope in resource["scopeSpans"]:
+                        traces.extend((s["name"], s["traceId"]) for s in scope["spans"])
+            else:
+                trace = ExportTraceServiceRequest.FromString(payload)
+                traces.extend(
+                    (s.name, s.trace_id.hex())
+                    for r in trace.resource_spans
+                    for group in r.scope_spans
+                    for s in group.spans
+                )
             self.send_response(200)
             self.end_headers()
 

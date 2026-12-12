@@ -38,6 +38,24 @@ fn config() -> io::Result<Config> {
             }
         };
     }
+    c.observability.metrics_bind = env::var("RIVET_METRICS_BIND")
+        .ok()
+        .map(|addr| addr.parse())
+        .transpose()
+        .map_err(io::Error::other)?;
+    c.observability.traces_endpoint =
+        env::var("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT")
+            .ok()
+            .or_else(|| {
+                env::var("OTEL_EXPORTER_OTLP_ENDPOINT")
+                    .ok()
+                    .map(|base| format!("{}/v1/traces", base.trim_end_matches('/')))
+            });
+    c.observability.trace_every = env::var("RIVET_TRACE_EVERY")
+        .ok()
+        .map(|value| value.parse())
+        .transpose()
+        .map_err(io::Error::other)?;
     number!("RIVET_REDIS_BIND", c.redis_bind);
     number!("RIVET_NATIVE_BIND", c.native_bind);
     number!("RIVET_MAX_CLIENTS", c.max_clients);
