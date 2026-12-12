@@ -49,7 +49,7 @@ The repeated run on revision `e579006` measured the following median requests pe
 
 ## Redis command comparisons
 
-On optimized revision `9429519`, nine data suites matched 9,623 replies against Redis 8.0.4 and 9,705 against Redis 8.10.5. The two runs included collections, streams, hash-field expiration, JSON, time series, probabilistic types, vector sets and indexed search. A separate 44 comparisons on each version covered sorted-set encoding thresholds, rollback, replication and configuration recovery. The HNSW fixture returned 238 of the 240 exact nearest neighbors on both runs. [Counts by family](tests/results/data-9429519.json) · [Previous candidate](tests/results/data-9a6b625.json)
+On final optimized revision `5c5d4c0`, nine data suites matched 9,623 replies against Redis 8.0.4 and 9,705 against Redis 8.10.5. The two runs included collections, streams, hash-field expiration, JSON, time series, probabilistic types, vector sets and indexed search. A separate 44 comparisons on each version covered sorted-set encoding thresholds, rollback, replication and configuration recovery. The HNSW fixture returned 238 of the 240 exact nearest neighbors on both runs. [Final counts by family](tests/results/data-5c5d4c0.json) · [First optimized run](tests/results/data-9429519.json) · [Previous release candidate](tests/results/data-9a6b625.json)
 
 ## Forkless snapshot memory
 
