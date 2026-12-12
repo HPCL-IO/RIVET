@@ -25,10 +25,10 @@ impl Engine {
         let (lo, hi) = (a.min(b) as usize, a.max(b) as usize);
         let (left, right) = self.dbs.split_at_mut(hi);
         let (a, b) = (&mut left[lo], &mut right[0]);
-        if self.active_expire {
-            a.expire_due(now, usize::MAX);
-            b.expire_due(now, usize::MAX);
-        }
+        // SWAPDB examines both keyspaces. Resolve passive expiry even if
+        // the periodic expiration cycle is suspended.
+        a.expire_due(now, usize::MAX);
+        b.expire_due(now, usize::MAX);
         let keys: BTreeSet<_> = a
             .data
             .entries

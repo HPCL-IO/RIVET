@@ -189,8 +189,8 @@ impl Replication {
         let Some(key) = a.first() else { return };
         let mut args = Vec::<Bytes>::new();
         match r.op {
-            Hset | Hdel | Sadd | Srem | Zadd | Zrem | Lpush | Rpush | Lpop | Rpop | Ltrim
-            | Lset | Persist => {
+            Incr | Decr | Incrby | Decrby | Hset | Hdel | Sadd | Srem | Zadd | Zrem | Lpush
+            | Rpush | Lpop | Rpop | Ltrim | Lset | Persist => {
                 args.push(r.op.name().to_ascii_uppercase().into());
                 args.extend_from_slice(a);
             }

@@ -4,6 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 import os
 from pathlib import Path
 import tempfile
+import time
 
 import redis
 
@@ -22,8 +23,19 @@ def check(server, root):
     def client(db):
         return redis.Redis(port=rp, db=db, protocol=2, socket_timeout=5)
 
+    env['RIVET_ENABLE_DEBUG'] = '1'
     with start() as child, client(0) as a, client(1) as b, client(1) as waiter:
         wait_for(a.ping, [child])
+        a.execute_command("DEBUG", "SET-ACTIVE-EXPIRE", 0)
+        b.set("gone", "stale", px=1)
+        time.sleep(0.01)
+        with a.pipeline() as txn:
+            txn.watch("gone")
+            b.execute_command("SWAPDB", 0, 1)
+            txn.multi()
+            txn.ping()
+            assert txn.execute() == [True]
+        a.execute_command("DEBUG", "SET-ACTIVE-EXPIRE", 1)
         a.execute_command("FT.CREATE", "inventory", "ON", "HASH", "PREFIX", 1, "item:", "SCHEMA", "name", "TEXT")
         a.hset("item:1", "name", "apple")
         a.rpush("ready", "payload")
