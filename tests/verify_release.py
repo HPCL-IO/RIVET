@@ -194,7 +194,8 @@ def verify(directory, podman, compiler):
         if "rivet/tools/pgo/build.sh" in archive.namelist():
             performance_files = {name.removeprefix("rivet/") for name in archive.namelist()
                                  if name.startswith(("rivet/benches/results/", "rivet/tests/results/", "rivet/tools/pgo/"))}
-            performance_files.add("benches/PROFILING.md")
+            performance_files.update(name.removeprefix("rivet/") for name in archive.namelist()
+                                     if name.startswith("rivet/benches/") and name.endswith(".md"))
     required = {"deploy/windows/Install-RivetService.ps1","deploy/kubernetes/crd.yaml","deploy/rivet.container",
                 "tools/upgrade.py","tools/cdc.py","tools/migrate.py","tools/search_migration.py","bindings/python/rivet.py",
                 "bindings/java/io/hpcl/rivet/Client.java","gateway/server.py","ha/regions.py",".github/assets/rivet-logo-light.svg"}

@@ -217,7 +217,8 @@ def main():
     prefix = "rivet-" + version
     a.out.mkdir(parents=True, exist_ok=True)
     docs = {name: data for name, data in sources.items()
-            if name in ("LICENSE", "tests/bindings/c_api.c", "benches/PROFILING.md")
+            if name in ("LICENSE", "tests/bindings/c_api.c")
+            or (name.startswith("benches/") and name.endswith(".md"))
             or ("/" not in name and name.endswith(".md"))
             or name.startswith((".github/assets/", "deploy/", "gateway/", "ha/", "bindings/", "tools/",
                                 "benches/results/", "tests/results/"))}

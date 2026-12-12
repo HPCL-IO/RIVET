@@ -47,6 +47,8 @@ cargo rustc --locked --release --target x86_64-unknown-linux-gnu -p rivet-c --li
 
 Use the two executables and `librivet_c.a` under `${CARGO_TARGET_DIR:-target}/x86_64-unknown-linux-gnu/release`. The Windows target directory must contain both executables and `rivet_c.lib`.
 
+The RC2 Linux archive and OCI image use a profile-guided server. Run the [profile-guided build](tools/pgo/README.md) with the same features and toolchain, then stage its `rivet-server-use` as `rivet-server` beside the regular Linux CLI and C archive. Compare the staged executable's SHA-256 with the recorded benchmark binary before packaging. Windows uses the regular MSVC release build.
+
 ## Assemble and run
 
 Make both binary directories available on the packaging host. From the same Git revision run these commands, substituting the local paths.
@@ -56,7 +58,7 @@ python tools/release.py --windows /path/to/windows/release --linux /path/to/linu
 python tests/verify_release.py --out /path/to/package --podman podman
 ```
 
-The source ZIP takes every file from the committed Git tree. Both binary distributions preserve the deployment directories and include the gateways, high-availability tools, language clients, embedded C header and static library, migration helpers and operator scripts. `SOURCE-REVISION` records the Git commit. The OCI image carries the same revision label. The version comes from the root Cargo package.
+The source ZIP takes every file from the committed Git tree. Both binary distributions include the deployment directories, gateways, high-availability tools, language clients, embedded C header and static library, migration helpers and operator scripts. The benchmark guide, raw measurements and compatibility reports accompany the binaries. Linux retains the Git executable bit on shipped scripts. `SOURCE-REVISION` records the Git commit. The OCI image carries the same revision label. The version comes from the root Cargo package.
 
 The packager checks the executable formats, static runtime requirements and archive contents. It rejects the packaging user's home path in UTF-8 and UTF-16 executable data. For a build performed elsewhere, pass `--exclude-build-path PATH` for each additional private checkout, dependency or target directory. It stages its files before placing them in the output directory and writes the SHA-256 manifest last. Use a separate output directory for each release revision. Archive timestamps are fixed, so repeated packaging with the same inputs and compression tools produces the same checksums.
 

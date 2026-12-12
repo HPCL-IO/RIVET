@@ -9,6 +9,8 @@ This release candidate extends the embedded library, network server and deployme
 - Ordinary string writes share one inspection of the previous value across type-specific indexes. Reads skip field-expiry work when the expiration schedule is empty. The existing keyed hash and exact access counters are preserved.
 - Mutations confined to one logical database update its revisions directly when the optional cross-database consumers and storage modes are inactive. Replication, journals, cache tracking, keyspace events and triggers retain their normal completion paths.
 - Command statistics use the registered command index. Monitoring reads the execution clock after formatting monitor output so relative expiration starts when the command runs.
+- The Linux server uses compiler profiles trained on verified RESP2, RESP3 and RVT/1 requests across fifteen commands. The same static executable ships in the Linux archive and the OCI image. [Build and training instructions](tools/pgo/README.md)
+- Durable Wasm triggers now enqueue expirations of the source and declared target before the callback runs. Expired-key events survive callback failure and journal recovery. The callback's own writes still avoid recursive delivery.
 
 The raw request-rate measurements, latency distributions and CPU instruction profiles describe the tested binaries and workloads. [Verification](VERIFICATION.md) · [CPU profiles](benches/PROFILING.md)
 
