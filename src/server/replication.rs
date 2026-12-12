@@ -19,6 +19,7 @@ mod follower;
 mod lineage;
 pub use embedded::{EmbeddedReplica, ReplicaState, ReplicationCursor};
 mod peer;
+mod quorum;
 mod transfer;
 use lineage::Lineage;
 use transfer::{Part, Transfer};
@@ -90,6 +91,7 @@ struct Downstream {
 
 pub(super) struct Replication {
     progress: Option<Arc<embedded::Progress>>,
+    quorum_owner: Option<u64>,
     pub id: Bytes,
     pub epoch: Bytes,
     pub revision: u64,
@@ -131,6 +133,7 @@ impl Replication {
     pub fn new(id: Bytes) -> Self {
         Self {
             progress: None,
+            quorum_owner: None,
             epoch: id.clone(),
             id,
             revision: 0,
@@ -206,6 +209,9 @@ impl Replication {
     }
     pub fn disconnect(&mut self, id: u64) {
         self.peers.remove(&id);
+        if self.quorum_owner == Some(id) {
+            self.quorum_owner = None;
+        }
     }
 
     pub(super) fn count(&self, offset: u64, durable: bool) -> i64 {
@@ -306,6 +312,13 @@ impl Engine {
     }
 
     fn replication_rpc(&mut self, s: &mut Session, args: &[Bytes]) -> io::Result<Reply> {
+        if args.first().is_some_and(|op| {
+            [b"PLAN".as_slice(), b"PATCH", b"ATTACH", b"RESET"]
+                .iter()
+                .any(|name| eq(op, name))
+        }) {
+            return self.quorum(s.id, args);
+        }
         if args.first().is_some_and(|op| eq(op, b"JOURNAL")) {
             self.enable_history();
             return self.replication.journal(&args[1..]);
