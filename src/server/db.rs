@@ -57,6 +57,7 @@ pub(super) struct Db {
     due: BTreeSet<(i64, Bytes)>,
     watches: HashMap<Bytes, Weak<AtomicBool>>,
     pub(super) blocked: super::blocking::Blocked,
+    pub(super) journal_keys: Option<std::collections::HashSet<Bytes>>,
 }
 pub(super) const WRONG: &str = "WRONGTYPE Operation against a key holding the wrong kind of value";
 pub(super) const ARITY: &str = "ERR wrong number of arguments";
@@ -145,6 +146,9 @@ pub(super) fn glob(pattern: &[u8], text: &[u8]) -> bool {
     pattern[i..].iter().all(|x| *x == b'*')
 }
 impl Db {
+    pub(super) fn epoch(&self) -> &Bytes {
+        &self.epoch
+    }
     pub fn new(capacity: usize, epoch: Bytes) -> Self {
         Self {
             epoch,
@@ -158,9 +162,13 @@ impl Db {
             due: BTreeSet::new(),
             watches: HashMap::new(),
             blocked: Default::default(),
+            journal_keys: None,
         }
     }
     fn changed(&mut self, k: &Bytes) {
+        if let Some(keys) = &mut self.journal_keys {
+            keys.insert(k.clone());
+        }
         if let Some(t) = self.watches.remove(k).and_then(|t| t.upgrade()) {
             t.store(true, Ordering::Relaxed);
         }
@@ -200,7 +208,12 @@ impl Db {
         let ttl = self.deadlines.get(k).copied();
         self.store(k, v, ttl);
     }
-    fn delete(&mut self, k: &Bytes) -> bool {
+    pub(super) fn journal_dirty(&self) -> bool {
+        self.journal_keys
+            .as_ref()
+            .is_some_and(|keys| !keys.is_empty())
+    }
+    pub(super) fn delete(&mut self, k: &Bytes) -> bool {
         if self.data.take(k).is_none() {
             return false;
         }

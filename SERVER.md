@@ -24,8 +24,27 @@ On PowerShell use `.\rivet-server.exe` and `.\rivet-cli.exe`. Build from source 
 | RIVET_MAX_CLIENTS | 4096 | Concurrent connections across both ports |
 | RIVET_SNAPSHOT | unset | File for data, types and absolute TTLs. Its parent directory must exist and be writable. |
 | RIVET_SNAPSHOT_SECONDS | 60 | Snapshot interval when configured |
+| RIVET_TLS_CERT | unset | PEM server certificate followed by its intermediates |
+| RIVET_TLS_KEY | unset | PEM private key matching the server certificate |
+| RIVET_TLS_CLIENT_CA | unset | PEM trust anchors for mandatory client certificate authentication |
 
-To serve other machines, bind the listener to a private interface, set a password, and connect the hosts over a private network or an encrypted tunnel.
+To serve other machines, bind the listeners to a private interface and set a password. Enable TLS for encrypted connections across the network.
+
+### TLS and client certificates
+
+Set `RIVET_TLS_CERT` and `RIVET_TLS_KEY` together to enable TLS on both ports. Clients verify the server name against its certificate. To require every client to present a certificate, set `RIVET_TLS_CLIENT_CA` to its issuing CA bundle. The shared password still applies when configured.
+
+~~~sh
+RIVET_TLS_CERT=server-chain.pem RIVET_TLS_KEY=server-key.pem \
+  RIVET_TLS_CLIENT_CA=client-ca.pem ./rivet-server
+redis-cli --tls --cacert server-ca.pem --cert client-chain.pem --key client-key.pem -h localhost PING
+./rivet-cli --addr localhost:6380 --tls-ca server-ca.pem \
+  --tls-cert client-chain.pem --tls-key client-key.pem PING
+~~~
+
+For server authentication alone, omit the client CA on the server and the client certificate and key on the clients. The native CLI verifies the host from `--addr`. Use `--tls-name` to supply the certificate's DNS name when connecting by address. Rust clients can call `NativeClient::connect_tls` with a server name, a CA bundle path and an optional `tls::Identity`.
+
+To rotate certificates or trust anchors, replace the PEM files at the configured paths. The server checks the files every second and applies the replacement to new handshakes on both ports. An unreadable file, malformed PEM or mismatched key leaves the previous configuration active and logs the error. Existing TLS sessions continue until they disconnect. For a CA rollover, install a bundle containing both issuing CAs, rotate the clients, then remove the old CA.
 
 ### Podman Quadlet
 
@@ -71,6 +90,36 @@ RIVET works as a standalone Redis for LiveKit: two LiveKit nodes sharing one RIV
 
 GEO stores each location as a sorted-set score. Radius and box searches scan the set and can return distances, coordinates or scores. BITFIELD supports signed and unsigned fields, scaled offsets and WRAP, SAT and FAIL overflow handling. Bitmap writes and SETRANGE can grow a value to 16 MiB. LCS permits up to 16,777,216 cells in its comparison table.
 
+Set `RIVET_JOURNAL` to an append-only file for crash recovery. A new journal takes its initial state from the configured snapshot or starts empty. Once the journal exists, startup recovers from its last complete frame. Each frame records the resulting values, deletions and absolute expiry times of all keys touched by a command, including its transaction, script and any consumers it wakes. Background expirations also enter the journal. Startup discards an incomplete trailing frame and refuses a frame with a bad checksum.
+
+| `RIVET_FSYNC` | Write acknowledgement |
+|---|---|
+| `always` | The server syncs the journal before replying. |
+| `everysec` (default) | The server appends before replying and syncs pending writes about once a second. |
+| `no` | The server appends before replying. The operating system schedules writeback. |
+
+`WAITAOF 1 0 0` explicitly syncs previous local writes. The response reports the local and replica counts. Replica acknowledgements are zero on a standalone instance. A positive replica target waits for the timeout, with zero milliseconds meaning an indefinite wait. Inside a transaction the command returns the current acknowledgement counts immediately. Graceful shutdown syncs the journal in every mode. Select a fast local disk because journal writes and syncs run under the engine lock.
+
+`INFO persistence` reports `rivet_journal_revision` and `rivet_journal_synced_revision`. Journal revisions are global across all logical databases and advance once per committed batch. Revision zero is the initial state. Journal history is retained until the operator archives it. Record the revision at a recovery point and use the offline command on a stopped instance or a consistent copy:
+
+```sh
+rivet-server --recover-journal data.rvlog 42 recovered.rvt
+```
+
+The command creates a new snapshot and refuses to replace an existing file. It preserves absolute TTLs from the recovery point. To run the recovered state, start the server with `RIVET_SNAPSHOT` pointing to that file and a fresh journal path.
+
+#### Incremental S3 backup
+
+Install `boto3` and `redis` for `tools/backup.py`. Set `RIVET_BACKUP_URL` to the source Redis connection URL and configure the AWS credential chain for the backup bucket. Use `--endpoint` for an S3-compatible service. The source server must have journaling enabled.
+
+```sh
+python tools/backup.py --repository s3://rivet-backups/production push
+python tools/backup.py --repository s3://rivet-backups/production push --base <manifest-id>
+python tools/backup.py --repository s3://rivet-backups/production restore <manifest-id> restored.rvlog
+```
+
+Each backup records a complete committed prefix through `RVBACKUP` while the server continues accepting writes. The tool uploads missing SHA-256-addressed 4 MiB blocks, then publishes the manifest and prints its ID and journal revision. A previous manifest from the same server process also avoids rereading complete blocks over the database connection. Restores validate the manifest and every block before publishing a new local file. Start the server with `RIVET_JOURNAL` pointing to the restored journal.
+
 Manual SAVE, periodic saves and graceful shutdown write a temporary file, sync it to disk and atomically replace the previous snapshot. An exclusive lock keeps two servers from sharing one snapshot file. On start, the server restores values, types and absolute TTLs. A shorter `RIVET_SNAPSHOT_SECONDS` keeps the snapshot closer to live state.
 
 Pub/Sub follows Redis delivery semantics. Every subscriber has a bounded delivery queue, so publishers stay fast: a subscriber that cannot keep up is disconnected instead of slowing everyone else, and can reconnect.
@@ -106,6 +155,8 @@ RVT/1 opens with four bytes `52 56 54 01`. Each request contains a one-byte opco
 | 6 | Map, with a u32 pair count followed by key/value replies |
 
 For a consistent view and subsequent changes, call RVSNAPSHOT once. It returns `[epoch, revision, values]`. RVREV returns `[epoch, revision]` without copying the database. RVCHANGES accepts `epoch revision limit` and returns ordered `[revision, key, value]` rows. A null value marks deletion. Advance to the last revision consumed. On LAGGED, acquire a fresh snapshot. Epochs distinguish server restarts and logical databases. Cursors describe data values. Use PTTL or PEXPIRETIME when an application also needs the expiration deadline.
+
+Python, Go, Node.js and Java clients provide snapshot and change-feed calls on the native port. Their APIs, binary types and connection examples are in [Language bindings](bindings/README.md).
 
 ## Migrate from Redis
 

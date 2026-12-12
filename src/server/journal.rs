@@ -1,0 +1,406 @@
+use super::{
+    Config, Engine,
+    db::{Db, Object},
+    persist,
+};
+use bincode::Options;
+use bytes::Bytes;
+use serde::{Deserialize, Serialize};
+use sha1::{Digest, Sha1};
+use std::{
+    fs::File,
+    io::{self, BufReader, BufWriter, Read, Seek, SeekFrom, Write},
+    path::Path,
+    str::FromStr,
+};
+
+const MAGIC: &[u8; 8] = b"RIVETJL\x01";
+
+impl Engine {
+    pub(super) fn backup_chunk(&mut self, args: &[Bytes]) -> io::Result<super::Reply> {
+        use super::{Reply, db::integer};
+        let token = self.dbs[0].epoch();
+        let log = self
+            .journal
+            .as_mut()
+            .ok_or_else(|| io::Error::other("journal is disabled"))?;
+        let size = log.file.metadata()?.len();
+        match args {
+            [] => Ok(Reply::Array(vec![
+                Reply::Bulk(token.clone()),
+                Reply::Int(log.revision.try_into().map_err(invalid)?),
+                Reply::Int(size.try_into().map_err(invalid)?),
+            ])),
+            [id, start, count] if id == token => {
+                let start = u64::try_from(integer(start).map_err(invalid)?).map_err(invalid)?;
+                let count = u64::try_from(integer(count).map_err(invalid)?).map_err(invalid)?;
+                if count > 4 * 1024 * 1024 || start > size || count > size - start {
+                    return Err(invalid("range exceeds journal or 4 MiB read limit"));
+                }
+                let mut bytes = vec![0; count as usize];
+                let read = log
+                    .file
+                    .seek(SeekFrom::Start(start))
+                    .and_then(|_| log.file.read_exact(&mut bytes));
+                if let Err(e) = log.file.seek(SeekFrom::End(0)) {
+                    return Err(self.journal_failure(e));
+                }
+                read?;
+                Ok(Reply::Bulk(bytes.into()))
+            }
+            [_, _, _] => Err(invalid("journal source changed during backup")),
+            _ => Err(invalid("expected RVBACKUP or RVBACKUP token offset count")),
+        }
+    }
+    pub(super) fn journal_ok(&self) -> io::Result<()> {
+        match &self.journal_error {
+            Some(message) => Err(io::Error::other(message.clone())),
+            None => Ok(()),
+        }
+    }
+
+    fn journal_failure(&mut self, error: io::Error) -> io::Error {
+        let message = format!("journal I/O failure: {error}");
+        self.journal_error = Some(message.clone());
+        io::Error::other(message)
+    }
+
+    pub(super) fn commit_journal(&mut self) -> io::Result<Option<u64>> {
+        self.journal_ok()?;
+        let now = self.now();
+        let Some(log) = self.journal.as_mut() else {
+            return Ok(None);
+        };
+        match log.append(&mut self.dbs, now) {
+            Ok(changed) => Ok(changed.then_some(log.revision)),
+            Err(e) => Err(self.journal_failure(e)),
+        }
+    }
+
+    pub(super) fn sync_journal(&mut self) -> io::Result<()> {
+        self.journal_ok()?;
+        if let Some(log) = self.journal.as_mut()
+            && let Err(e) = log.sync()
+        {
+            return Err(self.journal_failure(e));
+        }
+        Ok(())
+    }
+
+    pub(super) fn wait_args(
+        a: &[Bytes],
+    ) -> Result<(bool, u64, Option<std::time::Instant>), &'static str> {
+        use super::db::integer;
+        let [local, replicas, timeout] = a else {
+            return Err(super::db::ARITY);
+        };
+        let local = match integer(local)? {
+            0 => false,
+            1 => true,
+            _ => return Err("ERR numlocal must be 0 or 1"),
+        };
+        let replicas = integer(replicas)?
+            .try_into()
+            .map_err(|_| "ERR negative replica count")?;
+        let timeout = integer(timeout)?
+            .try_into()
+            .map_err(|_| "ERR negative timeout")?;
+        let end = if timeout == 0 {
+            None
+        } else {
+            Some(
+                std::time::Instant::now()
+                    .checked_add(std::time::Duration::from_millis(timeout))
+                    .ok_or("ERR timeout out of range")?,
+            )
+        };
+        Ok((local, replicas, end))
+    }
+
+    pub(super) fn acknowledgements(&self, revision: u64) -> super::Reply {
+        let synced = self
+            .journal
+            .as_ref()
+            .is_some_and(|log| log.synced >= revision)
+            && !self.dbs.iter().any(Db::journal_dirty);
+        super::Reply::Array(vec![
+            super::Reply::Int(i64::from(synced)),
+            super::Reply::Int(0),
+        ])
+    }
+}
+
+#[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Fsync {
+    Always,
+    #[default]
+    Everysec,
+    No,
+}
+
+impl FromStr for Fsync {
+    type Err = io::Error;
+
+    fn from_str(value: &str) -> io::Result<Self> {
+        match value {
+            "always" => Ok(Self::Always),
+            "everysec" => Ok(Self::Everysec),
+            "no" => Ok(Self::No),
+            _ => Err(io::Error::other("expected always, everysec or no")),
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize)]
+struct Effect {
+    db: u8,
+    key: Bytes,
+    value: Option<Object>,
+    expires: Option<i64>,
+}
+
+impl Effect {
+    fn read(db: &Db, index: usize, key: &Bytes) -> Self {
+        Self {
+            db: index as u8,
+            key: key.clone(),
+            value: db.data.entries.get(key).map(|v| v.value.clone()),
+            expires: db.deadlines.get(key).copied(),
+        }
+    }
+}
+
+struct HashIo<T> {
+    io: T,
+    hash: Sha1,
+}
+
+impl<T: Write> Write for HashIo<T> {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        let n = self.io.write(bytes)?;
+        self.hash.update(&bytes[..n]);
+        Ok(n)
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        self.io.flush()
+    }
+}
+
+pub(super) struct Journal {
+    file: File,
+    _lock: File,
+    pub policy: Fsync,
+    pub revision: u64,
+    pub synced: u64,
+}
+
+impl Journal {
+    pub fn open(path: &Path, policy: Fsync, engine: &mut Engine) -> io::Result<Self> {
+        let lock = persist::lock(path)?;
+        let (file, revision) = match File::options().read(true).write(true).open(path) {
+            Ok(mut file) => {
+                file.try_lock().map_err(io::Error::other)?;
+                let result = replay(&mut file, engine, None)?;
+                if file.metadata()?.len() != result.valid_end {
+                    file.set_len(result.valid_end)?;
+                }
+                file.sync_all()?;
+                file.seek(SeekFrom::End(0))?;
+                (file, result.revision)
+            }
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                if let Some(snapshot) = engine.snapshot.clone() {
+                    persist::load(&snapshot, engine)?;
+                }
+                let parent = persist::parent(path);
+                let mut tmp = tempfile::NamedTempFile::new_in(parent)?;
+                tmp.as_file().try_lock().map_err(io::Error::other)?;
+                tmp.write_all(MAGIC)?;
+                let baseline = engine.dbs.iter().enumerate().flat_map(|(i, db)| {
+                    db.data
+                        .entries
+                        .keys()
+                        .map(move |key| Effect::read(db, i, key))
+                });
+                write_frame(tmp.as_file_mut(), 0, engine.now(), baseline)?;
+                tmp.as_file().sync_all()?;
+                let file = tmp.persist_noclobber(path).map_err(|e| e.error)?;
+                persist::sync_directory(parent)?;
+                (file, 0)
+            }
+            Err(e) => return Err(e),
+        };
+        for db in &mut engine.dbs {
+            db.journal_keys = Some(Default::default());
+        }
+        Ok(Self {
+            file,
+            _lock: lock,
+            policy,
+            revision,
+            synced: revision,
+        })
+    }
+
+    pub fn append(&mut self, dbs: &mut [Db], now: i64) -> io::Result<bool> {
+        if !dbs.iter().any(Db::journal_dirty) {
+            return Ok(false);
+        }
+        let revision = self
+            .revision
+            .checked_add(1)
+            .ok_or_else(|| invalid("journal revision exhausted"))?;
+        let effects = dbs.iter().enumerate().flat_map(|(i, db)| {
+            db.journal_keys
+                .iter()
+                .flatten()
+                .map(move |key| Effect::read(db, i, key))
+        });
+        write_frame(&mut self.file, revision, now, effects)?;
+        self.revision = revision;
+        if self.policy == Fsync::Always {
+            self.sync()?;
+        }
+        for db in dbs {
+            if let Some(keys) = &mut db.journal_keys {
+                keys.clear();
+            }
+        }
+        Ok(true)
+    }
+
+    pub fn sync(&mut self) -> io::Result<()> {
+        if self.synced < self.revision {
+            self.file.sync_all()?;
+            self.synced = self.revision;
+        }
+        Ok(())
+    }
+}
+
+fn invalid(error: impl std::fmt::Display) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, error.to_string())
+}
+
+fn write_frame<I>(file: &mut File, revision: u64, time: i64, effects: I) -> io::Result<()>
+where
+    I: Iterator<Item = Effect> + Clone,
+{
+    let mut len = 16u64;
+    for effect in effects.clone() {
+        let size = persist::codec().serialized_size(&effect).map_err(invalid)?;
+        len = len
+            .checked_add(size)
+            .ok_or_else(|| invalid("journal frame too large"))?;
+    }
+    let mut out = BufWriter::new(file);
+    out.write_all(&len.to_be_bytes())?;
+    out.write_all(&(!len).to_be_bytes())?;
+    let mut sink = HashIo {
+        io: &mut out,
+        hash: Sha1::new(),
+    };
+    sink.write_all(&revision.to_be_bytes())?;
+    sink.write_all(&time.to_be_bytes())?;
+    for effect in effects {
+        persist::codec()
+            .serialize_into(&mut sink, &effect)
+            .map_err(invalid)?;
+    }
+    let checksum = sink.hash.finalize();
+    out.write_all(&checksum)?;
+    out.flush()
+}
+
+struct Replayed {
+    revision: u64,
+    time: i64,
+    valid_end: u64,
+}
+
+fn replay(file: &mut File, engine: &mut Engine, target: Option<u64>) -> io::Result<Replayed> {
+    let size = file.metadata()?.len();
+    let mut input = BufReader::new(file);
+    let mut word = [0; 8];
+    input.read_exact(&mut word)?;
+    if &word != MAGIC {
+        return Err(invalid("invalid journal header"));
+    }
+    let mut offset = 8u64;
+    let mut next = 0u64;
+    let mut last = None;
+    while size - offset >= 16 {
+        input.read_exact(&mut word)?;
+        let len = u64::from_be_bytes(word);
+        input.read_exact(&mut word)?;
+        if u64::from_be_bytes(word) != !len || len < 16 {
+            return Err(invalid("invalid journal frame length"));
+        }
+        let length = len
+            .checked_add(36)
+            .ok_or_else(|| invalid("journal frame too large"))?;
+        if length > size - offset {
+            break;
+        }
+        let mut hash = Sha1::new();
+        io::copy(&mut (&mut input).take(len), &mut hash)?;
+        let mut expected = [0; 20];
+        input.read_exact(&mut expected)?;
+        if hash.finalize()[..] != expected {
+            return Err(invalid("invalid journal frame checksum"));
+        }
+        input.seek(SeekFrom::Start(offset + 16))?;
+        let mut body = (&mut input).take(len);
+        body.read_exact(&mut word)?;
+        let revision = u64::from_be_bytes(word);
+        if revision != next {
+            return Err(invalid("unexpected journal revision"));
+        }
+        body.read_exact(&mut word)?;
+        let time = i64::from_be_bytes(word);
+        while body.limit() > 0 {
+            let effect: Effect = persist::codec()
+                .deserialize_from(&mut body)
+                .map_err(invalid)?;
+            let db = engine
+                .dbs
+                .get_mut(effect.db as usize)
+                .ok_or_else(|| invalid("invalid journal database"))?;
+            match effect.value {
+                Some(value) => db.store(&effect.key, value, effect.expires),
+                None if effect.expires.is_none() => {
+                    db.delete(&effect.key);
+                }
+                None => return Err(invalid("deadline on deleted journal key")),
+            }
+        }
+        input.seek_relative(20)?;
+        offset += length;
+        last = Some(Replayed {
+            revision,
+            time,
+            valid_end: offset,
+        });
+        if target == Some(revision) {
+            break;
+        }
+        next = next
+            .checked_add(1)
+            .ok_or_else(|| invalid("journal revision exhausted"))?;
+    }
+    let result = last.ok_or_else(|| invalid("missing journal baseline"))?;
+    if target.is_some_and(|t| t != result.revision) {
+        return Err(invalid("journal revision is unavailable"));
+    }
+    Ok(result)
+}
+
+pub fn recover_journal(journal: &Path, revision: u64, output: &Path) -> io::Result<()> {
+    let _reader = persist::lock(journal)?;
+    let _target = persist::lock(output)?;
+    let mut engine = Engine::new(&Config::default())?;
+    let mut file = File::open(journal)?;
+    file.try_lock_shared().map_err(io::Error::other)?;
+    let result = replay(&mut file, &mut engine, Some(revision))?;
+    persist::write_snapshot(output, &mut engine, result.time, false)
+}

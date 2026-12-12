@@ -202,7 +202,9 @@ commands!(
     Georadius,
     Georadiusbymember,
     GeoradiusRo = "GEORADIUS_RO",
-    GeoradiusbymemberRo = "GEORADIUSBYMEMBER_RO"
+    GeoradiusbymemberRo = "GEORADIUSBYMEMBER_RO",
+    Waitaof,
+    Rvbackup
 );
 #[derive(Clone, Debug)]
 pub struct Request {

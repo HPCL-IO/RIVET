@@ -1,4 +1,7 @@
-use rivet_kv::server::{Config, serve};
+use rivet_kv::{
+    server::{Config, ServerTls, recover_journal, serve, serve_with_tls},
+    tls::Identity,
+};
 use std::{env, io, path::PathBuf, time::Duration};
 
 fn config() -> io::Result<Config> {
@@ -20,6 +23,10 @@ fn config() -> io::Result<Config> {
     number!("RIVET_SNAPSHOT_SECONDS", seconds);
     c.snapshot_interval = Duration::from_secs(seconds);
     c.snapshot = env::var_os("RIVET_SNAPSHOT").map(PathBuf::from);
+    c.journal = env::var_os("RIVET_JOURNAL").map(PathBuf::from);
+    if let Ok(value) = env::var("RIVET_FSYNC") {
+        c.journal_fsync = value.parse()?;
+    }
     c.password = if let Some(path) = env::var_os("RIVET_PASSWORD_FILE") {
         let mut b = std::fs::read(path)?;
         while matches!(b.last(), Some(b'\n' | b'\r')) {
@@ -35,20 +42,33 @@ fn config() -> io::Result<Config> {
 #[tokio::main]
 async fn main() -> io::Result<()> {
     match env::args().nth(1).as_deref() {
+        Some("--recover-journal") => {
+            let args: Vec<_> = env::args_os().skip(2).collect();
+            let [source, revision, output] = &args[..] else {
+                return Err(io::Error::other(
+                    "expected --recover-journal <journal> <revision> <new-snapshot>",
+                ));
+            };
+            let revision = revision
+                .to_str()
+                .and_then(|s| s.parse().ok())
+                .ok_or_else(|| io::Error::other("invalid journal revision"))?;
+            return recover_journal(source.as_ref(), revision, output.as_ref());
+        }
         Some("--version") => {
             println!("rivet-server {}", env!("CARGO_PKG_VERSION"));
             return Ok(());
         }
         Some("--help") => {
             println!(
-                "rivet-server\nRIVET_REDIS_BIND=127.0.0.1:6379\nRIVET_NATIVE_BIND=127.0.0.1:6380\nRIVET_PASSWORD or RIVET_PASSWORD_FILE\nRIVET_SNAPSHOT=<file> RIVET_SNAPSHOT_SECONDS=60\nRIVET_RING_CAPACITY=4096 RIVET_MAX_CLIENTS=4096"
+                "rivet-server\nRIVET_REDIS_BIND=127.0.0.1:6379\nRIVET_NATIVE_BIND=127.0.0.1:6380\nRIVET_PASSWORD or RIVET_PASSWORD_FILE\nRIVET_SNAPSHOT=<file> RIVET_SNAPSHOT_SECONDS=60\nRIVET_JOURNAL=<file> RIVET_FSYNC=always|everysec|no\nRIVET_RING_CAPACITY=4096 RIVET_MAX_CLIENTS=4096\nrivet-server --recover-journal <journal> <revision> <new-snapshot>\nTLS: RIVET_TLS_CERT=<chain.pem> RIVET_TLS_KEY=<key.pem> [RIVET_TLS_CLIENT_CA=<roots.pem>]"
             );
             return Ok(());
         }
         Some(_) => return Err(io::Error::other("unknown option; use --help")),
         None => {}
     }
-    serve(config()?, async {
+    let shutdown = async {
         #[cfg(unix)]
         {
             let mut term =
@@ -60,6 +80,26 @@ async fn main() -> io::Result<()> {
         {
             let _ = tokio::signal::ctrl_c().await;
         }
-    })
-    .await
+    };
+    let path = |name| env::var_os(name).map(PathBuf::from);
+    match (
+        path("RIVET_TLS_CERT"),
+        path("RIVET_TLS_KEY"),
+        path("RIVET_TLS_CLIENT_CA"),
+    ) {
+        (None, None, None) => serve(config()?, shutdown).await,
+        (Some(certificate), Some(private_key), client_ca) => {
+            let tls = ServerTls {
+                identity: Identity {
+                    certificate,
+                    private_key,
+                },
+                client_ca,
+            };
+            serve_with_tls(config()?, tls, shutdown).await
+        }
+        _ => Err(io::Error::other(
+            "TLS requires both RIVET_TLS_CERT and RIVET_TLS_KEY",
+        )),
+    }
 }

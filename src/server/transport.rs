@@ -1,5 +1,5 @@
 use super::{
-    Engine, Session,
+    Engine, ServerTls, Session,
     pubsub::{Delivery, Peer},
     wire::{self, Format, Reply},
 };
@@ -7,8 +7,8 @@ use bytes::{BufMut, Bytes, BytesMut};
 use parking_lot::Mutex;
 use std::{future::Future, io, net::SocketAddr, path::PathBuf, sync::Arc, time::Duration};
 use tokio::{
-    io::{AsyncReadExt, AsyncWriteExt},
-    net::{TcpListener, TcpStream},
+    io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt},
+    net::TcpListener,
     sync::{Semaphore, mpsc, watch},
     task::JoinSet,
     time::{self, timeout},
@@ -19,6 +19,8 @@ pub struct Config {
     pub password: Option<Bytes>,
     pub ring_capacity: usize,
     pub snapshot: Option<PathBuf>,
+    pub journal: Option<PathBuf>,
+    pub journal_fsync: super::Fsync,
     pub snapshot_interval: Duration,
     pub max_clients: usize,
 }
@@ -30,6 +32,8 @@ impl Default for Config {
             password: None,
             ring_capacity: 4096,
             snapshot: None,
+            journal: None,
+            journal_fsync: Default::default(),
             snapshot_interval: Duration::from_secs(60),
             max_clients: 4096,
         }
@@ -53,7 +57,29 @@ impl Config {
     }
 }
 pub async fn serve(cfg: Config, shutdown: impl Future<Output = ()>) -> io::Result<()> {
+    listen(cfg, None, shutdown).await
+}
+
+pub async fn serve_with_tls(
+    cfg: Config,
+    tls: ServerTls,
+    shutdown: impl Future<Output = ()>,
+) -> io::Result<()> {
+    listen(cfg, Some(tls), shutdown).await
+}
+
+async fn listen(
+    cfg: Config,
+    tls: Option<ServerTls>,
+    shutdown: impl Future<Output = ()>,
+) -> io::Result<()> {
     cfg.validate()?;
+    let (stop, _) = watch::channel(false);
+    let mut tasks = JoinSet::new();
+    let tls = match tls {
+        Some(settings) => Some(settings.start(stop.subscribe(), &mut tasks).await?),
+        None => None,
+    };
     let db = Arc::new(Mutex::new(Engine::new(&cfg)?));
     let redis = TcpListener::bind(cfg.redis_bind).await?;
     let native = TcpListener::bind(cfg.native_bind).await?;
@@ -64,12 +90,12 @@ pub async fn serve(cfg: Config, shutdown: impl Future<Output = ()>) -> io::Resul
         native.local_addr()?
     );
     let clients = Arc::new(Semaphore::new(cfg.max_clients));
-    let (stop, _) = watch::channel(false);
-    let mut tasks = JoinSet::new();
     let mut id = 0u64;
     let mut expire = time::interval(Duration::from_millis(100));
     expire.set_missed_tick_behavior(time::MissedTickBehavior::Skip);
     let mut save = time::interval(cfg.snapshot_interval);
+    let mut sync = time::interval(Duration::from_secs(1));
+    sync.set_missed_tick_behavior(time::MissedTickBehavior::Skip);
     save.set_missed_tick_behavior(time::MissedTickBehavior::Skip);
     save.tick().await;
     tokio::pin!(shutdown);
@@ -82,6 +108,11 @@ pub async fn serve(cfg: Config, shutdown: impl Future<Output = ()>) -> io::Resul
                 for space in &mut engine.dbs {
                     space.expire_due(now, 128);
                 }
+                engine.commit_journal()?;
+                continue;
+            }
+            _ = sync.tick(), if cfg.journal.is_some() && cfg.journal_fsync == super::Fsync::Everysec => {
+                db.lock().sync_journal()?;
                 continue;
             }
             _ = save.tick(), if cfg.snapshot.is_some() => {
@@ -99,11 +130,28 @@ pub async fn serve(cfg: Config, shutdown: impl Future<Output = ()>) -> io::Resul
             continue;
         };
         let db = db.clone();
-        let shutdown = stop.subscribe();
+        let mut shutdown = stop.subscribe();
+        let tls = tls.as_ref().map(|receiver| receiver.borrow().clone());
         id += 1;
         tasks.spawn(async move {
             let _permit = limit;
-            let _ = connection(conn.0, db, native, id, shutdown).await;
+            let stream = conn.0;
+            if stream.set_nodelay(true).is_err() {
+                return;
+            }
+            if let Some(acceptor) = tls {
+                let handshake = timeout(Duration::from_secs(5), acceptor.accept(stream));
+                tokio::select! {
+                    _ = shutdown.changed() => {}
+                    result = handshake => {
+                        if let Ok(Ok(stream)) = result {
+                            let _ = connection(stream, db, native, id, shutdown).await;
+                        }
+                    }
+                }
+            } else {
+                let _ = connection(stream, db, native, id, shutdown).await;
+            }
         });
     }
     stop.send_replace(true);
@@ -111,21 +159,24 @@ pub async fn serve(cfg: Config, shutdown: impl Future<Output = ()>) -> io::Resul
     if cfg.snapshot.is_some() {
         db.lock().save()?;
     }
+    db.lock().sync_journal()?;
     Ok(())
 }
-async fn write(stream: &mut TcpStream, b: &[u8]) -> io::Result<()> {
-    timeout(Duration::from_secs(5), stream.write_all(b))
-        .await
-        .map_err(io::Error::other)?
+async fn write(stream: &mut (impl AsyncWrite + Unpin), b: &[u8]) -> io::Result<()> {
+    timeout(Duration::from_secs(5), async {
+        stream.write_all(b).await?;
+        stream.flush().await
+    })
+    .await
+    .map_err(io::Error::other)?
 }
 async fn connection(
-    mut stream: TcpStream,
+    mut stream: impl AsyncRead + AsyncWrite + Unpin,
     db: Arc<Mutex<Engine>>,
     native: bool,
     id: u64,
     mut stop: watch::Receiver<bool>,
 ) -> io::Result<()> {
-    stream.set_nodelay(true)?;
     if native {
         let mut magic = [0; 4];
         timeout(Duration::from_secs(5), stream.read_exact(&mut magic))
@@ -144,6 +195,7 @@ async fn connection(
     };
     let mut s = Session {
         id,
+        last_journal: 0,
         db: 0,
         name: None,
         format: if native {
@@ -192,8 +244,9 @@ async fn connection(
                         write(&mut stream, &output).await?;
                         output.clear();
                     }
+                    let deadline = wait.deadline;
                     let timer = async {
-                        match wait.deadline {
+                        match deadline {
                             Some(end) => time::sleep_until(end.into()).await,
                             None => std::future::pending().await,
                         }
@@ -202,14 +255,27 @@ async fn connection(
                     loop {
                         let mut buffer = (&mut input).limit(8192);
                         tokio::select! {
-                            result = &mut wait.response => {
-                                wire::encode(&result.map_err(io::Error::other)?, s.format, &mut output);
+                            result = async {
+                                match &mut wait.response {
+                                    Some(response) => response.await,
+                                    None => std::future::pending().await,
+                                }
+                            } => {
+                                let (reply, revision) = result.map_err(io::Error::other)?;
+                                s.last_journal = s.last_journal.max(revision);
+                                wire::encode(&reply, s.format, &mut output);
                                 break;
                             }
                             _ = &mut timer => {
                                 let mut engine = db.lock();
                                 engine.dbs[s.db].blocked.cancel(id);
-                                let reply = wait.response.try_recv().unwrap_or(wait.empty);
+                                let reply = if let Some(response) = &mut wait.response {
+                                    let (reply, revision) = response.try_recv().unwrap_or((wait.empty, 0));
+                                    s.last_journal = s.last_journal.max(revision);
+                                    reply
+                                } else {
+                                    engine.acknowledgements(s.last_journal)
+                                };
                                 wire::encode(&reply, s.format, &mut output);
                                 break;
                             }
@@ -275,5 +341,8 @@ async fn connection(
         db.unwatch(&mut s);
         db.hub.cleanup(&s.members, s.id);
     }
-    result
+    result?;
+    timeout(Duration::from_secs(5), stream.shutdown())
+        .await
+        .map_err(io::Error::other)?
 }

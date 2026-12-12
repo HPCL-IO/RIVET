@@ -16,11 +16,11 @@ struct Waiter {
     keys: Vec<Bytes>,
     take: Take,
     deadline: Option<Instant>,
-    response: oneshot::Sender<Reply>,
+    response: oneshot::Sender<(Reply, u64)>,
 }
 
 pub(super) struct Waiting {
-    pub response: oneshot::Receiver<Reply>,
+    pub response: Option<oneshot::Receiver<(Reply, u64)>>,
     pub deadline: Option<Instant>,
     pub empty: Reply,
 }
@@ -59,7 +59,7 @@ impl Blocked {
             },
         );
         Waiting {
-            response: rx,
+            response: Some(rx),
             deadline: request.deadline,
             empty,
         }
@@ -94,7 +94,11 @@ impl Blocked {
 }
 
 impl Db {
-    pub fn serve_blocked(&mut self, now: i64) {
+    pub fn serve_blocked(
+        &mut self,
+        now: i64,
+        completed: &mut Vec<(oneshot::Sender<(Reply, u64)>, Reply)>,
+    ) {
         while let Some(key) = self.blocked.ready.pop_front() {
             self.blocked.marked.remove(&key);
             self.expire_key(&key, now);
@@ -125,7 +129,7 @@ impl Db {
                         .map(|result| result.unwrap_or_else(Reply::error))
                         .unwrap_or_else(|| waiter.take.empty())
                 };
-                let _ = waiter.response.send(reply);
+                completed.push((waiter.response, reply));
             }
         }
     }

@@ -45,6 +45,15 @@ impl Engine {
                 self.lastsave
             )
             .unwrap();
+            write!(out, "aof_enabled:{}\r\n", i32::from(self.journal.is_some())).unwrap();
+            if let Some(log) = &self.journal {
+                write!(
+                    out,
+                    "rivet_journal_revision:{}\r\nrivet_journal_synced_revision:{}\r\n",
+                    log.revision, log.synced
+                )
+                .unwrap();
+            }
         }
         if include(b"replication") {
             out.push_str("# Replication\r\nrole:master\r\nconnected_slaves:0\r\n");

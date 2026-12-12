@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use std::{
     fs::File,
     io::{self, BufReader, BufWriter, Read, Write},
-    path::Path,
+    path::{Path, PathBuf},
 };
 
 #[derive(Serialize, Deserialize)]
@@ -16,20 +16,54 @@ struct Row {
     expires: Option<i64>,
 }
 const HEADER: &[u8] = b"RIVETDB\x01";
-pub(super) fn lock(path: &Path) -> io::Result<File> {
+fn lock_path(path: &Path) -> PathBuf {
     let mut name = path.as_os_str().to_owned();
     name.push(".lock");
+    name.into()
+}
+pub(super) fn separate(snapshot: &Path, journal: &Path) -> io::Result<()> {
+    fn resolve(path: &Path) -> io::Result<PathBuf> {
+        match path.canonicalize() {
+            Ok(path) => Ok(path),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(parent(path).canonicalize()?.join(
+                path.file_name()
+                    .ok_or_else(|| invalid("invalid persistence path"))?,
+            )),
+            Err(e) => Err(e),
+        }
+    }
+    fn same(a: &Path, b: &Path) -> bool {
+        #[cfg(windows)]
+        {
+            a.to_string_lossy().to_lowercase() == b.to_string_lossy().to_lowercase()
+        }
+        #[cfg(not(windows))]
+        {
+            a == b
+        }
+    }
+    let log = [resolve(journal)?, resolve(&lock_path(journal))?];
+    for file in [resolve(snapshot)?, resolve(&lock_path(snapshot))?] {
+        if log.iter().any(|j| same(j, &file)) {
+            return Err(invalid(
+                "journal and snapshot require distinct data and lock files",
+            ));
+        }
+    }
+    Ok(())
+}
+pub(super) fn lock(path: &Path) -> io::Result<File> {
     let file = File::options()
         .read(true)
         .write(true)
         .create(true)
         .truncate(false)
-        .open(name)?;
+        .open(lock_path(path))?;
     file.try_lock()
         .map_err(|e| io::Error::other(format!("cannot lock snapshot {}: {e}", path.display())))?;
     Ok(file)
 }
-fn codec() -> impl Options {
+pub(super) fn codec() -> impl Options {
     bincode::DefaultOptions::new()
         .with_fixint_encoding()
         .with_limit(256 * 1024 * 1024)
@@ -39,10 +73,25 @@ fn invalid(e: impl std::fmt::Display) -> io::Error {
 }
 pub(super) fn save(path: &Path, engine: &mut Engine) -> io::Result<()> {
     let now = engine.now();
-    let parent = path
-        .parent()
+    write_snapshot(path, engine, now, true)
+}
+pub(super) fn parent(path: &Path) -> &Path {
+    path.parent()
         .filter(|p| !p.as_os_str().is_empty())
-        .unwrap_or(Path::new("."));
+        .unwrap_or(Path::new("."))
+}
+pub(super) fn sync_directory(_parent: &Path) -> io::Result<()> {
+    #[cfg(unix)]
+    File::open(_parent)?.sync_all()?;
+    Ok(())
+}
+pub(super) fn write_snapshot(
+    path: &Path,
+    engine: &mut Engine,
+    now: i64,
+    replace: bool,
+) -> io::Result<()> {
+    let parent = parent(path);
     let mut tmp = tempfile::NamedTempFile::new_in(parent)?;
     {
         let mut out = BufWriter::new(&mut tmp);
@@ -66,9 +115,13 @@ pub(super) fn save(path: &Path, engine: &mut Engine) -> io::Result<()> {
         out.flush()?;
     }
     tmp.as_file().sync_all()?;
-    tmp.persist(path).map_err(|e| e.error)?;
-    #[cfg(unix)]
-    File::open(parent)?.sync_all()?;
+    if replace {
+        tmp.persist(path)
+    } else {
+        tmp.persist_noclobber(path)
+    }
+    .map_err(|e| e.error)?;
+    sync_directory(parent)?;
     engine.lastsave = now / 1000;
     Ok(())
 }

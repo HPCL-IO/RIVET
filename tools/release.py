@@ -108,7 +108,7 @@ def main():
     notice = notices()
     docs = {"SERVER.md": (ROOT / "SERVER.md").read_bytes(), "LICENSE": (ROOT / "LICENSE").read_bytes(), "THIRD-PARTY-NOTICES.txt": notice}
     sources = {f"rivet/{f.relative_to(ROOT).as_posix()}": f.read_bytes()
-               for folder in ("src", "examples", "tests", "benches", "tools", "deploy")
+               for folder in ("src", "examples", "tests", "benches", "tools", "deploy", "bindings")
                for f in (ROOT / folder).rglob("*") if f.is_file() and "__pycache__" not in f.parts}
     for f in [".gitignore", "Cargo.toml", "Cargo.lock", "LIBRARY.md", "LICENSE", "README.md", "SERVER.md"]:
         sources["rivet/" + f] = (ROOT / f).read_bytes()
@@ -116,6 +116,7 @@ def main():
     for item in (ROOT / "deploy").iterdir():
         docs[item.name] = item.read_bytes()
     docs["tools/migrate.py"] = (ROOT / "tools/migrate.py").read_bytes()
+    docs["tools/backup.py"] = (ROOT / "tools/backup.py").read_bytes()
     windows = {n + ".exe": (a.windows / (n + ".exe")).read_bytes() for n in ("rivet-server", "rivet-cli")}
     linux = {n: (a.linux / n).read_bytes() for n in ("rivet-server", "rivet-cli")}
     zipped(a.out / (prefix + "-windows-x64.zip"), windows | docs)

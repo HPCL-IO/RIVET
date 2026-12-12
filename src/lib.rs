@@ -17,6 +17,8 @@ pub mod client;
 pub mod protocol;
 #[cfg(feature = "server")]
 pub mod server;
+#[cfg(any(feature = "server", feature = "client"))]
+pub mod tls;
 
 pub type Revision = u64;
 
