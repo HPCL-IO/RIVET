@@ -2,17 +2,19 @@
 
 import argparse
 import asyncio
-from contextlib import ExitStack, contextmanager
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import base64
 import json
 import os
-from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import threading
 import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack, contextmanager
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 
 import redis
 from verify_network import port, process, wait_for
@@ -253,6 +255,78 @@ def verify(args):
         )
 
 
+def destination_arguments(parser):
+    parser.add_argument("--postgres", default="docker.io/library/postgres:19.0-trixie")
+    parser.add_argument("--nats", default="mirror.gcr.io/library/nats:2.11-alpine")
+    parser.add_argument("--kafka", default="mirror.gcr.io/apache/kafka:4.0.1")
+
+
+def checkpoint_election(stack, runtime, images, root, secret, original):
+    destinations = {
+        kind: destination(kind, stack, images, runtime)
+        for kind in ("webhook", "postgres", "kafka", "nats")
+    }
+
+    def deliver(alternate=None):
+        def send(item):
+            kind, (target, _) = item
+            command = [
+                sys.executable,
+                ROOT / "tools/cdc.py",
+                kind,
+                "--checkpoint",
+                root / f"{kind}.sqlite",
+                "--source",
+                "sentinel",
+                "--once",
+                "--timeout",
+                "8",
+                "--port",
+                str(original),
+            ]
+            if alternate is not None:
+                command.extend(["--alternate", f"127.0.0.1:{alternate}"])
+            env = dict(os.environ, RIVET_CDC_PASSWORD=secret, RIVET_CDC_TARGET=target)
+            subprocess.run(command, env=env, check=True, timeout=45)
+
+        with ThreadPoolExecutor(len(destinations)) as pool:
+            list(pool.map(send, destinations.items()))
+
+    deliver()
+
+    def resume(promoted):
+        for _ in range(3):
+            deliver(promoted)
+        previous = None
+        for kind, (_, read_records) in destinations.items():
+            records = read_records()
+            assert [r["kind"] for r in records] == [
+                "snapshot_begin",
+                "snapshot_end",
+                "put",
+                "put",
+            ], kind
+            assert [base64.b64decode(r["key"]) for r in records[2:]] == [
+                b"acknowledged",
+                b"after-failover",
+            ], kind
+            assert [base64.b64decode(r["value"]["bytes"]) for r in records[2:]] == [
+                b"present",
+                b"yes",
+            ], kind
+            assert len({r["id"] for r in records}) == 4, kind
+            assert records[-2]["epoch"] != records[-1]["epoch"], kind
+            assert records[-2]["revision"] + 1 == records[-1]["revision"], kind
+            if previous is not None:
+                assert records == previous, kind
+            previous = records
+            print(
+                f"{kind}: identical deliveries across Sentinel promotion and connector restarts"
+            )
+
+    return resume
+
+
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--server", type=Path, required=True)
@@ -260,7 +334,5 @@ if __name__ == "__main__":
         "--sink", choices=["webhook", "postgres", "kafka", "nats"], required=True
     )
     p.add_argument("--runtime", default="podman")
-    p.add_argument("--postgres", default="docker.io/library/postgres:19.0-trixie")
-    p.add_argument("--nats", default="mirror.gcr.io/library/nats:2.11-alpine")
-    p.add_argument("--kafka", default="mirror.gcr.io/apache/kafka:4.0.1")
+    destination_arguments(p)
     verify(p.parse_args())

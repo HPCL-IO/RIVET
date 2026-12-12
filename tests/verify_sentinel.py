@@ -1,40 +1,48 @@
 """Fail over three RIVET processes through three stock Redis Sentinels in one isolated pod."""
 import argparse
-from contextlib import ExitStack
 import os
-from pathlib import Path
 import secrets
 import subprocess
 import tempfile
+from contextlib import ExitStack
+from pathlib import Path
 
 import redis
+from verify_cdc import checkpoint_election, destination_arguments
+from verify_network import port as free_port
 from verify_network import wait_for
 
 
-def verify(runtime, image, reference, root):
+def verify(runtime, image, reference, root, cdc=None):
     pod = "rivet-sentinel-" + secrets.token_hex(5)
     secret = secrets.token_hex(20)
     env = dict(os.environ, RIVET_PASSWORD=secret)
     def cli(*args):
         return subprocess.check_output([runtime, *map(str, args)], text=True, env=env).strip()
-    listeners = (6379, 6381, 6383, 26379)
-    ports = [arg for p in listeners for arg in ("-p", f"127.0.0.1::{p}")]
+    listeners = (6379, 6381, 6383, 26379, 26380, 26381)
+    published = (*listeners, 6380, 6382, 6384) if cdc else listeners
+    native_host = "0.0.0.0" if cdc else "127.0.0.1"
+    addresses = {}
+    for listener in published:
+        selected = free_port()
+        while selected in addresses.values():
+            selected = free_port()
+        addresses[listener] = selected
+    ports = [arg for listener, host in addresses.items() for arg in ("-p", f"127.0.0.1:{host}:{listener}")]
     cli("pod", "create", "--name", pod, *ports)
     try:
-        infra = cli("pod", "inspect", "--format", "{{.InfraContainerID}}", pod)
         nodes = {}
         for index, port in enumerate(listeners[:3]):
             name = f"{pod}-r{index}"
             directory = root / f"node{index}"
             directory.mkdir()
             settings = ["-e", "RIVET_PASSWORD", "-e", f"RIVET_REDIS_BIND=0.0.0.0:{port}",
-                        "-e", f"RIVET_NATIVE_BIND=127.0.0.1:{port+1}", "-e", "RIVET_CONFIG=/state/runtime.conf",
+                        "-e", f"RIVET_NATIVE_BIND={native_host}:{port+1}", "-e", "RIVET_CONFIG=/state/runtime.conf",
                         "-e", "RIVET_JOURNAL=/state/data.journal"]
             if index:
                 settings.extend(("-e", "RIVET_REPLICAOF=127.0.0.1:6379"))
             cli("run", "-d", "--name", name, "--pod", pod, *settings, "-v", f"{directory}:/state", image)
             nodes[port] = name
-        addresses = {port: int(cli("port", infra, f"{port}/tcp").split(":")[-1]) for port in listeners}
         for i in range(3):
             path = root / f"sentinel{i}"
             path.mkdir()
@@ -53,11 +61,13 @@ def verify(runtime, image, reference, root):
             cli("run", "-d", "--name", f"{pod}-s{i}", "--pod", pod, "-v", f"{path}:/conf",
                 "--entrypoint", "redis-server", reference, "/conf/sentinel.conf", "--sentinel")
         with ExitStack() as stack:
-            clients = {p: stack.enter_context(redis.Redis(port=addresses[p], password=secret, protocol=2,
+            clients = {p: stack.enter_context(redis.Redis(host="127.0.0.1", port=addresses[p], password=secret, protocol=2,
                                                           socket_timeout=5)) for p in listeners}
             sentinel = clients[26379]
             wait_for(lambda: len(sentinel.sentinel_slaves("cluster")) == 2 and
                      len(sentinel.sentinel_sentinels("cluster")) == 2, seconds=55)
+            wait_for(lambda: all(clients[p].ping() for p in listeners[:3]), seconds=25)
+            resume = checkpoint_election(stack, runtime, cdc, root, secret, addresses[6380]) if cdc else None
             primary = clients[6379]
             baseline = primary.execute_command("RVREV")
             prior = primary.execute_command("RVREPL", "JOURNAL")
@@ -67,14 +77,21 @@ def verify(runtime, image, reference, root):
             checkpoints = primary.execute_command("RVREPL", "JOURNAL", *prior)
             old_events = primary.execute_command("RVCHANGES", *baseline, 10)
             cli("kill", nodes[6379])
-            def leader():
-                addr = sentinel.sentinel_get_master_addr_by_name("cluster")
-                return int(addr[1]) if addr and int(addr[1]) != 6379 else None
-            wait_for(leader, seconds=60)
-            promoted_port = leader()
+            promoted_port = None
+
+            def elected_primary():
+                nonlocal promoted_port
+                votes = [clients[p].sentinel_get_master_addr_by_name("cluster") for p in listeners[3:]]
+                for candidate in (6381, 6383):
+                    count = sum(1 for addr in votes if addr and int(addr[1]) == candidate)
+                    if count >= 2 and clients[candidate].info("replication")["role"] == "master":
+                        promoted_port = candidate
+                        return True
+                return False
+
+            wait_for(elected_primary, seconds=60)
             remaining = next(p for p in (6381, 6383) if p != promoted_port)
             promoted = clients[promoted_port]
-            wait_for(lambda: promoted.info("replication")["role"] == "master")
             assert promoted.get("acknowledged") == b"present"
             carried = promoted.execute_command("RVREPL", "JOURNAL", *prior)
             assert carried[0] != prior[0] and carried[1:] == checkpoints[1:]
@@ -96,6 +113,8 @@ def verify(runtime, image, reference, root):
             assert first[1] == carried[1] + 1
             assert first[2][2] == [[0, b"after-failover", b"string", b"yes", None]]
             wait_for(lambda: clients[remaining].get("after-failover") == b"yes", seconds=35)
+            if resume is not None:
+                resume(addresses[promoted_port + 1])
             cli("start", nodes[6379])
             wait_for(lambda: clients[6379].get("after-failover") == b"yes", seconds=45)
             assert promoted.wait(2, 5000) == 2
@@ -106,7 +125,7 @@ def verify(runtime, image, reference, root):
             assert promoted.get("after-failover") == b"yes"
         print(f"{reference}: three Sentinels elected a new primary, reparented both replicas and preserved the promoted role across restart")
     except Exception:
-        for suffix in ("s0", "r0", "r1", "r2"):
+        for suffix in ("s0", "s1", "s2", "r0", "r1", "r2"):
             subprocess.run([runtime, "logs", "--tail", "18", f"{pod}-{suffix}"], check=False)
         raise
     finally:
@@ -118,6 +137,8 @@ if __name__ == "__main__":
     parser.add_argument("--runtime", default="podman")
     parser.add_argument("--rivet-image", required=True)
     parser.add_argument("--sentinel-image", default="docker.io/library/redis:8.10")
+    parser.add_argument("--cdc", action="store_true", help="verify all four CDC sinks across the Sentinel election")
+    destination_arguments(parser)
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as tmp:
-        verify(args.runtime, args.rivet_image, args.sentinel_image, Path(tmp))
+        verify(args.runtime, args.rivet_image, args.sentinel_image, Path(tmp), args if args.cdc else None)
