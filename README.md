@@ -269,6 +269,7 @@ The [library guide](LIBRARY.md) covers concurrency, retention, `io_uring` wakeup
 | [Library guide](LIBRARY.md) | Embedded table, cargo features, concurrency and retention, `io_uring` wakeups, HTTP adapter |
 | [Network gateways](gateway/README.md) | HTTP/OpenAPI, WebSocket, gRPC, memcached TCP, web console and telemetry |
 | [Verification results](VERIFICATION.md) | Upstream Redis functional tests, reference versions and benchmark conditions |
+| [Release candidate notes](RELEASE_NOTES.md) | Implementation decisions, deployment boundaries and external verification |
 | [Releases](https://github.com/HPCL-IO/RIVET/releases) | Binaries for Linux and Windows, the OCI image and checksums |
 
 ## Development

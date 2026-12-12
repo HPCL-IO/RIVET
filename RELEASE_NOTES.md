@@ -1,0 +1,29 @@
+# RIVET 0.3.0-rc.1
+
+This release candidate extends the embedded library, network server and deployment tools. The [server guide](SERVER.md) lists commands and configuration. The [verification report](VERIFICATION.md) records reference versions, upstream pass rates and measured workloads.
+
+## Implementation decisions
+
+- Keep RESP2, RESP3 and RVT/1 on the same data engine. Preserve the existing native opcodes and use named requests for the expanded command set. Ship RVT/1 clients for Python, Go, Node.js and Java and linkable C libraries for Windows and Linux.
+- Keep Redis data semantics for ordinary commands. Expose stronger guarantees explicitly through revision guards, fenced leases and rollback transactions. Track collection members separately so consumers can request changes since a revision.
+- Use shared persistent indexes for forkless snapshots, a framed effect journal for revision recovery and content-addressed chunks for incremental S3 backup. Use XChaCha20-Poly1305 for configured at-rest encryption. Spill eligible large payloads into immutable SSD segments and bound the resident read cache.
+- Keep asynchronous replicas and Sentinel failover available for familiar deployments. Use etcd Raft for the optional quorum endpoint and dedicated CRDT commands for independently writable regions. The embedded replica serves local reads from replicated state.
+- Use 16,384 Redis hash slots. In one process, independently locked workers coordinate multi-owner operations in a fixed order. Across hosts, each owner keeps its data on a local volume and etcd records one decision for all participants. Cross-owner Lua accesses its declared keys.
+- Use compact arrays or packed bytes for small collections. Apply each configured eviction policy to eligible keys and use exact access counters for LFU. Keep client tracking, revision validation and cache-fill leases available separately.
+- Index HASH and JSON documents for text, tag, numeric and exact vector queries. Use a separate HNSW graph for approximate nearest-neighbor queries on vector sets. Keep schemas in durable catalog storage and rebuild search indexes from documents on recovery.
+- Support Lua libraries, sandboxed Wasm callbacks, durable change triggers and registered Rust extension types. Store command effects in the same journal as ordinary writes.
+- Keep tenant ACLs, quotas and storage independent. Scope CDC checkpoints by source, database, filter and destination. Advance a checkpoint after delivery acknowledgment and preserve event identity on retry.
+- Keep HTTP/OpenAPI, WebSocket, gRPC, the browser console and memcached TCP in optional gateways. Export native request metrics and OTLP traces without keys or arguments. Linux socket I/O can use io_uring. A Unix upgrade transfers listeners and state and forwards established sessions until their clients disconnect.
+- Use a distinct local release-candidate version. Each distribution records its source revision. Verify the checksums, launch the packaged binaries and link a C application against the packaged library before distribution.
+
+## Deployment boundaries
+
+- The official Redis Tcl results and the command-level differential tests measure different workloads. Consult the per-unit report before selecting a deployment for a particular Redis application.
+- Search operates on the local worker's documents. The SSD tier covers large strings, bitmap payloads, list elements and registered extension payloads. Indexes and other collection data remain resident.
+- A retained cursor can cross a promotion along a shared history. A divergent branch or an expired retention window requires a new snapshot. Consumers should handle repeat delivery after an acknowledgment or checkpoint failure.
+- Network-shard and quorum transactions have explicit key, image and request-size limits. Stock cluster clients can enforce a single slot before sending a command. A direct RESP connection can submit cross-owner operations. [Network shard guide](ha/SHARDING.md) · [Quorum guide](ha/README.md)
+- Root replication covers the primary namespace. Tenant storage has separate journals and backups. Native snapshots preserve linked time-series rules. Redis RDB import rejects unsupported producer-deduplication and unowned-pending stream metadata.
+
+## External verification and publication
+
+Installing, starting and stopping a real Windows service through the Service Control Manager requires an elevated Windows session. The repository includes the [privileged lifecycle check](tests/verify_windows_service.ps1) and a Windows CI step. The local candidate and its verification report can be distributed independently of the previously published v0.2.0 release.
