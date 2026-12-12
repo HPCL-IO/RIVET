@@ -4,6 +4,8 @@ Four single-thread Redis Benchmark 8.10.5 processes used two connections each. T
 
 Each operation ran in six balanced rounds against RC3, the minimal C ABI server, Redis, Valkey, Dragonfly and the strongest extra peer configuration from the original selection. After every timed interval the harness read all values in the keyspace. SET changed previously seeded marker bytes to the independently verified stock payload. The reported latency interval gives the medians of the lowest and highest client p99 in each round. CPU percentages use one logical core as 100%. [Scheduling, core and network controls](../RYZEN_LOOPBACK.md)
 
+Run `python tools/check_independent_clients.py` from the repository root to recompute all six comparisons. The checker uses the total number of commands and the last process exit for each interval. It verifies the four recorded CPU assignments, seeds, client counts, p99 ranges, keyspace readback, release digest and round order. The minimal server is a diagnostic and is excluded from the peer ranking. [Checker](../../tools/check_independent_clients.py)
+
 ## P1 on private loopback
 
 Each operation ran 400,000 requests over 65,536 preloaded keys. [Full samples and all four client rows](../results/ryzen-7945hx/independent-clients/four-process-private-p1.json)

@@ -22,6 +22,15 @@ def identity(server):
     return server["sha256"], server["version"], server["environment"]
 
 
+def check_order(order, servers):
+    n = len(servers)
+    require(len(order) == n and all(len(row) == n and set(row) == set(servers) for row in order),
+            "incomplete round order")
+    require(all(len(set(column)) == n for column in zip(*order)), "unbalanced run positions")
+    pairs = {pair for row in order for pair in zip(row, row[1:])}
+    require(len(pairs) == n * (n - 1), "unbalanced adjacent runs")
+
+
 def check_workload(data, depth, release_sha):
     requests, keys, size = WORKLOADS[depth]
     settings = dict(pipeline=depth, requests=requests, rounds=6, keys=keys, value_bytes=size,
@@ -41,10 +50,7 @@ def check_workload(data, depth, release_sha):
             "peer executable mismatch")
     require(servers["Candidate"]["sha256"] == release_sha, "candidate SHA-256 mismatch")
     order = data["round_order"]
-    require(len(order) == 6 and all(len(row) == 6 and set(row) == set(servers) for row in order),
-            "incomplete round order")
-    require(all(len(set(column)) == 6 for column in zip(*order)), "unbalanced run positions")
-    require(len({pair for row in order for pair in zip(row, row[1:])}) == 30, "unbalanced adjacent runs")
+    check_order(order, servers)
     require(all(len(s["runs"]) == 6 for s in servers.values()), "incomplete server runs")
     end = None
     for i, row in enumerate(order):
