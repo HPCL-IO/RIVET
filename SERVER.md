@@ -268,6 +268,10 @@ JSON documents support legacy paths beginning with a dot and JSONPath expression
 
 RedisJSON documents can be transferred live or through object dumps. The RDB reader accepts the RedisJSON version 3 textual representation and version 4 CBOR, including typed numeric arrays. The writer emits version 3 JSON module objects.
 
+### Bloom filters
+
+`BF.RESERVE` and `BF.INSERT` configure the false-positive rate, capacity and expansion factor. `BF.ADD`, `BF.MADD`, `BF.EXISTS`, `BF.MEXISTS`, `BF.CARD` and `BF.INFO` work on scalable or fixed filters. The server uses 64-bit Murmur double hashing and a persistent bit vector. Redis module version 4 object dumps and incremental `BF.SCANDUMP`/`BF.LOADCHUNK` transfers preserve the bits and per-filter counts. Native snapshots, the journal and live migration support these filters.
+
 ### Time series
 
 Use `TS.ADD`, `TS.MADD`, `TS.INCRBY` and `TS.DECRBY` to record timestamped samples. `TS.CREATE` and `TS.ALTER` configure labels, retention, duplicate policy and thresholds for ignoring nearly equal consecutive samples. `TS.CREATERULE` aggregates completed time buckets into a destination series. `LATEST` includes the open bucket. `TS.QUERYINDEX`, `TS.MGET`, `TS.MRANGE` and `TS.MREVRANGE` select series through indexed label predicates. Multi-range queries support grouping and reducers. Element revisions use decimal millisecond timestamps.

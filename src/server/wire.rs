@@ -319,7 +319,17 @@ commands!(
     Rvtrigger,
     Rvext,
     RvextRo = "RVEXT_RO",
-    Rvextension
+    Rvextension,
+    Bfreserve = "BF.RESERVE",
+    Bfadd = "BF.ADD",
+    Bfmadd = "BF.MADD",
+    Bfexists = "BF.EXISTS",
+    Bfmexists = "BF.MEXISTS",
+    Bfinsert = "BF.INSERT",
+    Bfcard = "BF.CARD",
+    Bfinfo = "BF.INFO",
+    Bfscandump = "BF.SCANDUMP",
+    Bfloadchunk = "BF.LOADCHUNK"
 );
 #[derive(Clone, Debug)]
 pub struct Request {

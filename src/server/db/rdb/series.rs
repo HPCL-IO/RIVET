@@ -2,42 +2,7 @@ use super::*;
 use crate::server::db::series::{Policy, Series, gorilla::Chunk};
 
 pub(super) const MODULE: u64 = 0x4d20c1f9360f1008;
-fn uint(w: &mut impl Write, n: u64) -> io::Result<()> {
-    w.write_all(&[2])?;
-    if n > u32::MAX as u64 {
-        w.write_all(&[129])?;
-        w.write_all(&n.to_be_bytes())
-    } else {
-        write_len(w, n as usize)
-    }
-}
-fn bytes(w: &mut impl Write, b: &[u8]) -> io::Result<()> {
-    w.write_all(&[5])?;
-    write_string(w, b)
-}
-fn double(w: &mut impl Write, v: f64) -> io::Result<()> {
-    w.write_all(&[4])?;
-    w.write_all(&v.to_le_bytes())
-}
-fn ty(r: &mut Reader<impl Read>, expected: u8) -> io::Result<()> {
-    if r.byte()? != expected {
-        Err(invalid("wrong time-series module field type"))
-    } else {
-        Ok(())
-    }
-}
-fn u(r: &mut Reader<impl Read>) -> io::Result<u64> {
-    ty(r, 2)?;
-    Ok(r.len()? as u64)
-}
-fn b(r: &mut Reader<impl Read>) -> io::Result<Bytes> {
-    ty(r, 5)?;
-    r.string()
-}
-fn f(r: &mut Reader<impl Read>) -> io::Result<f64> {
-    ty(r, 4)?;
-    Ok(f64::from_le_bytes(r.fixed()?))
-}
+use super::module::*;
 fn nonnegative(n: u64) -> io::Result<i64> {
     i64::try_from(n).map_err(invalid)
 }

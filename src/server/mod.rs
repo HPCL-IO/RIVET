@@ -894,6 +894,12 @@ fn bounds(op: Op) -> (usize, usize) {
         Xdelex => (4, any),
         Rvelemrev => (2, 2),
         Tscreate | Tsalter | Tsqueryindex => (1, any),
+        Bfreserve | Bfinsert => (3, any),
+        Bfadd | Bfexists | Bfscandump => (2, 2),
+        Bfmadd | Bfmexists => (2, any),
+        Bfcard => (1, 1),
+        Bfinfo => (1, 2),
+        Bfloadchunk => (3, 3),
         Tsget | Tsinfo => (1, 2),
         Tsadd | Tsmadd | Tsrange | Tsrevrange => (3, any),
         Tsincrby | Tsdecrby | Tsmget => (2, any),
@@ -1093,6 +1099,11 @@ fn read_only(op: Op) -> bool {
             | Rvrev
             | Rvget
             | Tsget
+            | Bfexists
+            | Bfmexists
+            | Bfcard
+            | Bfinfo
+            | Bfscandump
             | Tsrange
             | Tsrevrange
             | Tsinfo
