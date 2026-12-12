@@ -556,7 +556,7 @@ async fn connection(
             #[cfg(unix)]
             if can_park
                 && let (Some(links), Some(phase)) = (&links, &mut phase)
-                && let Some(parked) = links.park(phase, &s, endpoint.name.clone()).await?
+                && let Some(parked) = links.park(phase, &s, endpoint.name.clone()).await
             {
                 let mut pending = Vec::new();
                 while let Ok(delivery) = pushes.try_recv() {
