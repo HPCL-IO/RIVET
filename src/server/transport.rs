@@ -10,7 +10,7 @@ use std::ops::{Deref, DerefMut};
 use std::{future::Future, io, net::SocketAddr, path::PathBuf, sync::Arc, time::Duration};
 use tokio::{
     io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt},
-    sync::{Semaphore, mpsc, watch},
+    sync::{Notify, Semaphore, mpsc, watch},
     task::JoinSet,
     time::{self, timeout},
 };
@@ -21,6 +21,7 @@ pub struct Config {
     pub tier_min_bytes: usize,
     pub tier_hot_bytes: usize,
     pub uring_network: bool,
+    pub network_poll: Duration,
     pub extensions: super::extensions::Extensions,
     pub tenants_file: Option<PathBuf>,
     pub replica: super::ReplicaConfig,
@@ -45,6 +46,7 @@ impl Default for Config {
             tier_min_bytes: 256 << 10,
             tier_hot_bytes: 16 << 20,
             uring_network: false,
+            network_poll: Duration::ZERO,
             observability: Default::default(),
             tenants_file: None,
             extensions: Default::default(),
@@ -124,6 +126,20 @@ pub(super) async fn listen_router(
 ) -> io::Result<()> {
     let (stop, _) = watch::channel(false);
     let mut tasks = JoinSet::new();
+    let activity = if !cfg.network_poll.is_zero()
+        && tokio::runtime::Handle::current().runtime_flavor()
+            == tokio::runtime::RuntimeFlavor::CurrentThread
+    {
+        let activity = Arc::new(Notify::new());
+        tasks.spawn(poll_after_io(
+            activity.clone(),
+            cfg.network_poll,
+            stop.subscribe(),
+        ));
+        Some(activity)
+    } else {
+        None
+    };
     let tls = match tls {
         Some(settings) => Some(settings.start(stop.subscribe(), &mut tasks).await?),
         None => None,
@@ -147,8 +163,13 @@ pub(super) async fn listen_router(
     if let Some(links) = &handoff.links {
         for (stream, seed) in links.restore(cfg.max_clients).await? {
             let (registered, rx) = tokio::sync::oneshot::channel();
-            let mut client =
-                Client::new(seed.format == Format::Native, seed.id, seed.addr, &handoff);
+            let mut client = Client::new(
+                seed.format == Format::Native,
+                seed.id,
+                seed.addr,
+                &handoff,
+                activity.clone(),
+            );
             id = id.max(seed.id);
             client.restore = Some(super::handoff::sessions::Restore {
                 seed,
@@ -245,7 +266,7 @@ pub(super) async fn listen_router(
         let mut shutdown = stop.subscribe();
         let tls = tls.as_ref().map(|receiver| receiver.borrow().clone());
         id += 1;
-        let client = Client::new(native, id, conn.1, &handoff);
+        let client = Client::new(native, id, conn.1, &handoff, activity.clone());
         tasks.spawn(async move {
             let _permit = limit;
             let stream = conn.0;
@@ -473,7 +494,30 @@ async fn write(stream: &mut (impl AsyncWrite + Unpin), b: &[u8]) -> io::Result<(
     .await
     .map_err(io::Error::other)?
 }
+// Yielding to the single-threaded scheduler polls all ready sockets and timers.
+// Between bursts the task parks and consumes no CPU.
+async fn poll_after_io(activity: Arc<Notify>, budget: Duration, mut stop: watch::Receiver<bool>) {
+    loop {
+        tokio::select! {
+            _ = stop.changed() => return,
+            _ = activity.notified() => {}
+        }
+        let mut since = std::time::Instant::now();
+        while since.elapsed() < budget {
+            tokio::select! {
+                biased;
+                _ = activity.notified() => since = std::time::Instant::now(),
+                _ = tokio::task::yield_now() => {}
+            }
+            if *stop.borrow() {
+                return;
+            }
+        }
+    }
+}
+
 struct Client {
+    activity: Option<Arc<Notify>>,
     native: bool,
     id: u64,
     addr: SocketAddr,
@@ -483,8 +527,15 @@ struct Client {
     restore: Option<super::handoff::sessions::Restore>,
 }
 impl Client {
-    fn new(native: bool, id: u64, addr: SocketAddr, _handoff: &super::handoff::Control) -> Self {
+    fn new(
+        native: bool,
+        id: u64,
+        addr: SocketAddr,
+        _handoff: &super::handoff::Control,
+        activity: Option<Arc<Notify>>,
+    ) -> Self {
         Self {
+            activity,
             native,
             id,
             addr,
@@ -879,6 +930,9 @@ async fn connection(
                 }
                 count = stream.read_buf(&mut read_buffer) => {
                     if count? == 0 { break; }
+                    if let Some(activity) = &client.activity {
+                        activity.notify_one();
+                    }
                 }
             }
         }
