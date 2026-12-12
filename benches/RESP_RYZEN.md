@@ -770,3 +770,26 @@ After each timed sample the driver held eight additional sockets open, sent PING
 | Predecessor | 8, 8 | 0 | 18 |
 
 [P1 samples](results/ryzen-7945hx/epoll-acf417a3-p1.json) · [P16 samples](results/ryzen-7945hx/epoll-acf417a3-p16.json) · [P64 samples](results/ryzen-7945hx/epoll-acf417a3-p64.json)
+
+## Additional builds from the RC3 source
+
+RC3 was compared with 2d7f6d61 (cache write eligibility within the current locked batch), 7098e96e (reuse matching field boundaries in a pipeline) and a linker-ordered build. Every participant ran on a dedicated single worker with 300 µs bounded polling. The four balanced rounds at each depth put each build in every position once. Each GET and SET used the same number of requests, sizes and connection count as the corresponding main release workload.
+
+| Depth | Build | SET/s | GET/s | p99 SET/GET (ms) | SET/GET change from RC3 |
+|---:|---|---:|---:|---:|---:|
+| 1 | RC3 | 43,113 | 43,392 | 0.275 / 0.275 | reference |
+| 1 | Batch write eligibility | 43,816 | 43,466 | 0.271 / 0.271 | +1.6%/+0.2% |
+| 1 | Validated field boundaries | 42,257 | 41,797 | 0.279 / 0.283 | -2.0%/-3.7% |
+| 1 | Linker ordering | 42,951 | 42,868 | 0.279 / 0.279 | -0.4%/-1.2% |
+| 16 | RC3 | 556,773 | 668,227 | 0.335 / 0.283 | reference |
+| 16 | Batch write eligibility | 535,621 | 649,550 | 0.355 / 0.287 | -3.8%/-2.8% |
+| 16 | Validated field boundaries | 539,976 | 649,592 | 0.351 / 0.291 | -3.0%/-2.8% |
+| 16 | Linker ordering | 540,819 | 668,896 | 0.327 / 0.279 | -2.9%/+0.1% |
+| 64 | RC3 | 1,479,983 | 1,557,772 | 0.487 / 0.471 | reference |
+| 64 | Batch write eligibility | 1,543,299 | 1,605,205 | 0.439 / 0.463 | +4.3%/+3.0% |
+| 64 | Validated field boundaries | 1,541,022 | 1,565,016 | 0.447 / 0.479 | +4.1%/+0.5% |
+| 64 | Linker ordering | 1,513,542 | 1,536,284 | 0.443 / 0.511 | +2.3%/-1.4% |
+
+Reusing write eligibility increased both P64 medians and reduced both P16 medians in this comparison. Results for the other two builds also depended on workload depth.
+
+[P1 samples](results/ryzen-7945hx/applications-rc3-p1.json) · [P16 samples](results/ryzen-7945hx/applications-rc3-p16.json) · [P64 samples](results/ryzen-7945hx/applications-rc3-p64.json)
