@@ -2,6 +2,10 @@ use super::keys::{Access, Begin, Find};
 
 pub(super) fn categories(name: &str) -> &'static [&'static str] {
     match name {
+        "cf.exists" | "cf.mexists" | "cf.count" | "cf.info" | "cf.scandump" => &["cuckoo", "read"],
+        n if n.starts_with("cf.") => &["cuckoo", "write"],
+        "topk.query" | "topk.count" | "topk.info" | "topk.list" => &["topk", "read"],
+        n if n.starts_with("topk.") => &["topk", "write"],
         "cms.info" | "cms.query" => &["cms", "read"],
         n if n.starts_with("cms.") => &["cms", "write"],
         "bf.exists" | "bf.mexists" | "bf.card" | "bf.info" | "bf.scandump" => &["bloom", "read"],
@@ -184,6 +188,14 @@ pub(super) fn specs(name: &str) -> &'static [(Begin, Find, Access)] {
     use Find::*;
     match name {
         "ts.madd" => &[(Index(1), Range(-1, 3, 0), Write)],
+        "cf.exists" | "cf.mexists" | "cf.count" | "cf.info" | "cf.scandump" => {
+            &[(Index(1), Range(0, 1, 0), Read)]
+        }
+        n if n.starts_with("cf.") => &[(Index(1), Range(0, 1, 0), Write)],
+        "topk.query" | "topk.count" | "topk.info" | "topk.list" => {
+            &[(Index(1), Range(0, 1, 0), Read)]
+        }
+        n if n.starts_with("topk.") => &[(Index(1), Range(0, 1, 0), Write)],
         "cms.info" | "cms.query" => &[(Index(1), Range(0, 1, 0), Read)],
         "cms.merge" => &[
             (Index(1), Range(0, 1, 0), Write),
@@ -394,6 +406,19 @@ pub(super) const NAMES: &[&str] = &[
     "bzmpop",
     "bzpopmax",
     "bzpopmin",
+    "cf.add",
+    "cf.addnx",
+    "cf.compact",
+    "cf.count",
+    "cf.del",
+    "cf.exists",
+    "cf.info",
+    "cf.insert",
+    "cf.insertnx",
+    "cf.loadchunk",
+    "cf.mexists",
+    "cf.reserve",
+    "cf.scandump",
     "client",
     "client|caching",
     "client|getname",
@@ -663,6 +688,13 @@ pub(super) const NAMES: &[&str] = &[
     "sunionstore",
     "sunsubscribe",
     "time",
+    "topk.add",
+    "topk.count",
+    "topk.incrby",
+    "topk.info",
+    "topk.list",
+    "topk.query",
+    "topk.reserve",
     "ts.add",
     "ts.alter",
     "ts.create",

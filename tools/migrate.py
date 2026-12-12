@@ -34,7 +34,7 @@ elseif t=='list' then v=redis.call('LRANGE',k,0,-1)
 elseif t=='zset' then v=redis.call('ZRANGE',k,0,-1,'WITHSCORES')
 elseif t=='stream' then v=redis.call('XINFO','STREAM',k,'FULL','COUNT',0)
 elseif t=='ReJSON-RL' then v=redis.call('JSON.GET',k)
-elseif t=='CMSk-TYPE' then v=redis.call('DUMP',k)
+elseif t=='CMSk-TYPE' or t=='MBbloomCF' or t=='TopK-TYPE' then v=redis.call('DUMP',k)
 elseif t=='TSDB-TYPE' then v={redis.call('TS.INFO',k),redis.call('TS.RANGE',k,'-','+')}
 elseif t=='MBbloom--' then
     v={}
@@ -169,8 +169,15 @@ def read(client, key):
         settings = tuple(info[field] for field in (b"retentionTime", b"chunkSize", b"chunkType", b"duplicatePolicy",
                                                     b"ignoreMaxTimeDiff", b"labels"))
         val = (settings, float(info[b"ignoreMaxValDiff"]).hex(), [(t, float(v).hex()) for t, v in val[1]])
-    elif kind==b"CMSk-TYPE":
+    elif kind in (b"CMSk-TYPE", b"MBbloomCF", b"TopK-TYPE"):
         val=module_fields(val)
+        if kind==b"TopK-TYPE":
+            tag,raw=val[6]
+            normalized=bytearray(raw)
+            for i in range(0,len(raw),24):
+                normalized[i+8:i+16]=bytes(8)
+                normalized[i+20:i+24]=bytes(4)
+            val[6]=tag,bytes(normalized)
     return kind, expires, val
 
 
@@ -180,10 +187,11 @@ def copy(source, target):
     can_store_json = None
     can_store_series = None
     checked_modules=set()
+    module_query={b"CMSk-TYPE":b"CMS.QUERY", b"MBbloom--":b"BF.EXISTS", b"MBbloomCF":b"CF.EXISTS", b"TopK-TYPE":b"TOPK.QUERY"}
     for key in source.scan_iter():
         record = read(source, key)
-        if record and record[0] in (b"CMSk-TYPE", b"MBbloom--") and record[0] not in checked_modules:
-            command=b"CMS.QUERY" if record[0]==b"CMSk-TYPE" else b"BF.EXISTS"
+        if record and record[0] in module_query and record[0] not in checked_modules:
+            command=module_query[record[0]]
             probe=b"__rivet_migration__:"+secrets.token_hex(24).encode()
             try:
                 target.execute_command(command,probe,b"test")
@@ -234,7 +242,7 @@ def copy(source, target):
             tx.multi()
             if kind == b"string":
                 tx.set(key, value)
-            elif kind in (b"TSDB-TYPE", b"MBbloom--", b"CMSk-TYPE"):
+            elif kind in (b"TSDB-TYPE", b"MBbloom--", b"CMSk-TYPE", b"MBbloomCF", b"TopK-TYPE"):
                 payload = source.dump(key)
                 if payload is None:
                     raise ValueError(f"source changed for {key!r}")

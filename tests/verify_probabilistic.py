@@ -78,6 +78,20 @@ def main():
                 local.delete(key)
                 with connection(ref) as oracle,connection(redis.Redis(port=rp,db=args.db,protocol=protocol)) as actual:
                     n+=bloom(actual,oracle,key)
+                    for suffix,exercise,query in [(b":cf",cuckoo,"CF.COUNT"),(b":top",topk,"TOPK.COUNT")]:
+                        sk=key+suffix
+                        n+=exercise(actual,oracle,sk)
+                        assert local.restore(sk,60000,ref.dump(sk),replace=True)
+                        assert actual(query,sk,"a")==oracle(query,sk,"a")
+                        assert ref.restore(sk,60000,local.dump(sk),replace=True)
+                        src=SeriesDatabase(redis.Redis(port=args.reference_port,db=args.db,protocol=2),sk)
+                        dst=SeriesDatabase(local,sk)
+                        local.delete(sk)
+                        assert copy(src,dst)==1 and copy(src,dst)==0
+                        ref.delete(sk)
+                        assert copy(dst,src)==1 and copy(dst,src)==0
+                        local.delete(sk)
+                        ref.delete(sk)
                     m=key+b":cms"
                     n+=countmin(actual,oracle,m)
                     assert local.restore(m,60000,ref.dump(m),replace=True)
@@ -139,6 +153,67 @@ def countmin(actual,oracle,key):
     check("CMS.QUERY",dest,*items)
     check("DEL",dest)
     return n
+
+
+def checked(actual,oracle,key):
+    def compare(cmd,*args):
+        got,want=normalize(actual(cmd,*args)),normalize(oracle(cmd,*args))
+        assert got==want,(cmd,args,got,want)
+        compare.n+=1
+        return got
+    compare.n=0
+    return compare
+
+
+def cuckoo(actual,oracle,key):
+    cmd=checked(actual,oracle,key)
+    dest=key+b":copy"
+    cmd("DEL",key,dest)
+    rng=random.Random(238)
+    items=[f"cf{i}" for i in range(80)]+["a","b"]
+    for size,expansion in [(2,1),(3,2),(1,0)]:
+        cmd("CF.RESERVE",key,16,"BUCKETSIZE",size,"EXPANSION",expansion)
+        cmd("CF.SCANDUMP",key,0)
+        for i in range(27):
+            batch=rng.choices(items,k=4)
+            cmd("CF.INSERT" if i%2 else "CF.INSERTNX",key,"ITEMS",*batch)
+            cmd("CF.COUNT",key,batch[0])
+            cmd("CF.MEXISTS",key,*items)
+        for x in items[::4]:
+            cmd("CF.DEL",key,x)
+        cmd("CF.COMPACT",key)
+        cmd("CF.INFO",key)
+        cursor=0
+        while True:
+            cursor,chunk=cmd("CF.SCANDUMP",key,cursor)
+            if not cursor:
+                break
+            cmd("CF.LOADCHUNK",dest,cursor,chunk)
+        cmd("CF.MEXISTS",dest,*items)
+        cmd("DEL",key,dest)
+    cmd("CF.ADDNX",key,"a")
+    cmd("CF.ADD",key,"a")
+    cmd("CF.COUNT",key,"a")
+    return cmd.n
+
+
+def topk(actual,oracle,key):
+    cmd=checked(actual,oracle,key)
+    cmd("DEL",key)
+    cmd("TOPK.RESERVE",key,6,16,4,1)
+    cmd("TOPK.INFO",key)
+    items=["a","b","c","d","e","f","g","h","i","j","k","l","m"]
+    for x in items:
+        cmd("TOPK.ADD",key,x)
+        cmd("TOPK.QUERY",key,*items)
+    rng=random.Random(362)
+    for _ in range(50):
+        targets=rng.choices(items,k=2)
+        cmd("TOPK.INCRBY",key,targets[0],rng.randint(0,7),targets[1],rng.randint(0,4))
+        cmd("TOPK.COUNT",key,*items)
+        cmd("TOPK.QUERY",key,*items)
+        cmd("TOPK.LIST",key,"WITHCOUNT")
+    return cmd.n
 
 
 if __name__=="__main__":

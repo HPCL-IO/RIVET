@@ -411,6 +411,13 @@ impl Db {
             | Tsmrange | Tsmrevrange => self.series_command(op, a, now),
             Bfreserve | Bfadd | Bfmadd | Bfexists | Bfmexists | Bfinsert | Bfcard | Bfinfo
             | Bfscandump | Bfloadchunk => self.bloom_command(op, a),
+            Cfreserve | Cfadd | Cfaddnx | Cfexists | Cfmexists | Cfcount | Cfdel | Cfinsert
+            | Cfinsertnx | Cfinfo | Cfscandump | Cfloadchunk | Cfcompact => {
+                self.cuckoo_command(op, a)
+            }
+            Topkreserve | Topkadd | Topkincrby | Topkcount | Topkquery | Topklist | Topkinfo => {
+                self.topk_command(op, a)
+            }
             Cmsinitbydim | Cmsinitbyprob | Cmsincrby | Cmsquery | Cmsmerge | Cmsinfo => {
                 self.cms_command(op, a, now)
             }
