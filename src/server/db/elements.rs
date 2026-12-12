@@ -27,6 +27,7 @@ impl Object {
             Self::Stream(s) => s.element_names(None, names),
             Self::Json(d) => d.element_names(names),
             Self::Series(s) => names.extend(s.samples.keys().map(|n| Bytes::from(n.to_string()))),
+            Self::Sketch(_) => {}
         }
     }
     fn element(&self, name: &Bytes) -> Option<(Reply, i64)> {
@@ -48,6 +49,7 @@ impl Object {
             Self::Stream(s) => s.element(name)?,
             Self::Json(d) => d.element(name)?,
             Self::Series(s) => Reply::Double(*s.samples.get(&integer(name).ok()?)?),
+            Self::Sketch(_) => return None,
         };
         Some((value, -1))
     }

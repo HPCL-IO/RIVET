@@ -2,6 +2,8 @@ use super::keys::{Access, Begin, Find};
 
 pub(super) fn categories(name: &str) -> &'static [&'static str] {
     match name {
+        "bf.exists" | "bf.mexists" | "bf.card" | "bf.info" | "bf.scandump" => &["bloom", "read"],
+        n if n.starts_with("bf.") => &["bloom", "write"],
         "ts.get" | "ts.range" | "ts.revrange" | "ts.info" | "ts.queryindex" | "ts.mget"
         | "ts.mrange" | "ts.mrevrange" => &["timeseries", "read"],
         name if name.starts_with("ts.") => &["timeseries", "write"],
@@ -180,6 +182,10 @@ pub(super) fn specs(name: &str) -> &'static [(Begin, Find, Access)] {
     use Find::*;
     match name {
         "ts.madd" => &[(Index(1), Range(-1, 3, 0), Write)],
+        "bf.exists" | "bf.mexists" | "bf.card" | "bf.info" | "bf.scandump" => {
+            &[(Index(1), Range(0, 1, 0), Read)]
+        }
+        n if n.starts_with("bf.") => &[(Index(1), Range(0, 1, 0), Write)],
         "ts.createrule" | "ts.deleterule" => &[(Index(1), Range(1, 1, 0), Write)],
         "ts.queryindex" | "ts.mrange" | "ts.mrevrange" | "ts.mget" => &[],
         "ts.range" | "ts.revrange" | "ts.info" | "ts.get" => &[(Index(1), Range(0, 1, 0), Read)],
@@ -356,6 +362,16 @@ pub(super) const NAMES: &[&str] = &[
     "acl|whoami",
     "append",
     "auth",
+    "bf.add",
+    "bf.card",
+    "bf.exists",
+    "bf.info",
+    "bf.insert",
+    "bf.loadchunk",
+    "bf.madd",
+    "bf.mexists",
+    "bf.reserve",
+    "bf.scandump",
     "bgsave",
     "bitcount",
     "bitfield",

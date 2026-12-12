@@ -10,6 +10,11 @@ pub(super) fn data_command(op: Op) -> bool {
         || matches!(
             op,
             Tscreate
+                | Bfreserve
+                | Bfadd
+                | Bfmadd
+                | Bfinsert
+                | Bfloadchunk
                 | Tsalter
                 | Tsadd
                 | Tsmadd

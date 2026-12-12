@@ -12,6 +12,7 @@ pub(super) mod list;
 pub(super) mod pop;
 pub(super) mod rdb;
 pub(super) mod series;
+mod sketch;
 mod sort;
 pub(super) mod sorted;
 pub(super) mod stream;
@@ -37,6 +38,7 @@ pub(super) enum Object {
     HashWithExpiry(Box<field_expiry::FieldHash>),
     Json(json::Document),
     Series(Box<series::Series>),
+    Sketch(Box<sketch::Sketch>),
 }
 impl Object {
     pub(super) fn encoding(&self) -> &'static str {
@@ -47,6 +49,7 @@ impl Object {
             Self::Stream(_) => "tree",
             Self::Json(_) => "json",
             Self::Series(_) => "time-index",
+            Self::Sketch(s) => s.name(),
         }
     }
     fn name(&self) -> &'static str {
@@ -59,6 +62,7 @@ impl Object {
             Self::Stream(_) => "stream",
             Self::Json(_) => "ReJSON-RL",
             Self::Series(_) => "TSDB-TYPE",
+            Self::Sketch(s) => s.name(),
         }
     }
     fn reply(&self) -> Reply {
@@ -75,6 +79,7 @@ impl Object {
             Self::Stream(s) => s.entries_reply(),
             Self::Json(d) => d.reply(),
             Self::Series(s) => s.reply(),
+            Self::Sketch(s) => s.reply(),
             Self::HashWithExpiry(h) => Self::Hash(h.values.clone()).reply(),
         }
     }
@@ -404,6 +409,8 @@ impl Db {
             Tscreate | Tsalter | Tsadd | Tsmadd | Tsincrby | Tsdecrby | Tsdel | Tsget | Tsrange
             | Tsrevrange | Tsinfo | Tscreaterule | Tsdeleterule | Tsqueryindex | Tsmget
             | Tsmrange | Tsmrevrange => self.series_command(op, a, now),
+            Bfreserve | Bfadd | Bfmadd | Bfexists | Bfmexists | Bfinsert | Bfcard | Bfinfo
+            | Bfscandump | Bfloadchunk => self.bloom_command(op, a),
             Jsonget | Jsonset | Jsonmget | Jsonmset | Jsonmerge | Jsontype | Jsondel
             | Jsonforget | Jsonclear | Jsonnumincrby | Jsonnummultby | Jsonnumpowby
             | Jsontoggle | Jsonstrappend | Jsonstrlen | Jsonarrappend | Jsonarrinsert

@@ -8,9 +8,9 @@ const DENSE: usize = N * 6 / 8;
 const INVALID: &str = "WRONGTYPE Key is not a valid HyperLogLog string value";
 const CORRUPT: &str = "INVALIDOBJ Corrupted HLL object detected";
 
-fn hash(bytes: &[u8]) -> u64 {
+pub(super) fn hash(bytes: &[u8], seed: u64) -> u64 {
     const M: u64 = 0xc6a4a7935bd1e995;
-    let mut h = 0xadc83b19 ^ (bytes.len() as u64).wrapping_mul(M);
+    let mut h = seed ^ (bytes.len() as u64).wrapping_mul(M);
     let mut chunks = bytes.chunks_exact(8);
     for chunk in &mut chunks {
         let k = u64::from_le_bytes(chunk.try_into().unwrap()).wrapping_mul(M);
@@ -182,7 +182,7 @@ impl Db {
             }
             let mut changed = old.is_none();
             for member in &a[1..] {
-                let h = hash(member);
+                let h = hash(member, 0xadc83b19);
                 let reg = &mut regs.0[(h as usize) & (N - 1)];
                 let rank = (((h >> P) | (1 << Q)).trailing_zeros() + 1) as u8;
                 if rank > *reg {

@@ -305,7 +305,17 @@ commands!(
     Tsqueryindex = "TS.QUERYINDEX",
     Tsmget = "TS.MGET",
     Tsmrange = "TS.MRANGE",
-    Tsmrevrange = "TS.MREVRANGE"
+    Tsmrevrange = "TS.MREVRANGE",
+    Bfreserve = "BF.RESERVE",
+    Bfadd = "BF.ADD",
+    Bfmadd = "BF.MADD",
+    Bfexists = "BF.EXISTS",
+    Bfmexists = "BF.MEXISTS",
+    Bfinsert = "BF.INSERT",
+    Bfcard = "BF.CARD",
+    Bfinfo = "BF.INFO",
+    Bfscandump = "BF.SCANDUMP",
+    Bfloadchunk = "BF.LOADCHUNK"
 );
 #[derive(Clone, Debug)]
 pub struct Request {

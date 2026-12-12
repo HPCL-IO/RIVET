@@ -34,6 +34,14 @@ elseif t=='zset' then v=redis.call('ZRANGE',k,0,-1,'WITHSCORES')
 elseif t=='stream' then v=redis.call('XINFO','STREAM',k,'FULL','COUNT',0)
 elseif t=='ReJSON-RL' then v=redis.call('JSON.GET',k)
 elseif t=='TSDB-TYPE' then v={redis.call('TS.INFO',k),redis.call('TS.RANGE',k,'-','+')}
+elseif t=='MBbloom--' then
+    v={}
+    local pos=0
+    repeat
+        local part=redis.call('BF.SCANDUMP',k,pos)
+        pos=part[1]
+        if pos~=0 then v[#v+1]=part end
+    until pos==0
 else return {t} end
 return {t,redis.call('PEXPIRETIME',k),v}
 """
@@ -212,7 +220,7 @@ def copy(source, target):
             tx.multi()
             if kind == b"string":
                 tx.set(key, value)
-            elif kind == b"TSDB-TYPE":
+            elif kind in (b"TSDB-TYPE", b"MBbloom--"):
                 payload = source.dump(key)
                 if payload is None:
                     raise ValueError(f"source changed for {key!r}")
