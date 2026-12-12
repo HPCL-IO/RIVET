@@ -71,10 +71,29 @@ impl Db {
         let union = matches!(op, Zunion | Zunionstore);
         let cardinality = op == Zintercard;
         let start = usize::from(store);
-        let n = usize::try_from(integer(&a[start])?)
-            .ok()
-            .filter(|n| *n > 0)
-            .ok_or("ERR at least 1 input key is needed for this command")?;
+        let count = integer(&a[start])?;
+        if count <= 0 {
+            macro_rules! no_keys {
+                ($command:literal) => {
+                    concat!(
+                        "ERR at least 1 input key is needed for '",
+                        $command,
+                        "' command"
+                    )
+                };
+            }
+            return Err(match op {
+                Zunion => no_keys!("zunion"),
+                Zinter => no_keys!("zinter"),
+                Zdiff => no_keys!("zdiff"),
+                Zunionstore => no_keys!("zunionstore"),
+                Zinterstore => no_keys!("zinterstore"),
+                Zdiffstore => no_keys!("zdiffstore"),
+                Zintercard => no_keys!("zintercard"),
+                _ => unreachable!(),
+            });
+        }
+        let n = usize::try_from(count).map_err(|_| SYNTAX)?;
         let keys = a[start + 1..].get(..n).ok_or(SYNTAX)?;
         for key in keys {
             self.expire_key(key, now);

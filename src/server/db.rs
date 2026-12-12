@@ -240,6 +240,14 @@ fn optional(v: Option<Bytes>) -> Reply {
 }
 
 pub(super) fn glob(pattern: &[u8], text: &[u8]) -> bool {
+    match_glob::<{ usize::MAX }>(pattern, text)
+}
+
+fn redis_glob(pattern: &[u8], text: &[u8]) -> bool {
+    match_glob::<1000>(pattern, text)
+}
+
+fn match_glob<const MAX_NESTING: usize>(pattern: &[u8], text: &[u8]) -> bool {
     fn token(p: &[u8], ch: u8) -> (usize, bool) {
         match p[0] {
             b'?' => (1, true),
@@ -268,9 +276,16 @@ pub(super) fn glob(pattern: &[u8], text: &[u8]) -> bool {
         }
     }
     let (mut i, mut j, mut star) = (0, 0, None);
+    let mut nesting = 0;
     while j < text.len() {
         if pattern.get(i) == Some(&b'*') {
             i += 1;
+            if MAX_NESTING != usize::MAX && pattern.get(i).is_some_and(|&next| next != b'*') {
+                if nesting == MAX_NESTING {
+                    return false;
+                }
+                nesting += 1;
+            }
             star = Some((i, j));
             continue;
         }
@@ -1202,7 +1217,7 @@ impl Db {
                     self.data
                         .entries
                         .keys()
-                        .filter(|k| !self.hidden_key(k) && glob(&a[0], k))
+                        .filter(|k| !self.hidden_key(k) && redis_glob(&a[0], k))
                         .cloned(),
                 ))
             }
@@ -1217,7 +1232,7 @@ impl Db {
                         .iter()
                         .filter(|(k, e)| {
                             !self.hidden_key(k)
-                                && glob(pat, k)
+                                && redis_glob(pat, k)
                                 && kind.is_none_or(|t| {
                                     e.value.name().as_bytes().eq_ignore_ascii_case(t)
                                 })
@@ -1349,7 +1364,9 @@ impl Db {
             }
             Hscan if a.len() >= 2 => {
                 let options = ScanOptions::parse(&a[1..], op)?;
-                let fields = h.iter().filter(|(field, _)| glob(options.pattern, field));
+                let fields = h
+                    .iter()
+                    .filter(|(field, _)| redis_glob(options.pattern, field));
                 Ok(if options.keys_only {
                     scan_result(fields.map(|(field, _)| field))
                 } else {
@@ -1415,7 +1432,7 @@ impl Db {
             }
             Sscan if a.len() >= 2 => {
                 let pat = scan_options(&a[1..])?;
-                Ok(scan_result(s.iter().filter(|v| glob(pat, v))))
+                Ok(scan_result(s.iter().filter(|v| redis_glob(pat, v))))
             }
             _ => Err(ARITY),
         }

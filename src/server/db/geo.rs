@@ -23,6 +23,9 @@ fn point(lon: &[u8], lat: &[u8]) -> Result<Point> {
 fn encode((lon, lat): Point, lat_max: f64) -> u64 {
     let x = ((lon + 180.0) / 360.0 * SCALE) as u64;
     let y = ((lat + lat_max) / (2.0 * lat_max) * SCALE) as u64;
+    interleave(x, y)
+}
+fn interleave(x: u64, y: u64) -> u64 {
     let mut hash = 0;
     for i in 0..27 {
         hash |= ((x >> i) & 1) << (2 * i + 1) | ((y >> i) & 1) << (2 * i);
@@ -80,6 +83,76 @@ enum Shape {
     Radius(f64),
     Box(f64, f64),
 }
+
+struct SearchCells {
+    prefixes: [u64; 9],
+    shift: u32,
+}
+
+impl SearchCells {
+    fn new((lon, lat): Point, shape: &Shape, unit: f64) -> Self {
+        let (w, h, radius) = match *shape {
+            Shape::Radius(r) => (r, r, r),
+            Shape::Box(w, h) => (w * 0.5, h * 0.5, (w * 0.5).hypot(h * 0.5)),
+        };
+        let mut radius = radius * unit;
+        let mut steps: u32 = 26;
+        if radius != 0.0 {
+            let mut bits = 1i32;
+            while radius < 20_037_726.37 && bits < 30 {
+                radius *= 2.0;
+                bits += 1;
+            }
+            steps = (bits - 2 - i32::from(lat.abs() > 66.0) - i32::from(lat.abs() > 80.0))
+                .clamp(1, 26) as u32;
+        }
+        let grid = |bits: u32| {
+            let side = 1i64 << bits;
+            let x = ((lon + 180.0) * side as f64 / 360.0) as i64;
+            let y = ((lat + LAT) * side as f64 / (2.0 * LAT)) as i64;
+            (side, x, y)
+        };
+        let (side, x, y) = grid(steps);
+        if steps > 1 {
+            let dy = (h * unit / EARTH).to_degrees();
+            let dx = (w * unit / EARTH / (lat.abs() + dy).to_radians().cos()).to_degrees();
+            let edge = |v: i64, span: f64| v as f64 * span / side as f64 - span * 0.5;
+            if edge((y + 1).rem_euclid(side) + 1, 2.0 * LAT) < lat + dy
+                || edge((y - 1).rem_euclid(side), 2.0 * LAT) > lat - dy
+                || edge((x + 1).rem_euclid(side) + 1, 360.0) < lon + dx
+                || edge((x - 1).rem_euclid(side), 360.0) > lon - dx
+            {
+                steps -= 1;
+            }
+        }
+        let (side, x, y) = grid(steps);
+        let moves = [
+            (0, 0),
+            (0, 1),
+            (0, -1),
+            (1, 0),
+            (-1, 0),
+            (1, 1),
+            (-1, 1),
+            (1, -1),
+            (-1, -1),
+        ];
+        let prefixes = moves.map(|(dx, dy)| {
+            let cell = |v: i64, d: i64| if d == 0 { v } else { (v + d).rem_euclid(side) };
+            interleave(cell(x, dx) as u64, cell(y, dy) as u64)
+        });
+        Self {
+            prefixes,
+            shift: 52 - 2 * steps,
+        }
+    }
+
+    fn rank(&self, score: f64) -> usize {
+        let prefix = score as u64 >> self.shift;
+        self.prefixes.iter().position(|p| *p == prefix).unwrap_or(9)
+    }
+}
+
 enum Origin<'a> {
     Coords(Point),
     Member(&'a Bytes),
@@ -256,6 +329,9 @@ impl Db {
         let mut found = Vec::new();
         let shape = q.shape.unwrap();
         if let Some(center) = center {
+            let natural = q.any || (q.sort.is_none() && q.count.is_none());
+            let cells = natural.then(|| SearchCells::new(center, &shape, q.unit));
+            let mut buckets: [Vec<_>; 10] = std::array::from_fn(|_| Vec::new());
             for (member, hash) in &set.order {
                 let p = decode(*hash);
                 let d = distance(center, p) / q.unit;
@@ -267,11 +343,26 @@ impl Db {
                     }
                 };
                 if inside {
-                    found.push((member.clone(), *hash, d, p));
+                    if let Some(cells) = &cells {
+                        let rank = cells.rank(*hash);
+                        if !q.any || q.count != Some(buckets[rank].len()) {
+                            buckets[rank].push((member.clone(), *hash, d, p));
+                        }
+                        if q.any && q.count == Some(buckets[0].len()) {
+                            break;
+                        }
+                    } else {
+                        found.push((member.clone(), *hash, d, p));
+                    }
                 }
-                if q.any && q.count == Some(found.len()) {
-                    break;
-                }
+            }
+            if natural {
+                let limit = if q.any {
+                    q.count.unwrap_or(usize::MAX)
+                } else {
+                    usize::MAX
+                };
+                found = buckets.into_iter().flatten().take(limit).collect();
             }
         } else if !set.order.is_empty() {
             return Err("ERR could not decode requested zset member");
@@ -320,5 +411,23 @@ impl Db {
                 })
                 .collect(),
         ))
+    }
+}
+
+#[cfg(test)]
+mod search_cell_tests {
+    use super::*;
+
+    #[test]
+    fn visit_origin_cell_first_in_both_hemispheres() {
+        for sign in [-1.0, 1.0] {
+            let origin = (45.0, sign * 65.0);
+            let opposite = (-135.0, sign * 85.05);
+            let radius = 5_009_431.0;
+            assert!(distance(origin, opposite) < radius);
+            let cells = SearchCells::new(origin, &Shape::Radius(radius), 1.0);
+            assert_eq!(cells.rank(encode(origin, LAT) as f64), 0);
+            assert_eq!(cells.rank(encode(opposite, LAT) as f64), 3);
+        }
     }
 }

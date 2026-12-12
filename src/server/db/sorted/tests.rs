@@ -32,6 +32,61 @@ fn call(db: &mut Db, op: Op, args: &[&'static str]) -> Result<Reply> {
 }
 
 #[test]
+fn combination_reports_the_command_with_no_sources() {
+    let mut db = Db::new(8, "epoch".into());
+    for op in [
+        Op::Zunion,
+        Op::Zinter,
+        Op::Zdiff,
+        Op::Zintercard,
+        Op::Zunionstore,
+        Op::Zinterstore,
+        Op::Zdiffstore,
+    ] {
+        for count in ["0", "-1"] {
+            let args: &[&str] = if matches!(op, Op::Zunionstore | Op::Zinterstore | Op::Zdiffstore)
+            {
+                &["dest", count, "key"]
+            } else {
+                &[count, "key"]
+            };
+            assert_eq!(
+                call(&mut db, op, args).unwrap_err(),
+                format!(
+                    "ERR at least 1 input key is needed for '{}' command",
+                    op.name().to_ascii_lowercase()
+                )
+            );
+        }
+    }
+}
+
+#[test]
+fn random_member_validates_reply_width_before_key_lookup() {
+    let mut db = Db::new(8, "epoch".into());
+    call(&mut db, Op::Set, &["string", "value"]).unwrap();
+    call(&mut db, Op::Zadd, &["sorted", "1", "member"]).unwrap();
+    for key in ["missing", "sorted", "string"] {
+        for count in ["-4611686018427387904", "4611686018427387904"] {
+            assert_eq!(
+                call(&mut db, Op::Zrandmember, &[key, count, "WITHSCORES"]).unwrap_err(),
+                "ERR value is out of range"
+            );
+        }
+        assert_eq!(
+            call(&mut db, Op::Zrandmember, &[key, "-9223372036854775808"]).unwrap_err(),
+            "ERR value is out of range, value must between -9223372036854775807 and 9223372036854775807"
+        );
+    }
+    for count in ["-4611686018427387903", "4611686018427387903"] {
+        assert_eq!(
+            call(&mut db, Op::Zrandmember, &["missing", count, "WITHSCORES"]).unwrap(),
+            Reply::Array(vec![])
+        );
+    }
+}
+
+#[test]
 fn sorted_set_keeps_history_and_updates_both_indices() {
     let mut db = Db::new(128, Bytes::from_static(b"epoch"));
     call(&mut db, Op::Zadd, &["r", "8", "b", "8", "a"]).unwrap();

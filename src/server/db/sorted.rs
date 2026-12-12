@@ -231,16 +231,18 @@ impl Db {
             self.store_sorted(key, z, false);
             return Ok(reply);
         }
+        if op == Zrandmember {
+            return random::sample(self, key, &a[1..]);
+        }
         let mut z = self.sorted(key)?;
         let result = match op {
             Zadd | Zincrby => return self.zadd(op, a, z),
-            Zrandmember => return random::sample(&z, &a[1..]),
             Zscan => {
                 let pattern = super::scan_options(&a[1..])?;
                 return Ok(super::scan_result(
                     z.order
                         .iter()
-                        .filter(|(m, _)| super::glob(pattern, m))
+                        .filter(|(m, _)| super::redis_glob(pattern, m))
                         .flat_map(|(m, s)| [m.clone(), crate::protocol::double_text(*s).into()]),
                 ));
             }

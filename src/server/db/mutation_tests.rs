@@ -224,3 +224,14 @@ fn short_string_rewrites_keep_snapshots_and_retained_revisions_independent() {
         }
     }
 }
+#[test]
+fn key_pattern_nesting_counts_only_nonterminal_star_groups() {
+    assert!(super::match_glob::<1>(b"***a*****", b"xxabc"));
+    assert!(super::match_glob::<1>(br"*a\*[*]", b"xxa**"));
+    assert!(!super::match_glob::<1>(b"*a*b", b"ab"));
+    assert!(super::match_glob::<2>(b"*a*b", b"ab"));
+    assert!(super::match_glob::<1>(b"*ab?", b"abracadabraab!"));
+    assert!(super::match_glob::<0>(b"***", b"anything"));
+    assert!(super::glob(b"*a*b", b"ab"));
+    assert!(super::redis_glob(b"*b*", b"abc"));
+}
