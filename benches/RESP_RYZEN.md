@@ -742,3 +742,31 @@ Throughput and p99 are medians. The client always used eight live connections.
 The randomly selected keys changed payload in 273 of 287 before/after checks. Duplicate keys in one random sample were counted once.
 
 [P1 samples](results/ryzen-7945hx/changing-f38207d5-p1.json) · [P16 samples](results/ryzen-7945hx/changing-f38207d5-p16.json) · [P64 samples](results/ryzen-7945hx/changing-f38207d5-p64.json)
+
+## Direct epoll for complete TCP sessions
+
+Six rounds compared acf417a3 using either the default socket path or RIVET_EXPERIMENTAL_EPOLL=1 with the preceding fbf3d884. Every arm used the Tokio backend and a 300 µs polling interval. Each of the six possible run orders occurred once per depth. The stock client used eight live connections and the canonical key and payload sizes.
+
+| Depth | Profile | SET/s | GET/s | p99 SET/GET (ms) | Server CPU SET/GET |
+|---:|---|---:|---:|---:|---:|
+| 1 | Default | 43,568 | 43,644 | 0.275 / 0.275 | 100% / 100% |
+| 1 | Epoll | 43,802 | 43,749 | 0.271 / 0.271 | 100% / 100% |
+| 1 | Predecessor | 43,544 | 42,396 | 0.271 / 0.283 | 100% / 100% |
+| 16 | Default | 556,638 | 658,113 | 0.335 / 0.299 | 99% / 100% |
+| 16 | Epoll | 551,572 | 671,594 | 0.347 / 0.291 | 99% / 99% |
+| 16 | Predecessor | 545,256 | 670,483 | 0.351 / 0.279 | 100% / 100% |
+| 64 | Default | 1,490,945 | 1,712,619 | 0.487 / 0.455 | 98% / 97% |
+| 64 | Epoll | 1,490,397 | 1,597,563 | 0.467 / 0.451 | 97% / 101% |
+| 64 | Predecessor | 1,485,973 | 1,607,777 | 0.463 / 0.459 | 98% / 100% |
+
+The direct backend changed SET/GET throughput relative to the same executable with the setting absent by P1 +0.5%/+0.2%, P16 -0.9%/+2.0%, P64 -0.0%/-6.7%.
+
+After each timed sample the driver held eight additional sockets open, sent PING on each, matched the fds to established TCP connections and counted registrations in the server’s epoll fdinfo tables. Duplicated epoll descriptors appear separately.
+
+| Profile | Held sockets per epoll fd | Registrations targeting another epoll fd | Samples |
+|---|---|---:|---:|
+| Default | 8, 8 | 0 | 18 |
+| Epoll | 0, 0, 8 | 2 | 18 |
+| Predecessor | 8, 8 | 0 | 18 |
+
+[P1 samples](results/ryzen-7945hx/epoll-acf417a3-p1.json) · [P16 samples](results/ryzen-7945hx/epoll-acf417a3-p16.json) · [P64 samples](results/ryzen-7945hx/epoll-acf417a3-p64.json)

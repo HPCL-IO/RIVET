@@ -14,7 +14,7 @@ import statistics
 import subprocess
 import tempfile
 import time
-from contextlib import nullcontext
+from contextlib import ExitStack, nullcontext
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -90,6 +90,54 @@ def network_fds(pid):
             if target == f"anon_inode:[{kind}]":
                 counts[kind] += 1
     return counts
+
+
+def active_network_fds(pid, port, connections):
+    with ExitStack() as sockets:
+        client_ports = set()
+        for _ in range(connections):
+            sock = sockets.enter_context(
+                socket.create_connection(("127.0.0.1", port), timeout=3)
+            )
+            stream = sockets.enter_context(sock.makefile("rb"))
+            sock.sendall(b"*1\r\n$4\r\nPING\r\n")
+            if stream.readline() != b"+PONG\r\n":
+                raise RuntimeError("audit connection did not answer PING")
+            client_ports.add(sock.getsockname()[1])
+        sockets_seen = set()
+        for line in Path("/proc/net/tcp").read_text().splitlines()[1:]:
+            fields = line.split()
+            if (
+                fields[3] == "01"
+                and int(fields[1].split(":")[1], 16) == port
+                and int(fields[2].split(":")[1], 16) in client_ports
+            ):
+                sockets_seen.add(f"socket:[{fields[9]}]")
+        if len(sockets_seen) != connections:
+            raise RuntimeError("audit connections missing from TCP table")
+        base = Path(f"/proc/{pid}")
+        targets = {}
+        for fd in (base / "fd").iterdir():
+            try:
+                targets[fd.name] = os.readlink(fd)
+            except FileNotFoundError:
+                continue
+        watched = []
+        nested = 0
+        for fd, kind in targets.items():
+            if kind != "anon_inode:[eventpoll]":
+                continue
+            entries = (base / "fdinfo" / fd).read_text().splitlines()
+            registrations = [
+                targets.get(row.split()[1]) for row in entries if row.startswith("tfd:")
+            ]
+            watched.append(sum(target in sockets_seen for target in registrations))
+            nested += registrations.count("anon_inode:[eventpoll]")
+        return {
+            "connections": connections,
+            "sockets_per_eventpoll": sorted(watched),
+            "nested_eventpoll_registrations": nested,
+        }
 
 
 def commands(bin_root, package, name):
@@ -421,6 +469,10 @@ def measure_one(args, label, base, command, reports):
                         raise RuntimeError("no sampled key changed value during SET")
             if args.idle_probe:
                 sample["idle_probe"] = idle_probe(proc.pid, port, client_cpus)
+            if args.audit_network:
+                sample["active_network_fds"] = active_network_fds(
+                    proc.pid, port, args.connections
+                )
             if any(not set(mask) <= server_cpus for mask in sample["server_affinity"]):
                 raise RuntimeError(f"{label} escaped requested affinity")
             reports[label]["runs"].append(sample)
@@ -466,6 +518,7 @@ def main():
     ap.add_argument("--warmup-pipeline", type=int)
     ap.add_argument("--full-warmup", action="store_true")
     ap.add_argument("--changing-values", action="store_true")
+    ap.add_argument("--audit-network", action="store_true")
     ap.add_argument("--rivet-poll-us", action="append", default=[], metavar="LABEL=US")
     ap.add_argument("--rivet-network", action="append", default=[], metavar="LABEL=BACKEND")
     ap.add_argument(
@@ -529,6 +582,7 @@ def main():
     bounds = {
         "RIVET_GROUP_WRITES": (0, 1),
         "RIVET_SOCKET_GROUP": (0, 1),
+        "RIVET_EXPERIMENTAL_EPOLL": (0, 1),
         "RIVET_POLL_GAP_NS": (0, 4000),
         "RIVET_REACTOR_INTERVAL": (1, 256),
     }
