@@ -691,3 +691,23 @@ Both profiles used eight connections, a 300 µs bounded poll budget and the cano
 | 64 | Standard | 1,479,462 | 1,611,306 | 0.471 / 0.479 | 9.20 |
 
 [P1 samples](results/ryzen-7945hx/inline-f2f25553-p1.json) · [P16 samples](results/ryzen-7945hx/inline-f2f25553-p16.json) · [P64 samples](results/ryzen-7945hx/inline-f2f25553-p64.json)
+
+## Revision accounting and equal-value ownership
+
+Six rounds at each depth measured all six possible orders of 36b63b3c, 91fd370f and f38207d5. All builds used the standard Redis Benchmark SET/GET workloads and a 300 µs poll budget.
+
+Throughput and p99 are medians. The client always used eight live connections.
+
+| Depth | Revision or peer | SET/s | GET/s | p99 SET/GET (ms) | Peak RSS (MiB) |
+|---:|---|---:|---:|---:|---:|
+| 1 | 36b63b3c | 43,893 | 43,815 | 0.275 / 0.283 | 49.53 |
+| 1 | 91fd370f | 43,875 | 43,550 | 0.267 / 0.271 | 49.73 |
+| 1 | f38207d5 | 44,087 | 43,630 | 0.271 / 0.275 | 50.29 |
+| 16 | 36b63b3c | 554,180 | 675,687 | 0.335 / 0.287 | 8.54 |
+| 16 | 91fd370f | 550,661 | 663,627 | 0.347 / 0.291 | 8.77 |
+| 16 | f38207d5 | 560,541 | 674,779 | 0.343 / 0.291 | 8.48 |
+| 64 | 36b63b3c | 1,510,689 | 1,607,892 | 0.459 / 0.479 | 8.54 |
+| 64 | 91fd370f | 1,512,881 | 1,653,039 | 0.451 / 0.427 | 8.77 |
+| 64 | f38207d5 | 1,503,859 | 1,602,678 | 0.463 / 0.459 | 8.50 |
+
+[P1 samples](results/ryzen-7945hx/revisions-f38207d5-p1.json) · [P16 samples](results/ryzen-7945hx/revisions-f38207d5-p16.json) · [P64 samples](results/ryzen-7945hx/revisions-f38207d5-p64.json)
