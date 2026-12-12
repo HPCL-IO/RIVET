@@ -96,8 +96,8 @@ impl Endpoint {
             name: tenant.map(|t| Bytes::copy_from_slice(t.name.as_bytes())),
             rate,
             save: cfg.snapshot.is_some(),
-            sync: (cfg.journal.is_some() || cfg.snapshot.is_some())
-                && cfg.journal_fsync == super::Fsync::Everysec,
+            sync: cfg.snapshot.is_some() && cfg.journal.is_none()
+                || cfg.journal.is_some() && cfg.journal_fsync == super::Fsync::Everysec,
         })
     }
 }

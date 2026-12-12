@@ -249,7 +249,8 @@ pub(super) async fn listen_router(
             }
             _ = sync.tick(), if router.endpoints().any(|e| e.sync) => {
                 for endpoint in router.endpoints().filter(|e| e.sync) {
-                    acquire(&endpoint.engine).await.sync_journal()?;
+                    let mut engine = acquire(&endpoint.engine).await;
+                    if engine.journal.as_ref().is_some_and(|log| log.policy == super::Fsync::Everysec) {engine.sync_journal()?;}
                 }
                 continue;
             }

@@ -38,6 +38,67 @@ impl Stream {
 }
 
 impl Engine {
+    pub(in crate::server) fn exec_for_redis(
+        &mut self,
+        s: &mut Session,
+        commands: &[Request],
+        now: i64,
+    ) -> Reply {
+        use Op::*;
+        let db = s.db;
+        let mut safe = self.admin.memory_limit().0 == 0;
+        let mut outgoing = Vec::new();
+        let mut replies = Vec::with_capacity(commands.len());
+        for cmd in commands {
+            let before = self.dbs[db].data.revision;
+            let result = self.command(s, cmd, now);
+            let revision = self.dbs[db].data.revision;
+            if s.db != db
+                || matches!(
+                    cmd.op,
+                    Select | Swapdb | Flushall | Copy | Eval | Evalsha | Fcall | Rvcas
+                )
+            {
+                safe = false;
+            }
+            if safe && before != revision {
+                if result.error_message().is_some() || before.wrapping_add(1) != revision {
+                    safe = false;
+                } else {
+                    let a = &cmd.args;
+                    match cmd.op {
+                        Set if a.len() == 2 => {
+                            outgoing.push(vec!["SET".into(), a[0].clone(), a[1].clone()])
+                        }
+                        Expire | Expireat | Pexpire | Pexpireat => {
+                            if let Some(at) = self.dbs[db].deadlines.get(&a[0]) {
+                                outgoing.push(vec![
+                                    "PEXPIREAT".into(),
+                                    a[0].clone(),
+                                    at.to_string().into(),
+                                ]);
+                            } else {
+                                outgoing.push(vec!["DEL".into(), a[0].clone()]);
+                            }
+                        }
+                        Incr | Decr | Incrby | Decrby | Lpush | Rpush | Sadd | Srem | Hset
+                        | Hdel | Zadd | Zrem | Del | Unlink => {
+                            let mut args = vec![Bytes::from(cmd.op.name().to_ascii_uppercase())];
+                            args.extend_from_slice(a);
+                            outgoing.push(args);
+                        }
+                        _ => safe = false,
+                    }
+                }
+            }
+            replies.push(result);
+        }
+        if safe && !outgoing.is_empty() {
+            self.replication.stage_redis(db, outgoing);
+        }
+        Reply::Array(replies)
+    }
+
     pub(in crate::server) fn redis_sync(
         &mut self,
         s: &Session,
@@ -100,6 +161,11 @@ fn effect(change: &Change) -> Result<Vec<Bytes>, &'static str> {
 
 // Reuse a deterministic command only for one successful change to the
 // expected key. Transactions and calls with side effects use the final values.
+pub(super) struct Batch {
+    db: u8,
+    commands: Vec<Vec<Bytes>>,
+}
+
 pub(super) struct Hint {
     db: usize,
     key: Bytes,
@@ -159,6 +225,34 @@ impl Replication {
             key: args[1].clone(),
             args,
         }));
+    }
+
+    pub(in crate::server) fn discard_redis_batch(&mut self) {
+        self.redis_batch = None;
+    }
+
+    pub(in crate::server) fn stage_redis(&mut self, db: usize, commands: Vec<Vec<Bytes>>) {
+        self.redis_batch = Some(Box::new(Batch {
+            db: db as u8,
+            commands,
+        }));
+    }
+
+    pub(super) fn redis_forward(&mut self, changes: &[Change]) -> bool {
+        let Some(batch) = self.redis_batch.take() else {
+            return false;
+        };
+        if changes.iter().any(|c| c.db >= 16) {
+            return false;
+        }
+        let multi = batch.commands.len() > 1;
+        self.redis_peers.retain(|_, stream| {
+            (!multi || stream.send(vec!["MULTI".into()]))
+                && stream.select(batch.db)
+                && batch.commands.iter().all(|cmd| stream.send(cmd.clone()))
+                && (!multi || stream.send(vec!["EXEC".into()]))
+        });
+        true
     }
 
     pub(super) fn redis_disconnect_all(&mut self) {

@@ -390,7 +390,9 @@ impl Engine {
                 self.admin.monitors.insert(s.id, s.peer.clone());
                 Reply::ok()
             }
-            Swapdb => self.swap_databases(&a[0], &a[1], now).unwrap_or_else(Reply::error),
+            Swapdb => self
+                .swap_databases(&a[0], &a[1], now)
+                .unwrap_or_else(Reply::error),
             Flushdb => {
                 if !a.is_empty() && !eq(&a[0], b"SYNC") && !eq(&a[0], b"ASYNC") {
                     return Reply::error(SYNTAX);
@@ -841,6 +843,8 @@ impl Engine {
                     Reply::error("READONLY You can't write against a read only replica.")
                 } else if s.rollback {
                     self.atomic(s, &commands, now)
+                } else if self.replication.has_redis_readers() {
+                    self.exec_for_redis(s, &commands, now)
                 } else {
                     Reply::Array(commands.iter().map(|r| self.command(s, r, now)).collect())
                 }
@@ -965,7 +969,10 @@ impl Engine {
         }
         let now = self.now();
         let observed = self.admin.begin(s, r, now);
-        let stream_revision = self.replication.has_redis_readers().then(||self.dbs[initial].data.revision);
+        let stream_revision = self
+            .replication
+            .has_redis_readers()
+            .then(|| self.dbs[initial].data.revision);
         self.tracking_writer = Some(s.id);
         let replies = self.dispatch(s, r, now);
         let finished = Instant::now();
@@ -977,14 +984,40 @@ impl Engine {
             replies.iter().any(|reply| reply.error_message().is_some()),
         );
         let now = self.epoch + finished.duration_since(self.started).as_millis() as i64;
-        let completed =
-            self.wake_waiters(matches!(op, Op::Exec | Op::Copy | Op::Rvcas | Op::Swapdb | Op::Fcall | Op::FcallRo | Op::Eval | Op::EvalRo | Op::Evalsha | Op::EvalshaRo), initial, now);
+        let completed = self.wake_waiters(
+            matches!(
+                op,
+                Op::Exec
+                    | Op::Copy
+                    | Op::Rvcas
+                    | Op::Swapdb
+                    | Op::Fcall
+                    | Op::FcallRo
+                    | Op::Eval
+                    | Op::EvalRo
+                    | Op::Evalsha
+                    | Op::EvalshaRo
+            ),
+            initial,
+            now,
+        );
+        if stream_revision.is_some() {
+            if !completed.is_empty() {
+                self.replication.discard_redis_batch();
+            } else if matches!(op, Op::Flushall | Op::Flushdb | Op::Swapdb)
+                && matches!(replies.as_slice(), [Reply::Simple("OK")])
+            {
+                let mut args = vec![Bytes::from(op.name().to_ascii_uppercase())];
+                args.extend_from_slice(&r.args);
+                self.replication.stage_redis(initial, vec![args]);
+            }
+        }
         if let Some(previous) = stream_revision
             && self.dbs[initial].data.revision == previous.wrapping_add(1)
             && let [reply] = replies.as_slice()
             && reply.error_message().is_none()
         {
-            self.replication.redis_hint(initial,r,reply);
+            self.replication.redis_hint(initial, r, reply);
         }
         let committed = match self.commit_request(op, initial) {
             Ok(revision) => revision,

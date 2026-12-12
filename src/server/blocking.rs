@@ -143,10 +143,14 @@ impl Db {
     pub fn serve_blocked(
         &mut self,
         now: i64,
+        active_expire: bool,
         completed: &mut Vec<(oneshot::Sender<(Reply, u64)>, Reply)>,
     ) {
         while let Some(key) = self.blocked.ready.pop_front() {
             self.blocked.marked.remove(&key);
+            if !active_expire && self.deadlines.get(&key).is_some_and(|at| *at <= now) {
+                continue;
+            }
             self.expire_key(&key, now);
             let queue = self.blocked.queues.get(&key).cloned().unwrap_or_default();
             for id in queue {
@@ -207,7 +211,7 @@ impl super::Engine {
                 }
             }
             let index = completed.len();
-            self.dbs[i].serve_blocked(now, &mut completed);
+            self.dbs[i].serve_blocked(now, self.active_expire, &mut completed);
             if let Some(before) = before {
                 let result = self.enforce_memory(before);
                 for db in &mut self.dbs {

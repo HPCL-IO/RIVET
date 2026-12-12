@@ -43,8 +43,7 @@ impl Engine {
                 });
             write!(
                 out,
-                "# Memory\r\nused_memory:{}\r\nmaxmemory:{limit}\r\nmaxmemory_policy:{policy}\r\nused_memory_vm_functions:{}\r\nlazyfree_pending_objects:{pending}\r\nlazyfreed_objects:{freed}
-mem_not_counted_for_evict:0\r\n",
+                "# Memory\r\nused_memory:{}\r\nmaxmemory:{limit}\r\nmaxmemory_policy:{policy}\r\nused_memory_vm_functions:{}\r\nlazyfree_pending_objects:{pending}\r\nlazyfreed_objects:{freed}\r\nmem_not_counted_for_evict:0\r\n",
                 self.live_bytes(), self.functions.vm_bytes()
             )
             .unwrap();

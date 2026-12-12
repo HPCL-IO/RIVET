@@ -169,7 +169,7 @@ impl Settings {
         }
         Ok(())
     }
-    fn values(&self) -> [(&'static str, String); 22] {
+    fn values(&self) -> [(&'static str, String); 23] {
         [
             (
                 "save",
@@ -856,6 +856,16 @@ impl Engine {
                         "hash-max-ziplist-entries",
                         self.admin.settings.collections.hash_entries.to_string(),
                     ),
+                    ("aof-use-rdb-preamble", "no".into()),
+                    (
+                        "appendfsync",
+                        match self.runtime_fsync {
+                            super::Fsync::Always => "always",
+                            super::Fsync::Everysec => "everysec",
+                            super::Fsync::No => "no",
+                        }
+                        .into(),
+                    ),
                     ("databases", "16".into()),
                     ("lua-time-limit", self.admin.script_busy_ms().to_string()),
                     ("port", self.admin.port.to_string()),
@@ -885,8 +895,25 @@ impl Engine {
             {
                 let mut next = self.admin.settings.clone();
                 let mut appendonly = None;
+                let mut fsync = self.runtime_fsync;
                 for pair in args.chunks_exact(2) {
-                    if eq(&pair[0], b"appendonly") {
+                    if eq(&pair[0], b"aof-use-rdb-preamble") {
+                        if !eq(&pair[1], b"no") {
+                            return Err("ERR only a binary effects journal is supported");
+                        }
+                    } else if eq(&pair[0], b"appendfsync") {
+                        if self.tenant_rate.is_some()
+                            || self.cluster.is_some()
+                            || self.runtime_log.is_none()
+                        {
+                            return Err("ERR fixed journal policy");
+                        }
+                        fsync = std::str::from_utf8(&pair[1])
+                            .map_err(|_| SYNTAX)?
+                            .to_ascii_lowercase()
+                            .parse()
+                            .map_err(|_| SYNTAX)?;
+                    } else if eq(&pair[0], b"appendonly") {
                         appendonly = Some(if eq(&pair[1], b"yes") {
                             true
                         } else if eq(&pair[1], b"no") {
@@ -907,6 +934,14 @@ impl Engine {
                 }
                 if let Some(enabled) = appendonly {
                     self.appendonly(enabled)?;
+                }
+                if fsync != self.runtime_fsync {
+                    self.sync_journal()
+                        .map_err(|_| "ERR could not synchronize journal")?;
+                    if let Some(log) = &mut self.journal {
+                        log.policy = fsync;
+                    }
+                    self.runtime_fsync = fsync;
                 }
                 self.admin.slow.truncate(next.slow_limit);
                 self.track_memory(next.memory > 0);
