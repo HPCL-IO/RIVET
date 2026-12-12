@@ -212,7 +212,7 @@ impl Catalog {
             let Object::String(source) = &entry.value else {
                 return Err("invalid function catalog record".into());
             };
-            let lib = Library::load(source.clone())?;
+            let lib = Library::load(source.read()?)?;
             if key.as_ref() != lib.name.as_bytes() || db.deadlines.contains_key(key) {
                 return Err("invalid library name or expiration in catalog".into());
             }
@@ -287,7 +287,7 @@ impl Engine {
             {
                 db.store(
                     &Bytes::copy_from_slice(name.as_bytes()),
-                    Object::String(lib.source.clone()),
+                    Object::string(lib.source.clone()),
                     None,
                 );
             }

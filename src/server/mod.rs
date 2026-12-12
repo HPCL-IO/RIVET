@@ -24,6 +24,7 @@ mod replication;
 mod scripts;
 #[cfg(test)]
 mod simulation;
+mod tier;
 mod wasm;
 use crate::protocol as wire;
 mod tenants;
@@ -183,6 +184,17 @@ impl Engine {
                 .map(encryption::Key::load)
                 .transpose()?,
         };
+        if let Some(dir) = &cfg.tier_directory {
+            let tier = tier::Tier::open(
+                dir.clone(),
+                cfg.tier_min_bytes,
+                cfg.tier_hot_bytes,
+                e.storage_key.clone(),
+            )?;
+            for db in &mut e.dbs[..functions::CATALOG_DB] {
+                db.tier = Some(tier.clone());
+            }
+        }
         if let Some(path) = &cfg.journal {
             e.journal = Some(journal::Journal::open(path, cfg.journal_fsync, &mut e)?);
         } else if let Some(p) = &cfg.snapshot {

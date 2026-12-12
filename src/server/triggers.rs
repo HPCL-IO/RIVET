@@ -54,7 +54,7 @@ impl Trigger {
         let trigger: Self = super::persist::codec()
             .with_limit(RESERVATION)
             .reject_trailing_bytes()
-            .deserialize(data)
+            .deserialize(&data.read().map_err(io::Error::other)?)
             .map_err(io::Error::other)?;
         if trigger.db >= 16
             || trigger.pending.len() > MAX_PENDING
@@ -75,7 +75,7 @@ impl Trigger {
             .with_limit(RESERVATION)
             .serialize(self)
             .map_err(io::Error::other)?;
-        db.store(key, Object::String(data.into()), None);
+        db.store(key, Object::string(data.into()), None);
         Ok(())
     }
     fn status(&self) -> Reply {

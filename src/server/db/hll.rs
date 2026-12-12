@@ -191,7 +191,7 @@ impl Db {
                 }
             }
             if changed {
-                self.update(key, Object::String(regs.encode()));
+                self.update(key, Object::string(regs.encode()));
             }
             Ok(Reply::Int(i64::from(changed)))
         } else {
@@ -202,7 +202,7 @@ impl Db {
                 }
             }
             if op == Op::Pfmerge {
-                self.update(key, Object::String(regs.encode()));
+                self.update(key, Object::string(regs.encode()));
                 Ok(Reply::ok())
             } else {
                 Ok(Reply::Int(regs.count()))

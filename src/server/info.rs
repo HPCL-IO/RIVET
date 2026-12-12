@@ -46,6 +46,9 @@ impl Engine {
                 self.total_connections, self.admin.commands, self.evicted_keys
             )
             .unwrap();
+            if let Some(tier) = &self.dbs[0].tier {
+                out.push_str(&tier.info());
+            }
         }
         if include(b"cluster") {
             write!(

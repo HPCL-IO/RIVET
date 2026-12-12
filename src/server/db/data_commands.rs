@@ -141,12 +141,12 @@ impl Db {
                 value.resize(value.len().max(end), 0);
                 value[offset..end].copy_from_slice(&a[2]);
                 let len = value.len();
-                self.update(key, Object::String(value.into()));
+                self.update(key, Object::string(value.into()));
                 Ok(Reply::Int(len as i64))
             }
             Incrbyfloat => {
                 let new = add_float(string(self.get(key))?.as_ref(), &a[1])?;
-                self.update(key, Object::String(new.clone()));
+                self.update(key, Object::string(new.clone()));
                 Ok(Reply::Bulk(new))
             }
             Hincrbyfloat | Hstrlen => {

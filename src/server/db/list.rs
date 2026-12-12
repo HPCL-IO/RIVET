@@ -2,6 +2,7 @@ use super::pop::{Take, blocking, request};
 use super::{
     ARITY, Db, INTEGER, Object, Op, Reply, Result, SYNTAX, WRONG, collection, eq, integer, optional,
 };
+use crate::server::tier::Blob;
 use bytes::Bytes;
 use imbl::Vector;
 use std::ops::Range;
@@ -23,14 +24,14 @@ impl End {
         }
     }
 
-    fn pop(self, list: &mut Vector<Bytes>) -> Option<Bytes> {
+    fn pop(self, list: &mut Vector<Blob>) -> Option<Blob> {
         match self {
             Self::Left => list.pop_front(),
             Self::Right => list.pop_back(),
         }
     }
 
-    fn push(self, list: &mut Vector<Bytes>, value: Bytes) {
+    fn push(self, list: &mut Vector<Blob>, value: Blob) {
         match self {
             Self::Left => list.push_front(value),
             Self::Right => list.push_back(value),
@@ -50,12 +51,15 @@ pub(super) fn range(start: i64, stop: i64, len: usize) -> Range<usize> {
     start..end
 }
 
-fn pop_many(list: &mut Vector<Bytes>, end: End, count: usize) -> Reply {
-    collection((0..count.min(list.len())).map(|_| end.pop(list).unwrap()))
+fn pop_many(list: &mut Vector<Blob>, end: End, count: usize) -> Result<Reply> {
+    let values = (0..count.min(list.len()))
+        .map(|_| end.pop(list).unwrap().read())
+        .collect::<Result<Vec<_>>>()?;
+    Ok(collection(values))
 }
 
 impl Db {
-    fn list(&self, key: &Bytes) -> Result<Vector<Bytes>> {
+    fn list(&self, key: &Bytes) -> Result<Vector<Blob>> {
         match self.get(key) {
             Some(Object::List(list)) => Ok(list.clone()),
             None => Ok(Vector::new()),
@@ -63,7 +67,7 @@ impl Db {
         }
     }
 
-    fn store_list(&mut self, key: &Bytes, list: Vector<Bytes>) {
+    fn store_list(&mut self, key: &Bytes, list: Vector<Blob>) {
         if list.is_empty() {
             self.delete(key);
         } else {
@@ -104,17 +108,21 @@ impl Db {
             Take::Sorted { .. } | Take::Streams(_) => unreachable!(),
             Take::Single(end) => {
                 self.notice_cause = pop(end);
-                Reply::Array(vec![Reply::Bulk(key.clone()), optional(end.pop(&mut list))])
+                Reply::Array(vec![
+                    Reply::Bulk(key.clone()),
+                    optional(end.pop(&mut list).map(|b| b.read()).transpose()?),
+                ])
             }
             Take::Multiple(end, count) => {
                 self.notice_cause = pop(end);
                 Reply::Array(vec![
                     Reply::Bulk(key.clone()),
-                    pop_many(&mut list, *end, *count),
+                    pop_many(&mut list, *end, *count)?,
                 ])
             }
             Take::Move { target, from, to } => {
                 let value = from.pop(&mut list).unwrap();
+                let reply = value.read()?;
                 if target == key {
                     to.push(&mut list, value.clone());
                     self.notice_cause = pop(from);
@@ -127,9 +135,9 @@ impl Db {
                     self.notice_cause = pop(from);
                     self.store_list(key, list);
                     self.notice_cause = prior;
-                    return Ok(Some(Reply::Bulk(value)));
+                    return Ok(Some(Reply::Bulk(reply)));
                 }
-                Reply::Bulk(value)
+                Reply::Bulk(reply)
             }
         };
         self.store_list(key, list);
@@ -166,7 +174,7 @@ impl Db {
                     End::Right
                 };
                 for val in &a[1..] {
-                    end.push(&mut list, val.clone());
+                    end.push(&mut list, val.clone().into());
                 }
                 Reply::Int(list.len() as i64)
             }
@@ -181,16 +189,20 @@ impl Db {
                     if count == 0 {
                         return Ok(Reply::Array(vec![]));
                     }
-                    pop_many(&mut list, end, count)
+                    pop_many(&mut list, end, count)?
                 } else {
-                    optional(end.pop(&mut list))
+                    optional(end.pop(&mut list).map(|b| b.read()).transpose()?)
                 }
             }
             Lrange | Ltrim => {
                 let range = range(integer(&a[1])?, integer(&a[2])?, len);
                 if op == Lrange {
                     return Ok(collection(
-                        list.iter().skip(range.start).take(range.len()).cloned(),
+                        list.iter()
+                            .skip(range.start)
+                            .take(range.len())
+                            .map(Blob::read)
+                            .collect::<Result<Vec<_>>>()?,
                     ));
                 }
                 list = list.slice(range);
@@ -199,12 +211,12 @@ impl Db {
             Lindex | Lset => {
                 let i = index(integer(&a[1])?, len);
                 if op == Lindex {
-                    return Ok(optional(list.get(i as usize).cloned()));
+                    return Ok(optional(list.get(i as usize).map(Blob::read).transpose()?));
                 }
                 if len == 0 {
                     return Err("ERR no such key");
                 }
-                *list.get_mut(i as usize).ok_or("ERR index out of range")? = a[2].clone();
+                *list.get_mut(i as usize).ok_or("ERR index out of range")? = a[2].clone().into();
                 Reply::ok()
             }
             Linsert => {
@@ -218,35 +230,38 @@ impl Db {
                 if len == 0 {
                     return Ok(Reply::Int(0));
                 }
-                let Some(i) = list.iter().position(|v| v == &a[2]) else {
+                let mut position = None;
+                for (i, v) in list.iter().enumerate() {
+                    if v.matches(&a[2])? {
+                        position = Some(i);
+                        break;
+                    }
+                }
+                let Some(i) = position else {
                     return Ok(Reply::Int(-1));
                 };
-                list.insert(i + usize::from(after), a[3].clone());
+                list.insert(i + usize::from(after), a[3].clone().into());
                 Reply::Int(list.len() as i64)
             }
             Lrem => {
                 let count = integer(&a[1])?;
-                let mut skip = if count < 0 {
-                    (list.iter().filter(|v| *v == &a[2]).count() as u64)
-                        .saturating_sub(count.unsigned_abs())
-                } else {
-                    0
-                };
-                let mut remaining = if count == 0 {
-                    u64::MAX
-                } else {
-                    count.unsigned_abs()
-                };
-                list.retain(|v| {
-                    if v != &a[2] || remaining == 0 {
-                        return true;
+                let mut matches = Vec::new();
+                for offset in 0..len {
+                    let index = if count < 0 { len - offset - 1 } else { offset };
+                    if list[index].matches(&a[2])? {
+                        matches.push(index);
+                        if count != 0 && matches.len() as u64 >= count.unsigned_abs() {
+                            break;
+                        }
                     }
-                    if skip > 0 {
-                        skip -= 1;
-                        return true;
-                    }
-                    remaining -= 1;
-                    false
+                }
+                matches.sort_unstable();
+                let mut matches = matches.into_iter().peekable();
+                let mut index = 0;
+                list.retain(|_| {
+                    let keep = matches.next_if_eq(&index).is_none();
+                    index += 1;
+                    keep
                 });
                 if list.len() == len {
                     return Ok(Reply::Int(0));
@@ -277,7 +292,7 @@ impl Db {
     }
 }
 
-fn positions(list: &Vector<Bytes>, a: &[Bytes]) -> Result<Reply> {
+fn positions(list: &Vector<Blob>, a: &[Bytes]) -> Result<Reply> {
     let mut rank = 1i64;
     let mut count = None;
     let mut maxlen = 0usize;
@@ -309,7 +324,7 @@ fn positions(list: &Vector<Bytes>, a: &[Bytes]) -> Result<Reply> {
         } else {
             offset
         };
-        if list[i] != a[0] {
+        if !list[i].matches(&a[0])? {
             continue;
         }
         if skip > 0 {

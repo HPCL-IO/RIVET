@@ -58,7 +58,7 @@ fn object_type(object: &Object) -> io::Result<u8> {
 fn encode(out: &mut impl Write, key: &Bytes, value: &Object, full: bool) -> io::Result<()> {
     #[allow(unreachable_patterns)]
     match value {
-        Object::String(s) => write_string(out, s),
+        Object::String(s) => write_string(out, &s.read().map_err(io::Error::other)?),
         Object::Json(doc) => json::encode(out, doc),
         Object::Stream(s) => s.write_rdb(out),
         Object::HashWithExpiry(hash) => hash_fields::encode(out, hash),
@@ -68,7 +68,7 @@ fn encode(out: &mut impl Write, key: &Bytes, value: &Object, full: bool) -> io::
         Object::List(list) => {
             write_len(out, list.len())?;
             for item in list {
-                write_string(out, item)?;
+                write_string(out, &item.read().map_err(io::Error::other)?)?;
             }
             Ok(())
         }
@@ -137,7 +137,7 @@ impl<R: Read> Reader<R> {
     }
     fn decode(&mut self, kind: u8) -> io::Result<Object> {
         match kind {
-            0 => Ok(Object::String(self.string()?)),
+            0 => Ok(Object::string(self.string()?)),
             15 | 19 | 21 | 26 | 27 => {
                 super::stream::Stream::read_rdb(self, kind).map(|s| Object::Stream(Box::new(s)))
             }
@@ -150,7 +150,7 @@ impl<R: Read> Reader<R> {
                 }
                 match kind {
                     1 => (0..n)
-                        .map(|_| self.string())
+                        .map(|_| self.string().map(Into::into))
                         .collect::<io::Result<Vector<_>>>()
                         .map(Object::List),
                     2 => {
@@ -407,7 +407,7 @@ pub fn export_file(source: &Path, output: &Path, cfg: Config) -> io::Result<()> 
             return Err(invalid("invalid function source"));
         };
         out.write_all(&[245])?;
-        write_string(&mut out, source)?;
+        write_string(&mut out, &source.read().map_err(io::Error::other)?)?;
     }
     for (index, db) in engine.dbs.iter_mut().enumerate() {
         db.expire_due(now, usize::MAX);

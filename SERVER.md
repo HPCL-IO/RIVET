@@ -472,6 +472,16 @@ Failed callbacks discard their data effects, keep the head event and retry with 
 
 The freestanding Rust example in `examples/wasm/count_events.rs` maintains an eight-byte little-endian counter. Register its binary as a WRITE function named `count`, then run `RVTRIGGER ADD orders order:* count orders_processed`.
 
+## SSD payload tier
+
+Set `RIVET_TIER_DIRECTORY` to a directory on a local SSD. Each namespace places large immutable string values, list elements and Rust extension payloads in anonymous temporary files on that volume. Keys, indexes, TTLs, smaller values and other collection types stay in memory. The default admission threshold is 262144 bytes. Set `RIVET_TIER_MIN_BYTES` to change it, with a minimum of 4096.
+
+Clients use the same commands, revisions and expiry semantics. A cold read verifies the file record and puts the payload in a per-namespace least-recently-used memory cache. `RIVET_TIER_HOT_BYTES` sets its byte ceiling, with a default of 16777216. Zero disables this cache. Operating-system file caching also applies. Tenant quotas and Redis maxmemory continue to count the full logical value size.
+
+Records share append-only segments of up to 64 MiB. A larger individual record gets its own segment. The OS releases a segment after its last reference closes, including references held by change history or a snapshot. Process termination releases all tier files. Snapshots, journal records, RDB files and replication encode ordinary values and rebuild their tier placement on load. Configure the usual snapshot or journal for durable data.
+
+With `RIVET_STORAGE_KEY_FILE`, each disk record uses the storage key, a fresh nonce and authenticated XChaCha20-Poly1305 encryption. A failed disk write leaves the value in heap memory. An unreadable or corrupted record returns an error. `INFO STATS` exposes records, logical bytes, allocated segment bytes, hot bytes, physical file reads, cache hits and errors under the `rivet_tier_` prefix. Physical file reads count application file operations that can be served by the OS page cache.
+
 ## Unix process upgrades
 
 `python3 tools/upgrade.py serve --control /run/rivet/upgrade.sock --binary /opt/rivet/rivet-server` starts a local supervisor. Give its user a private runtime directory and set the usual RIVET environment variables before starting it. Both server executables must implement the inherited-descriptor protocol. The supervisor keeps private copies of the executables for rollback. Its local management socket permits access by the owning user.

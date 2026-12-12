@@ -17,6 +17,9 @@ use tokio::{
 #[derive(Clone)]
 pub struct Config {
     pub observability: super::Observability,
+    pub tier_directory: Option<PathBuf>,
+    pub tier_min_bytes: usize,
+    pub tier_hot_bytes: usize,
     pub uring_network: bool,
     pub extensions: super::extensions::Extensions,
     pub tenants_file: Option<PathBuf>,
@@ -38,6 +41,9 @@ pub struct Config {
 impl Default for Config {
     fn default() -> Self {
         Self {
+            tier_directory: None,
+            tier_min_bytes: 256 << 10,
+            tier_hot_bytes: 16 << 20,
             uring_network: false,
             observability: Default::default(),
             tenants_file: None,

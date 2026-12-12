@@ -57,6 +57,9 @@ fn config() -> io::Result<Config> {
         .transpose()
         .map_err(io::Error::other)?;
     number!("RIVET_REDIS_BIND", c.redis_bind);
+    c.tier_directory = env::var_os("RIVET_TIER_DIRECTORY").map(PathBuf::from);
+    number!("RIVET_TIER_MIN_BYTES", c.tier_min_bytes);
+    number!("RIVET_TIER_HOT_BYTES", c.tier_hot_bytes);
     number!("RIVET_NATIVE_BIND", c.native_bind);
     number!("RIVET_MAX_CLIENTS", c.max_clients);
     number!("RIVET_RING_CAPACITY", c.ring_capacity);
@@ -174,6 +177,9 @@ async fn console() -> io::Result<()> {
             return Ok(());
         }
         Some("--help") => {
+            println!(
+                "RIVET_TIER_DIRECTORY=<SSD directory> RIVET_TIER_MIN_BYTES=262144 RIVET_TIER_HOT_BYTES=16777216"
+            );
             #[cfg(windows)]
             println!("rivet-server --windows-service [service-name]");
             println!(

@@ -38,6 +38,7 @@ pub(super) fn catalog_key(name: &[u8]) -> Result<Bytes, String> {
 
 fn record(obj: &Object) -> Result<(bool, Bytes), String> {
     if let Object::String(record) = obj
+        && let record = record.read()?
         && matches!(record.first(), Some(0 | 1))
         && record.len() <= MAX_SOURCE + 1
     {
@@ -222,7 +223,7 @@ impl Engine {
                 let mut data = BytesMut::with_capacity(source.len() + 1);
                 data.put_u8(write as u8);
                 data.extend_from_slice(source);
-                db.store(&key, Object::String(data.freeze()), None);
+                db.store(&key, Object::string(data.freeze()), None);
                 Ok(Reply::ok())
             }
             _ => Err(SYNTAX.into()),
@@ -278,7 +279,7 @@ impl Engine {
             db.expire_key(key, now);
             let value = match db.data.entries.get(key).map(|e| &e.value) {
                 None => Ok(None),
-                Some(Object::String(value)) => Ok(Some(value.clone())),
+                Some(Object::String(value)) => value.read().map(Some),
                 Some(_) => Err(super::db::WRONG),
             };
             host.values.insert(key.clone(), value);
@@ -289,7 +290,7 @@ impl Engine {
             .map_err(|e| format!("ERR WebAssembly: {e}"))?;
         for (key, value) in host.effects {
             if let Some(value) = value {
-                db.store(&key, Object::String(value), None);
+                db.store(&key, Object::string(value), None);
             } else {
                 db.delete(&key);
             }

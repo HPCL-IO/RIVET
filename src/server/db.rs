@@ -35,10 +35,10 @@ use std::sync::{
 
 #[derive(Clone, Serialize, Deserialize)]
 pub(super) enum Object {
-    String(Bytes),
+    String(super::tier::Blob),
     Hash(HashFields),
     Set(Members),
-    List(imbl::Vector<Bytes>),
+    List(imbl::Vector<super::tier::Blob>),
     Sorted(sorted::SortedSet),
     Stream(Box<stream::Stream>),
     HashWithExpiry(Box<field_expiry::FieldHash>),
@@ -50,6 +50,9 @@ pub(super) enum Object {
     Vector(Box<vector::VectorSet>),
 }
 impl Object {
+    pub(super) fn string(value: Bytes) -> Self {
+        Self::String(value.into())
+    }
     pub(super) fn encoding(&self) -> &'static str {
         match self {
             Self::String(_) => "raw",
@@ -86,14 +89,14 @@ impl Object {
         match self {
             Self::Custom(v) => v.reply(),
             Self::Crdt(state) => state.reply(),
-            Self::String(b) => Reply::Bulk(b.clone()),
+            Self::String(b) => b.reply(),
             Self::Hash(h) => Reply::Map(
                 h.iter()
                     .map(|(k, v)| (Reply::Bulk(k.clone()), Reply::Bulk(v.clone())))
                     .collect(),
             ),
             Self::Set(s) => Reply::Set(s.iter().cloned().map(Reply::Bulk).collect()),
-            Self::List(items) => collection(items.iter().cloned()),
+            Self::List(items) => Reply::Array(items.iter().map(super::tier::Blob::reply).collect()),
             Self::Sorted(z) => z.reply(),
             Self::Stream(s) => s.entries_reply(),
             Self::Json(d) => d.reply(),
@@ -105,6 +108,7 @@ impl Object {
     }
 }
 pub(super) struct Db {
+    pub(super) tier: Option<Arc<super::tier::Tier>>,
     epoch: Bytes,
     feed: Option<cdc::History>,
     pub(in crate::server) private_floor: u64,
@@ -158,7 +162,7 @@ where
 }
 fn string(v: Option<&Object>) -> Result<Option<Bytes>> {
     match v {
-        Some(Object::String(b)) => Ok(Some(b.clone())),
+        Some(Object::String(b)) => b.read().map(Some),
         None => Ok(None),
         _ => Err(WRONG),
     }
@@ -238,6 +242,7 @@ impl Db {
             epoch,
             feed: None,
             private_floor: 0,
+            tier: None,
             data: State {
                 entries: Fields::new(),
                 events: VecDeque::new(),
@@ -311,10 +316,36 @@ impl Db {
     fn store_elements(
         &mut self,
         k: &Bytes,
-        v: Object,
+        mut v: Object,
         until: Option<i64>,
         fields: Option<&[Bytes]>,
     ) {
+        if let Some(tier) = &self.tier {
+            match &mut v {
+                Object::String(b) => tier.spill(b),
+                Object::Custom(c) => tier.spill(&mut c.payload),
+                Object::List(list) => {
+                    let candidates = if let Some(fields) = fields {
+                        fields
+                            .iter()
+                            .filter_map(|b| {
+                                let i = usize::try_from(integer(b).ok()?).ok()?;
+                                list.get(i).is_some_and(|v| tier.eligible(v)).then_some(i)
+                            })
+                            .collect()
+                    } else {
+                        list.iter()
+                            .enumerate()
+                            .filter_map(|(i, b)| tier.eligible(b).then_some(i))
+                            .collect::<Vec<_>>()
+                    };
+                    for index in candidates {
+                        tier.spill(&mut list[index]);
+                    }
+                }
+                _ => {}
+            }
+        }
         if self.key_events.is_some() {
             self.notice(k, Some(&v), until);
         }
@@ -543,7 +574,7 @@ impl Db {
                 }
                 self.store(
                     &a[0],
-                    Object::String(Bytes::from_static(b"lease")),
+                    Object::string(Bytes::from_static(b"lease")),
                     Some(until),
                 );
                 Ok(Reply::Array(vec![
@@ -603,12 +634,12 @@ impl Db {
                 } else {
                     Reply::Int(1)
                 };
-                self.store(&a[0], Object::String(a[1].clone()), None);
+                self.store(&a[0], Object::string(a[1].clone()), None);
                 Ok(old)
             }
             Setex | Psetex if a.len() == 3 => {
                 let at = deadline(op == Setex, false, &a[1], now, true)?;
-                self.store(&a[0], Object::String(a[2].clone()), Some(at));
+                self.store(&a[0], Object::string(a[2].clone()), Some(at));
                 Ok(Reply::ok())
             }
             Mget if !a.is_empty() => Ok(Reply::Array(
@@ -629,7 +660,7 @@ impl Db {
                     return Ok(Reply::Int(0));
                 }
                 for pair in a.chunks_exact(2) {
-                    self.store(&pair[0], Object::String(pair[1].clone()), None);
+                    self.store(&pair[0], Object::string(pair[1].clone()), None);
                 }
                 Ok(if op == Mset {
                     Reply::ok()
@@ -668,7 +699,7 @@ impl Db {
                     n.checked_add(delta)
                 }
                 .ok_or(INTEGER)?;
-                self.update(&a[0], Object::String(next.to_string().into()));
+                self.update(&a[0], Object::string(next.to_string().into()));
                 Ok(Reply::Int(next))
             }
             Append if a.len() == 2 => {
@@ -681,7 +712,7 @@ impl Db {
                 let mut out = Vec::with_capacity(n);
                 out.extend(val);
                 out.extend_from_slice(&a[1]);
-                self.update(&a[0], Object::String(out.into()));
+                self.update(&a[0], Object::string(out.into()));
                 Ok(Reply::Int(n as i64))
             }
             Ttl | Pttl | Expiretime | Pexpiretime if a.len() == 1 => {
@@ -755,7 +786,7 @@ impl Db {
                     _ => return Err(SYNTAX),
                 };
                 if let Some(v) = &val {
-                    self.store(&a[0], Object::String(v.clone()), ttl);
+                    self.store(&a[0], Object::string(v.clone()), ttl);
                     self.expire_key(&a[0], now);
                 }
                 Ok(optional(val))
@@ -865,7 +896,7 @@ impl Db {
         if keep {
             ttl = self.deadlines.get(&a[0]).copied();
         }
-        self.store(&a[0], Object::String(a[1].clone()), ttl);
+        self.store(&a[0], Object::string(a[1].clone()), ttl);
         self.expire_key(&a[0], now);
         Ok(if get { previous } else { Reply::ok() })
     }

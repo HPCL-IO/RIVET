@@ -166,8 +166,12 @@ impl<R: Read> Reader<R> {
                 let container = if kind == 18 { self.len()? } else { 2 };
                 let raw = self.string()?;
                 match container {
-                    1 => list.push_back(raw),
-                    2 => list.extend(self.elements(raw, kind == 18)?),
+                    1 => list.push_back(raw.into()),
+                    2 => list.extend(
+                        self.elements(raw, kind == 18)?
+                            .into_iter()
+                            .map(crate::server::tier::Blob::from),
+                    ),
                     _ => return Err(invalid("invalid quicklist container")),
                 }
             }
@@ -233,7 +237,7 @@ impl<R: Read> Reader<R> {
             return Err(invalid("empty packed collection"));
         }
         match kind {
-            10 => Ok(Object::List(items.into_iter().collect())),
+            10 => Ok(Object::List(items.into_iter().map(Into::into).collect())),
             20 => {
                 let n = items.len();
                 let set: Members = items.into_iter().collect();
