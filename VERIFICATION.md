@@ -20,3 +20,20 @@ python tests/upstream_matrix.py --server /path/to/rivet-server \
 ## Workload comparisons
 
 The four-server RESP benchmark used eight clients, a pipeline depth of 16, 1,024 warm keys and 64-byte values. Each run measured 100,000 requests. The three-run medians correspond to the recorded server versions, CPU allocation and local WSL2 environment. [Raw runs and environment](benches/results/resp-9da1aa1.json) · [Benchmark driver](tools/compare_servers.py)
+
+## Independent integration checks
+
+The following tests start processes on private endpoints. Tests with a reference port or external service need disposable data. The scripts accept `--help`.
+
+| Area | What the tests observe | Reproduction |
+| --- | --- | --- |
+| Data types and migration | Compare replies with stock Redis, import and re-export Redis dumps, recover vector and text indexes after restart | [Collections](tests/verify_data.py) · [Streams](tests/verify_streams.py) · [Vectors](tests/verify_vectors.py) · [Search migration](tests/verify_search_migration.py) |
+| Recovery and storage | Recover after abrupt termination under three fsync policies. Restore incremental S3 backups by revision. Read spilled payloads across restart, replication and encrypted segments | [Journal](tests/verify_journal.py) · [Backup](tests/verify_backup.py) · [SSD tier](tests/verify_tier.py) |
+| Replication and events | Exercise delayed and interrupted links, promotion by three stock Sentinels, and cursor-based delivery to real Kafka, NATS, PostgreSQL and HTTP endpoints | [Replication](tests/verify_replication.py) · [Sentinel](tests/verify_sentinel.py) · [CDC sinks](tests/verify_cdc.py) |
+| Cluster and quorum | Check slot moves with an ordinary Redis Cluster client, guarded transactions after restart, and acknowledged writes after a Raft leader failure or partition | [Local workers](tests/verify_cluster.py) · [Network shards](tests/verify_host_shards.py) · [Quorum](tests/verify_quorum.py) |
+| Application consistency | Concurrent clients compete for a lease, attempt fenced writes and roll back transactions. Three regional replicas accept independent writes during a partition and merge after reconnection | [Transaction histories](tests/verify_transactions.py) · [Regional replication](tests/verify_regions.py) |
+| Embedded library and protocols | Replay fixed-seed mixed operations, split valid request frames at different byte boundaries, check parser limits and exercise the C and language bindings | [Simulation](src/server/simulation.rs) / [Concurrency](tests/consistency.rs) · [Parsers](tests/protocol_fuzz.rs) · [Clients](tests/verify_bindings.py) · [C ABI](tests/bindings/c_api.c) |
+| Gateways and operations | Compare all three memcached TCP dialects, resume a WebSocket cursor, check native spans and keep existing sessions through Linux process replacement and rollback | [Memcached](tests/verify_memcached.py) · [HTTP and gRPC](tests/verify_gateway.py) · [Telemetry](tests/verify_observability.py) · [Live upgrade](tests/verify_handoff.py) |
+| Deployment | Roll out a primary and two replicas with mutual TLS in Kubernetes and restore persistent data after pod replacement. The Windows service check installs, starts, stops and removes a temporary service and requires an administrator | [Kubernetes](tests/verify_kubernetes.py) · [Windows SCM](tests/verify_windows_service.ps1) · [Package verification](RELEASING.md) |
+
+The [server guide](SERVER.md), [network shard guide](ha/SHARDING.md) and [quorum guide](ha/README.md) specify command coverage, retention windows and transaction size limits for each deployment mode.
