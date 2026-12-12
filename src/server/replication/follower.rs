@@ -231,7 +231,7 @@ impl Connection {
             }
             engine.replaced_changes = engine.total_changes();
             let old = std::mem::replace(&mut engine.dbs, staging.dbs);
-            engine.apply_zset_limits();
+            engine.apply_runtime_settings();
             engine.update_notifications();
             if engine.tracking.enabled() {
                 engine.invalidate_all();

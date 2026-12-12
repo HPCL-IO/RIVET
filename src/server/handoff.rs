@@ -273,7 +273,7 @@ mod unix {
                     *db = Db::new(db.data.capacity, db.epoch().clone());
                     db.tier = tier;
                 }
-                e.apply_zset_limits();
+                e.apply_runtime_settings();
                 persist::load(&store, &mut e)?;
                 for (db, (log, replica)) in e.dbs.iter_mut().zip(dirty) {
                     db.journal_keys = log.then(Default::default);

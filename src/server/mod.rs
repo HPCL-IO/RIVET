@@ -202,7 +202,7 @@ impl Engine {
                 .map(encryption::Key::load)
                 .transpose()?,
         };
-        e.apply_zset_limits();
+        e.apply_runtime_settings();
         if let Some(dir) = &cfg.tier_directory {
             let tier = tier::Tier::open(
                 dir.clone(),

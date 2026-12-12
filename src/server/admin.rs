@@ -844,7 +844,7 @@ impl Engine {
             _ => Err("ERR unknown CLIENT subcommand or invalid arguments"),
         }
     }
-    pub(super) fn apply_zset_limits(&mut self) {
+    pub(super) fn apply_runtime_settings(&mut self) {
         self.replication.ping_period = self.admin.settings.ping_period;
         for db in &mut self.dbs {
             db.stream_node_entries = self.admin.settings.stream_node_entries;
@@ -987,7 +987,7 @@ impl Engine {
                 }
                 self.limit_tracking_table();
                 self.running.set_threshold(self.admin.script_busy_ms());
-                self.apply_zset_limits();
+                self.apply_runtime_settings();
                 self.update_notifications();
                 Ok(Reply::ok())
             }
