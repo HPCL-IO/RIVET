@@ -278,7 +278,10 @@ def idle_probe(pid, port, client_cpus):
 
 def measure_one(args, label, base, command, reports):
     port, native = free_ports(2)
-    env = {k: v for k, v in os.environ.items() if not k.startswith("RIVET_")}
+    env = {
+        k: v for k, v in os.environ.items()
+        if not k.startswith("RIVET_") and k != "TOKIO_WORKER_THREADS"
+    }
     env.update(
         RIVET_REDIS_BIND=f"127.0.0.1:{port}",
         RIVET_NATIVE_BIND=f"127.0.0.1:{native}",
@@ -580,6 +583,7 @@ def main():
             ap.error("RIVET network settings require a configured label and backend")
         server_env.setdefault(label, {})["RIVET_NETWORK_BACKEND"] = backend
     bounds = {
+        "TOKIO_WORKER_THREADS": (1, 256),
         "RIVET_GROUP_WRITES": (0, 1),
         "RIVET_SOCKET_GROUP": (0, 1),
         "RIVET_EXPERIMENTAL_EPOLL": (0, 1),
