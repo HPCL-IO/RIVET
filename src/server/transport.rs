@@ -7,6 +7,7 @@ use super::{
 use bytes::{Buf, BufMut, Bytes, BytesMut};
 use parking_lot::Mutex;
 use std::ops::{Deref, DerefMut};
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::{future::Future, io, net::SocketAddr, path::PathBuf, sync::Arc, time::Duration};
 use tokio::{
     io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt},
@@ -130,7 +131,7 @@ pub(super) async fn listen_router(
         && tokio::runtime::Handle::current().runtime_flavor()
             == tokio::runtime::RuntimeFlavor::CurrentThread
     {
-        let activity = Arc::new(Notify::new());
+        let activity = Arc::new(NetworkActivity::default());
         tasks.spawn(poll_after_io(
             activity.clone(),
             cfg.network_poll,
@@ -492,37 +493,84 @@ async fn reject(
     write(stream, &bytes).await
 }
 async fn write(stream: &mut (impl AsyncWrite + Unpin), b: &[u8]) -> io::Result<()> {
-    timeout(Duration::from_secs(5), async {
+    let send = async {
         stream.write_all(b).await?;
         stream.flush().await
-    })
-    .await
-    .map_err(io::Error::other)?
+    };
+    tokio::pin!(send);
+    // A writable stream ordinarily accepts the reply in the first poll.
+    let first = std::future::poll_fn(|cx| std::task::Poll::Ready(send.as_mut().poll(cx))).await;
+    match first {
+        std::task::Poll::Ready(result) => result,
+        std::task::Poll::Pending => timeout(Duration::from_secs(5), send)
+            .await
+            .map_err(io::Error::other)?,
+    }
 }
-// Yielding to the single-threaded scheduler polls all ready sockets and timers.
-// Between bursts the task parks and consumes no CPU.
-async fn poll_after_io(activity: Arc<Notify>, budget: Duration, mut stop: watch::Receiver<bool>) {
+#[derive(Default)]
+struct NetworkActivity {
+    state: AtomicU8,
+    wake: Notify,
+}
+
+impl NetworkActivity {
+    const IDLE: u8 = 0;
+    const POLLING: u8 = 1;
+    const RECEIVED: u8 = 2;
+
+    fn received(&self) {
+        if self.state.swap(Self::RECEIVED, Ordering::AcqRel) == Self::IDLE {
+            self.wake.notify_one();
+        }
+    }
+}
+
+// A deferred yield turns the single-threaded reactor without sleeping. Once
+// the socket burst ends, the next read wakes the task through a stored permit.
+async fn poll_after_io(
+    activity: Arc<NetworkActivity>,
+    budget: Duration,
+    mut stop: watch::Receiver<bool>,
+) {
     loop {
         tokio::select! {
             _ = stop.changed() => return,
-            _ = activity.notified() => {}
+            _ = activity.wake.notified() => {}
         }
-        let mut since = std::time::Instant::now();
-        while since.elapsed() < budget {
-            tokio::select! {
-                biased;
-                _ = activity.notified() => since = std::time::Instant::now(),
-                _ = tokio::task::yield_now() => {}
-            }
-            if *stop.borrow() {
-                return;
+        activity
+            .state
+            .store(NetworkActivity::POLLING, Ordering::Release);
+        let mut deadline = std::time::Instant::now() + budget;
+        loop {
+            tokio::task::yield_now().await;
+            let now = std::time::Instant::now();
+            if activity.state.load(Ordering::Acquire) == NetworkActivity::RECEIVED {
+                if *stop.borrow() {
+                    return;
+                }
+                activity
+                    .state
+                    .store(NetworkActivity::POLLING, Ordering::Release);
+                deadline = now + budget;
+            } else if now >= deadline
+                && activity
+                    .state
+                    .compare_exchange(
+                        NetworkActivity::POLLING,
+                        NetworkActivity::IDLE,
+                        Ordering::AcqRel,
+                        Ordering::Acquire,
+                    )
+                    .is_ok()
+            {
+                break;
             }
         }
     }
 }
 
 struct Client {
-    activity: Option<Arc<Notify>>,
+    activity: Option<Arc<NetworkActivity>>,
     native: bool,
     id: u64,
     addr: SocketAddr,
@@ -537,7 +585,7 @@ impl Client {
         id: u64,
         addr: SocketAddr,
         _handoff: &super::handoff::Control,
-        activity: Option<Arc<Notify>>,
+        activity: Option<Arc<NetworkActivity>>,
     ) -> Self {
         Self {
             activity,
@@ -936,7 +984,7 @@ async fn connection(
                 count = stream.read_buf(&mut read_buffer) => {
                     if count? == 0 { break; }
                     if let Some(activity) = &client.activity {
-                        activity.notify_one();
+                        activity.received();
                     }
                 }
             }
