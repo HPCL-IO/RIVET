@@ -674,3 +674,20 @@ Both profiles used eight connections, a 300 µs bounded poll budget and the cano
 | 64 | Standard | 1,488,506 | 1,639,885 | 0.459 / 0.443 | 8.51 |
 
 [P1 samples](results/ryzen-7945hx/v3-2efcd96a-p1.json) · [P16 samples](results/ryzen-7945hx/v3-2efcd96a-p16.json) · [P64 samples](results/ryzen-7945hx/v3-2efcd96a-p64.json)
+
+## Inline history entries
+
+The f2f25553 build was compared with its standard a2605d8f predecessor using the same release profile.
+
+Both profiles used eight connections, a 300 µs bounded poll budget and the canonical request/key counts. One round ran each profile in forward order and one in reverse. The table gives the median of both samples.
+
+| Depth | Profile | SET/s | GET/s | p99 SET/GET (ms) | Peak RSS (MiB) |
+|---:|---|---:|---:|---:|---:|
+| 1 | Inline | 43,327 | 43,380 | 0.279 / 0.275 | 184.49 |
+| 1 | Standard | 43,641 | 43,343 | 0.279 / 0.279 | 183.11 |
+| 16 | Inline | 547,687 | 658,979 | 0.363 / 0.303 | 10.89 |
+| 16 | Standard | 552,337 | 656,633 | 0.335 / 0.295 | 9.17 |
+| 64 | Inline | 1,494,867 | 1,618,294 | 0.479 / 0.459 | 10.93 |
+| 64 | Standard | 1,479,462 | 1,611,306 | 0.471 / 0.479 | 9.20 |
+
+[P1 samples](results/ryzen-7945hx/inline-f2f25553-p1.json) · [P16 samples](results/ryzen-7945hx/inline-f2f25553-p16.json) · [P64 samples](results/ryzen-7945hx/inline-f2f25553-p64.json)
