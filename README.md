@@ -137,7 +137,7 @@ The dedicated executable builds with only the `native-server` feature. Each data
 
 With 16,384 unrelated keys, two-key cross-shard MGET was **35.52× faster than RC1** in six paired rounds. With only the two requested keys present, the ratio was 0.99×. [Workload and raw results](benches/RVT2.md#two-key-reads-across-local-shards)
 
-On the full 0.4.0-rc.2 server, switching off an idle RESP listener changed RVT/2 throughput by **-0.61% to +0.27%** across four loopback workloads. [Ten paired rounds on five configurations](benches/RVT2.md)
+On the full 0.4.0-rc.3 server, switching off an idle RESP listener changed RVT/2 throughput by **−0.62% to +0.46%** across four loopback workloads. [Ten paired rounds on five configurations](benches/RVT2.md)
 
 For 768-element vectors, runtime-selected AVX2 accelerated the dot product by **6.06× on Linux** and **4.15× on Windows** relative to the portable implementation on each test machine. These figures measure computation on warm data. [Vector measurements](benches/RVT2.md#vector-computation)
 
@@ -164,9 +164,11 @@ At 128 connections and depth 64, RC3 reached **2,985,292 SET/s and 3,460,802 GET
 
 ## Redis compatibility
 
-The 0.4.0-rc.2 external run matched **2,200 of 2,288 passing Redis 8.0.4 assertions (96.15%)**. Only 39 of the 93 units produced reference passes. Both Redis 8.0.4 and 8.10.5 passed 14 dedicated comparison suites each. The [verification report](VERIFICATION.md) explains the scope, repeat runs and remaining differences.
+The 0.4.0-rc.3 standalone profile matched **2,288 of 2,288 observed Redis 8.0.4 passes** in the external test run. Only 39 of 93 units produced reference passes. One of those units ended early on both servers. Both the default and compatibility configurations passed 16 separate comparison suites against Redis 8.0.4 and 8.10.5. [Scope and exclusions](VERIFICATION.md) · [Command guide](SERVER.md#redis-compatibility)
 
-RC5 matched **1,794 of 2,288 passing Redis 8.0.4 assertions (78.41%)** in the 93-unit external run, up from 582 on RC4. The runner counted matching test names within each unit. Only 39 units produced reference passes. This measures the selected tests and does not establish full drop-in compatibility. All 13 separate comparison suites passed against both Redis 8.0.4 and 8.10.5. [Results and limitations](VERIFICATION.md#official-redis-functional-tests) · [Command guide](SERVER.md#redis-compatibility)
+Set `RIVET_REDIS_COMPAT=8.0` for the Redis admission policy, larger RESP requests and live administration. Use `rivet-server` when Redis and native clients share data. The separate [rivet-native executable](NATIVE.md) runs RVT/2 without a Redis parser or command dispatcher.
+
+On a single Linux host, the profile's median paired GET and SET throughput exceeded Redis 8.0.4 by **3.8% to 8.2%** across four loopback cases. See the [workloads, latency and sorted-set regression](benches/REDIS.md).
 
 ## Server capabilities in this checkout
 
@@ -181,7 +183,7 @@ RC5 matched **1,794 of 2,288 passing Redis 8.0.4 assertions (78.41%)** in the 93
 | Kubernetes reconciliation, Windows service lifecycle and Unix upgrades | [Kubernetes](SERVER.md#kubernetes-operator) · [Operation and upgrades](SERVER.md#unix-process-upgrades) |
 | Compatibility results, workload comparisons and reproduction | [Verification](VERIFICATION.md) |
 
-The source tree and local 0.4.0-rc.2 packages include these features. The downloadable v0.2.0 release predates them. See the [local release guide](RELEASING.md) to build, package and verify this version.
+The source tree and local 0.4.0-rc.3 packages include these features. The downloadable v0.2.0 release predates them. See the [local release guide](RELEASING.md) to build, package and verify this version.
 
 ## Quick start
 

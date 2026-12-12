@@ -1,0 +1,289 @@
+{
+  "version": "0.4.0-rc.3",
+  "source_revision": "5d789a06aa7aea9d07b70174365d3160ec1b1e7d",
+  "verification_revision": "e6011aca729ea2528e8247bf9900f6233e972905",
+  "verification_changes": [
+    "5097885e scopes a server constant to server builds for client-only linting. The release builds enable the server feature wherever the constant is used.",
+    "9c8876a5 checks the version-specific GETKEYS PFMERGE form. daa77a0d allows the configured Lua deadline to fire before the client times out. e6011aca waits for both search indexes to finish their initial scan before loading documents."
+  ],
+  "linux": {
+    "target": "x86_64-unknown-linux-gnu",
+    "server_sha256": "ebc4e57ffa03b94a73a7558d74a0c3e62a8b82587d638fd75ac2df9e8ae27068",
+    "artifacts_sha256": {
+      "rivet-server": "ebc4e57ffa03b94a73a7558d74a0c3e62a8b82587d638fd75ac2df9e8ae27068",
+      "rivet-native": "b0b9e87bdd41bdded457eaab589959a1880a2fae00f95efecf801ed955633287",
+      "rivet-cli": "2d214aeffaa2b71feebb50539bb898737a73394d9d959955a4c439a4531a4a1a",
+      "librivet_c.a": "17d7e9cfc8b45ad9f916eeaab191a742e6a33ad081f36c2c940321d3bd1c0091"
+    },
+    "rust_tests_passed": 100,
+    "rust_tests_ignored": 2,
+    "clippy_all_features_all_targets": "pass",
+    "server_build": "static PIE, profile-guided with jemalloc",
+    "opt_in_measurements_passed_separately": [
+      "checked_pipeline_measurement",
+      "paired_dot_measurement"
+    ],
+    "training_profdata_sha256": "8393383f4c185d1e1186923ca46ecfdf38e07285111d3ec0d1cf53aca907679c",
+    "training_validated_replies": 172800,
+    "integration_passed": [
+      "sentinel",
+      "rdb",
+      "redis_admission",
+      "redis_expiry_wait",
+      "redis_limits",
+      "redis_psync",
+      "redis_upstream",
+      "output_limits",
+      "command_catalog",
+      "coordinated_failover",
+      "runtime_credentials",
+      "memcached",
+      "redis_sync",
+      "compact_hash_set",
+      "elements",
+      "lazyfree",
+      "list_revisions",
+      "swapdb",
+      "admin",
+      "memory",
+      "journal",
+      "replication",
+      "rvt2",
+      "rvt2_replication",
+      "native_topology",
+      "tenants",
+      "tier",
+      "tls",
+      "handoff",
+      "native_access",
+      "native_persistence",
+      "stream_groups",
+      "aof_rewrite",
+      "shutdown",
+      "replica_stale",
+      "migrate",
+      "pause_expiry",
+      "transactions",
+      "events",
+      "acl",
+      "network",
+      "cluster",
+      "debug_digest",
+      "observability",
+      "functions",
+      "rvt2_cli",
+      "migration",
+      "background_save",
+      "regions",
+      "fragmented"
+    ],
+    "native_dependencies": [
+      "bytes",
+      "cfg-if",
+      "errno",
+      "getrandom",
+      "itoa",
+      "libc",
+      "lock_api",
+      "mio",
+      "parking_lot",
+      "parking_lot_core",
+      "pin-project-lite",
+      "proc-macro2",
+      "quote",
+      "ring",
+      "scopeguard",
+      "signal-hook-registry",
+      "smallvec",
+      "socket2",
+      "subtle",
+      "syn",
+      "tokio",
+      "tokio-macros",
+      "unicode-ident",
+      "untrusted",
+      "zeroize"
+    ],
+    "external_unit_report": "redis-8.0.4-5d789a06.json",
+    "core_catalog_8_0_4": {
+      "reference_roots": 265,
+      "reference_names": 394,
+      "missing": [
+        "cluster|failover",
+        "cluster|forget",
+        "cluster|meet",
+        "cluster|replicate",
+        "cluster|reset"
+      ],
+      "identical_root_info": 168,
+      "key_extraction": {
+        "GETKEYS": {
+          "differences": [],
+          "matching": 403,
+          "probes": 403,
+          "reference_errors": {
+            "Invalid arguments specified for command": 1,
+            "Invalid number of arguments specified for command": 3,
+            "The command has no key arguments": 177
+          },
+          "reference_success": 222
+        },
+        "GETKEYSANDFLAGS": {
+          "differences": [],
+          "matching": 403,
+          "probes": 403,
+          "reference_errors": {
+            "Invalid arguments specified for command": 1,
+            "Invalid number of arguments specified for command": 3,
+            "The command has no key arguments": 177
+          },
+          "reference_success": 222
+        }
+      }
+    },
+    "redis_comparisons": {
+      "8.0.4": {
+        "default": {
+          "matched_data_replies": 9671,
+          "checks": {
+            "command_catalog": "Rivet roots and total names (393, 530)\nRedis roots and total names (404, 577)",
+            "acl": "ACL rules, selectors, nested calls, revocation, audit and restart checks passed.",
+            "hll": "24 HLL responses matched, including dense and sparse values exchanged by DUMP/RESTORE.\n24 HLL responses matched, including dense and sparse values exchanged by DUMP/RESTORE.",
+            "data": "3095 data command comparisons passed against Redis 8.0.4",
+            "sorted": "1618 sorted set responses matched across RESP2 and RESP3. Blocking and snapshot recovery passed.",
+            "sorted_encoding": "44 storage transitions and replies matched. Memory, rollback and config rewrite/restart passed.",
+            "field_expiry": "932 hash field responses matched across RESP2 and RESP3. Active expiry, copy, rename and recovery passed.",
+            "streams": "102 stream responses matched across RESP2 and RESP3. Blocking and snapshot recovery passed.",
+            "tracking": "Tracking, redirect, broadcast, expiration, opt-in, NOLOOP, flush and rollback passed",
+            "functions": "Function commands, read-only scripts, cancellation and recovery passed.",
+            "resp": "Quoted binary inline commands, RESP2/3 sample shapes, SCAN TYPE and empty geo queries passed on both servers.",
+            "json": "464 JSON responses matched across RESP2 and RESP3. Cross-restores, snapshot and script checks passed.",
+            "vectors": "576 vector replies matched. HNSW returned 238/240 exact neighbors. RDB, migration and snapshot checks passed.",
+            "series": "592 time-series replies matched. Compaction, snapshot and access-control checks passed.",
+            "search": "188 Redis search replies matched; ACL, rollback, replica and restart checks passed.",
+            "probabilistic": "2056 probabilistic command replies matched. Both object transfers and restart passed."
+          }
+        },
+        "8.0": {
+          "matched_data_replies": 9671,
+          "checks": {
+            "command_catalog": "Rivet roots and total names (393, 530)\nRedis roots and total names (404, 577)",
+            "acl": "ACL rules, selectors, nested calls, revocation, audit and restart checks passed.",
+            "hll": "24 HLL responses matched, including dense and sparse values exchanged by DUMP/RESTORE.\n24 HLL responses matched, including dense and sparse values exchanged by DUMP/RESTORE.",
+            "data": "3095 data command comparisons passed against Redis 8.0.4",
+            "sorted": "1618 sorted set responses matched across RESP2 and RESP3. Blocking and snapshot recovery passed.",
+            "sorted_encoding": "44 storage transitions and replies matched. Memory, rollback and config rewrite/restart passed.",
+            "field_expiry": "932 hash field responses matched across RESP2 and RESP3. Active expiry, copy, rename and recovery passed.",
+            "streams": "102 stream responses matched across RESP2 and RESP3. Blocking and snapshot recovery passed.",
+            "tracking": "Tracking, redirect, broadcast, expiration, opt-in, NOLOOP, flush and rollback passed",
+            "functions": "Function commands, read-only scripts, cancellation and recovery passed.",
+            "resp": "Quoted binary inline commands, RESP2/3 sample shapes, SCAN TYPE and empty geo queries passed on both servers.",
+            "json": "464 JSON responses matched across RESP2 and RESP3. Cross-restores, snapshot and script checks passed.",
+            "vectors": "576 vector replies matched. HNSW returned 238/240 exact neighbors. RDB, migration and snapshot checks passed.",
+            "series": "592 time-series replies matched. Compaction, snapshot and access-control checks passed.",
+            "search": "188 Redis search replies matched; ACL, rollback, replica and restart checks passed.",
+            "probabilistic": "2056 probabilistic command replies matched. Both object transfers and restart passed."
+          }
+        }
+      },
+      "8.10.5": {
+        "default": {
+          "matched_data_replies": 9753,
+          "checks": {
+            "command_catalog": "Rivet roots and total names (393, 530)\nRedis 8.10.5 accepts PFMERGE with just the destination in GETKEYS\nRedis roots and total names (447, 669)",
+            "acl": "ACL rules, selectors, nested calls, revocation, audit and restart checks passed.",
+            "hll": "24 HLL responses matched, including dense and sparse values exchanged by DUMP/RESTORE.\n24 HLL responses matched, including dense and sparse values exchanged by DUMP/RESTORE.",
+            "data": "3095 data command comparisons passed against Redis 8.10.5",
+            "sorted": "1634 sorted set responses matched across RESP2 and RESP3. Blocking and snapshot recovery passed.",
+            "sorted_encoding": "44 storage transitions and replies matched. Memory, rollback and config rewrite/restart passed.",
+            "field_expiry": "932 hash field responses matched across RESP2 and RESP3. Active expiry, copy, rename and recovery passed.",
+            "streams": "140 stream responses matched across RESP2 and RESP3. Blocking and snapshot recovery passed.",
+            "tracking": "Tracking, redirect, broadcast, expiration, opt-in, NOLOOP, flush and rollback passed",
+            "functions": "Function commands, read-only scripts, cancellation and recovery passed.",
+            "resp": "Quoted binary inline commands, RESP2/3 sample shapes, SCAN TYPE and empty geo queries passed on both servers.",
+            "json": "468 JSON responses matched across RESP2 and RESP3. Cross-restores, snapshot and script checks passed.",
+            "vectors": "588 vector replies matched. HNSW returned 238/240 exact neighbors. RDB, migration and snapshot checks passed.",
+            "series": "604 time-series replies matched. Compaction, snapshot and access-control checks passed.",
+            "search": "188 Redis search replies matched; ACL, rollback, replica and restart checks passed.",
+            "probabilistic": "2056 probabilistic command replies matched. Both object transfers and restart passed."
+          }
+        },
+        "8.0": {
+          "matched_data_replies": 9753,
+          "checks": {
+            "command_catalog": "Rivet roots and total names (393, 530)\nRedis 8.10.5 accepts PFMERGE with just the destination in GETKEYS\nRedis roots and total names (447, 669)",
+            "acl": "ACL rules, selectors, nested calls, revocation, audit and restart checks passed.",
+            "hll": "24 HLL responses matched, including dense and sparse values exchanged by DUMP/RESTORE.\n24 HLL responses matched, including dense and sparse values exchanged by DUMP/RESTORE.",
+            "data": "3095 data command comparisons passed against Redis 8.10.5",
+            "sorted": "1634 sorted set responses matched across RESP2 and RESP3. Blocking and snapshot recovery passed.",
+            "sorted_encoding": "44 storage transitions and replies matched. Memory, rollback and config rewrite/restart passed.",
+            "field_expiry": "932 hash field responses matched across RESP2 and RESP3. Active expiry, copy, rename and recovery passed.",
+            "streams": "140 stream responses matched across RESP2 and RESP3. Blocking and snapshot recovery passed.",
+            "tracking": "Tracking, redirect, broadcast, expiration, opt-in, NOLOOP, flush and rollback passed",
+            "functions": "Function commands, read-only scripts, cancellation and recovery passed.",
+            "resp": "Quoted binary inline commands, RESP2/3 sample shapes, SCAN TYPE and empty geo queries passed on both servers.",
+            "json": "468 JSON responses matched across RESP2 and RESP3. Cross-restores, snapshot and script checks passed.",
+            "vectors": "588 vector replies matched. HNSW returned 238/240 exact neighbors. RDB, migration and snapshot checks passed.",
+            "series": "604 time-series replies matched. Compaction, snapshot and access-control checks passed.",
+            "search": "188 Redis search replies matched; ACL, rollback, replica and restart checks passed.",
+            "probabilistic": "2056 probabilistic command replies matched. Both object transfers and restart passed."
+          }
+        }
+      }
+    }
+  },
+  "windows": {
+    "target": "x86_64-pc-windows-msvc",
+    "server_sha256": "92149eec948e536974c1d790d446543f99760684f24022437952e7206ea88fd5",
+    "artifacts_sha256": {
+      "rivet-cli.exe": "43485bee33dc39b206b7cdec4ccd38bb46d443b1ba771cf90b9580eae580c1ff",
+      "rivet-native.exe": "8e32644d8c7a4d783d3a065f4bf7cf514f127c097bf636e6f4e5f5898eeeea1f",
+      "rivet-server.exe": "92149eec948e536974c1d790d446543f99760684f24022437952e7206ea88fd5",
+      "rivet_c.lib": "ea26ae01b9223e4afa03e785efea68508929c77a71c5cd0b214c98fe7daf5ed3"
+    },
+    "rust_tests_passed": 99,
+    "rust_tests_ignored": 2,
+    "clippy_all_features_all_targets": "pass",
+    "server_build": "MSVC static CRT, reproducible link",
+    "opt_in_measurements_passed_separately": [
+      "checked_pipeline_measurement",
+      "paired_dot_measurement"
+    ],
+    "integration_passed": [
+      "acl",
+      "admin",
+      "aof_rewrite",
+      "background_save",
+      "cluster",
+      "command_catalog",
+      "coordinated_failover",
+      "elements",
+      "events",
+      "fragmented",
+      "functions",
+      "journal",
+      "lazyfree",
+      "list_revisions",
+      "memory",
+      "migrate",
+      "native_access",
+      "native_persistence",
+      "native_topology",
+      "network",
+      "pause_expiry",
+      "redis_admission",
+      "redis_limits",
+      "regions",
+      "replica_stale",
+      "runtime_credentials",
+      "rvt2",
+      "rvt2_cli",
+      "shutdown",
+      "stream_groups",
+      "swapdb",
+      "tenants",
+      "tracking",
+      "transactions"
+    ]
+  }
+}

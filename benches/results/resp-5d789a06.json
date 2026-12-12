@@ -1,0 +1,5983 @@
+{
+  "schema_version": 1,
+  "completed": true,
+  "revision": "5d789a06",
+  "artifacts": {
+    "client": {
+      "file": "protocol_compare",
+      "sha256": "d25b301f5ea611b5afe7f010fdada6472ef04d7590437f522d19f6e19b2f32ce",
+      "size_bytes": 1542816
+    },
+    "full": {
+      "file": "rivet-server",
+      "sha256": "ebc4e57ffa03b94a73a7558d74a0c3e62a8b82587d638fd75ac2df9e8ae27068",
+      "size_bytes": 22249312
+    },
+    "previous": {
+      "file": "previous-server",
+      "sha256": "bb1ea0b85d5c6ecf3e6063e4d0daf2f3055bf1e4e9fc1e8235487b8032ca30ec",
+      "size_bytes": 20760864
+    },
+    "redis": {
+      "file": "redis-server",
+      "sha256": "6d5327356f96b3c24053f1a7845bc83e71f190080a052e5c98f05fc219e5d6a5",
+      "size_bytes": 17718168
+    }
+  },
+  "scripts_sha256": {
+    "tests/compare_protocols.py": "4042e89cfd989d9647766806b1708707238b85cba0c81571becbdfa28119250f",
+    "examples/protocol_compare.rs": "18587d39390db1fdc0429c900f2d95f75fa655e501fa69ba86252b956d8a4235",
+    "tools/compare_linux_processes.py": "f6c977fd0a0190ea0685d82f2984e0c0a42b60a433f1417830b7c46853213255"
+  },
+  "environment": {
+    "kernel": "6.18.33.2-microsoft-standard-WSL2",
+    "architecture": "x86_64",
+    "os": "Linux-6.18.33.2-microsoft-standard-WSL2-x86_64-with-glibc2.41",
+    "python": "3.13.5",
+    "cpu_model": "AMD RYZEN AI MAX+ 395 w/ Radeon 8060S",
+    "affinity_available": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19,
+      20,
+      21,
+      22,
+      23,
+      24,
+      25,
+      26,
+      27,
+      28,
+      29,
+      30,
+      31
+    ],
+    "topology": {
+      "4": {
+        "core_id": "2",
+        "physical_package_id": "0",
+        "thread_siblings_list": "4-5"
+      },
+      "6": {
+        "core_id": "3",
+        "physical_package_id": "0",
+        "thread_siblings_list": "6-7"
+      }
+    },
+    "clock_ticks_per_second": 100
+  },
+  "settings": {
+    "native": null,
+    "server_cpu": 4,
+    "client_cpu": 6,
+    "revision": "5d789a06",
+    "rounds": 8,
+    "depths": [
+      1,
+      64
+    ],
+    "keys": 1024,
+    "value_bytes": 64,
+    "warmup_ops": 4096,
+    "single_ops": 16384,
+    "batch_ops": 262144,
+    "arms": {
+      "full-resp": [
+        "full",
+        "resp",
+        true
+      ],
+      "profile-resp": [
+        "full",
+        "resp",
+        true
+      ],
+      "redis": [
+        "redis",
+        "resp",
+        true
+      ],
+      "previous": [
+        "previous",
+        "resp",
+        true
+      ]
+    }
+  },
+  "samples": [
+    {
+      "verified_ops": 16384,
+      "verified_final_keys": 1024,
+      "batches": 16384,
+      "elapsed_ns": 1322009166,
+      "throughput_ops_s": 12393.257,
+      "p50_batch_ns": 78098,
+      "p99_batch_ns": 118607,
+      "sent_bytes": 557056,
+      "received_bytes": 1163264,
+      "server_cpu_ticks": [
+        11,
+        61
+      ],
+      "client_cpu_ticks": [
+        3,
+        59
+      ],
+      "arm": "full-resp",
+      "operation": "get",
+      "depth": 1,
+      "env": {
+        "RIVET_NATIVE_BIND": "127.0.0.1:33691",
+        "RIVET_REDIS_BIND": "127.0.0.1:58655",
+        "TOKIO_WORKER_THREADS": "1",
+        "RIVET_NETWORK_POLL_US": "0",
+        "RIVET_NETWORK_BACKEND": "tokio"
+      },
+      "started_utc": "2026-12-12T18:45:43.663579+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 1,
+      "position": 1
+    },
+    {
+      "verified_ops": 16384,
+      "verified_final_keys": 1024,
+      "batches": 16384,
+      "elapsed_ns": 1324067125,
+      "throughput_ops_s": 12373.995,
+      "p50_batch_ns": 78228,
+      "p99_batch_ns": 119848,
+      "sent_bytes": 557056,
+      "received_bytes": 1163264,
+      "server_cpu_ticks": [
+        10,
+        65
+      ],
+      "client_cpu_ticks": [
+        0,
+        60
+      ],
+      "arm": "profile-resp",
+      "operation": "get",
+      "depth": 1,
+      "env": {
+        "RIVET_NATIVE_BIND": "127.0.0.1:34951",
+        "RIVET_REDIS_BIND": "127.0.0.1:33773",
+        "TOKIO_WORKER_THREADS": "1",
+        "RIVET_NETWORK_POLL_US": "0",
+        "RIVET_NETWORK_BACKEND": "tokio",
+        "RIVET_REDIS_COMPAT": "8.0"
+      },
+      "started_utc": "2026-12-12T18:45:45.504085+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 1,
+      "position": 2
+    },
+    {
+      "verified_ops": 16384,
+      "verified_final_keys": 1024,
+      "batches": 16384,
+      "elapsed_ns": 1339312247,
+      "throughput_ops_s": 12233.144,
+      "p50_batch_ns": 78539,
+      "p99_batch_ns": 125397,
+      "sent_bytes": 557056,
+      "received_bytes": 1163264,
+      "server_cpu_ticks": [
+        10,
+        65
+      ],
+      "client_cpu_ticks": [
+        1,
+        60
+      ],
+      "arm": "previous",
+      "operation": "get",
+      "depth": 1,
+      "env": {
+        "RIVET_NATIVE_BIND": "127.0.0.1:49677",
+        "RIVET_REDIS_BIND": "127.0.0.1:42439",
+        "TOKIO_WORKER_THREADS": "1",
+        "RIVET_NETWORK_POLL_US": "0",
+        "RIVET_NETWORK_BACKEND": "tokio"
+      },
+      "started_utc": "2026-12-12T18:45:47.352362+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 1,
+      "position": 3
+    },
+    {
+      "verified_ops": 16384,
+      "verified_final_keys": 1024,
+      "batches": 16384,
+      "elapsed_ns": 1374920540,
+      "throughput_ops_s": 11916.325,
+      "p50_batch_ns": 81103,
+      "p99_batch_ns": 124406,
+      "sent_bytes": 557056,
+      "received_bytes": 1163264,
+      "server_cpu_ticks": [
+        10,
+        69
+      ],
+      "client_cpu_ticks": [
+        2,
+        59
+      ],
+      "arm": "redis",
+      "operation": "get",
+      "depth": 1,
+      "env": {},
+      "started_utc": "2026-12-12T18:45:49.233733+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 1,
+      "position": 4
+    },
+    {
+      "verified_ops": 16384,
+      "verified_final_keys": 1024,
+      "batches": 16384,
+      "elapsed_ns": 1317508550,
+      "throughput_ops_s": 12435.593,
+      "p50_batch_ns": 77858,
+      "p99_batch_ns": 118495,
+      "sent_bytes": 1720320,
+      "received_bytes": 81920,
+      "server_cpu_ticks": [
+        7,
+        68
+      ],
+      "client_cpu_ticks": [
+        3,
+        58
+      ],
+      "arm": "profile-resp",
+      "operation": "set",
+      "depth": 1,
+      "env": {
+        "RIVET_NATIVE_BIND": "127.0.0.1:52711",
+        "RIVET_REDIS_BIND": "127.0.0.1:33545",
+        "TOKIO_WORKER_THREADS": "1",
+        "RIVET_NETWORK_POLL_US": "0",
+        "RIVET_NETWORK_BACKEND": "tokio",
+        "RIVET_REDIS_COMPAT": "8.0"
+      },
+      "started_utc": "2026-12-12T18:45:51.161210+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 1,
+      "position": 1
+    },
+    {
+      "verified_ops": 16384,
+      "verified_final_keys": 1024,
+      "batches": 16384,
+      "elapsed_ns": 1378265520,
+      "throughput_ops_s": 11887.405,
+      "p50_batch_ns": 81034,
+      "p99_batch_ns": 123474,
+      "sent_bytes": 1720320,
+      "received_bytes": 81920,
+      "server_cpu_ticks": [
+        13,
+        68
+      ],
+      "client_cpu_ticks": [
+        1,
+        60
+      ],
+      "arm": "redis",
+      "operation": "set",
+      "depth": 1,
+      "env": {},
+      "started_utc": "2026-12-12T18:45:53.095236+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 1,
+      "position": 2
+    },
+    {
+      "verified_ops": 16384,
+      "verified_final_keys": 1024,
+      "batches": 16384,
+      "elapsed_ns": 1287975051,
+      "throughput_ops_s": 12720.743,
+      "p50_batch_ns": 76776,
+      "p99_batch_ns": 114668,
+      "sent_bytes": 1720320,
+      "received_bytes": 81920,
+      "server_cpu_ticks": [
+        11,
+        62
+      ],
+      "client_cpu_ticks": [
+        1,
+        59
+      ],
+      "arm": "full-resp",
+      "operation": "set",
+      "depth": 1,
+      "env": {
+        "RIVET_NATIVE_BIND": "127.0.0.1:44093",
+        "RIVET_REDIS_BIND": "127.0.0.1:37855",
+        "TOKIO_WORKER_THREADS": "1",
+        "RIVET_NETWORK_POLL_US": "0",
+        "RIVET_NETWORK_BACKEND": "tokio"
+      },
+      "started_utc": "2026-12-12T18:45:55.130630+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 1,
+      "position": 3
+    },
+    {
+      "verified_ops": 16384,
+      "verified_final_keys": 1024,
+      "batches": 16384,
+      "elapsed_ns": 1299660531,
+      "throughput_ops_s": 12606.369,
+      "p50_batch_ns": 77306,
+      "p99_batch_ns": 118455,
+      "sent_bytes": 1720320,
+      "received_bytes": 81920,
+      "server_cpu_ticks": [
+        14,
+        60
+      ],
+      "client_cpu_ticks": [
+        1,
+        59
+      ],
+      "arm": "previous",
+      "operation": "set",
+      "depth": 1,
+      "env": {
+        "RIVET_NATIVE_BIND": "127.0.0.1:53263",
+        "RIVET_REDIS_BIND": "127.0.0.1:52433",
+        "TOKIO_WORKER_THREADS": "1",
+        "RIVET_NETWORK_POLL_US": "0",
+        "RIVET_NETWORK_BACKEND": "tokio"
+      },
+      "started_utc": "2026-12-12T18:45:57.011691+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 1,
+      "position": 4
+    },
+    {
+      "verified_ops": 262144,
+      "verified_final_keys": 1024,
+      "batches": 4096,
+      "elapsed_ns": 391349952,
+      "throughput_ops_s": 669845.489,
+      "p50_batch_ns": 92565,
+      "p99_batch_ns": 143352,
+      "sent_bytes": 8912896,
+      "received_bytes": 18612224,
+      "server_cpu_ticks": [
+        3,
+        20
+      ],
+      "client_cpu_ticks": [
+        0,
+        16
+      ],
+      "arm": "redis",
+      "operation": "get",
+      "depth": 64,
+      "env": {},
+      "started_utc": "2026-12-12T18:45:58.908510+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 1,
+      "position": 1
+    },
+    {
+      "verified_ops": 262144,
+      "verified_final_keys": 1024,
+      "batches": 4096,
+      "elapsed_ns": 367407029,
+      "throughput_ops_s": 713497.509,
+      "p50_batch_ns": 87526,
+      "p99_batch_ns": 130207,
+      "sent_bytes": 8912896,
+      "received_bytes": 18612224,
+      "server_cpu_ticks": [
+        4,
+        17
+      ],
+      "client_cpu_ticks": [
+        0,
+        15
+      ],
+      "arm": "previous",
+      "operation": "get",
+      "depth": 64,
+      "env": {
+        "RIVET_NATIVE_BIND": "127.0.0.1:40691",
+        "RIVET_REDIS_BIND": "127.0.0.1:37907",
+        "TOKIO_WORKER_THREADS": "1",
+        "RIVET_NETWORK_POLL_US": "0",
+        "RIVET_NETWORK_BACKEND": "tokio"
+      },
+      "started_utc": "2026-12-12T18:45:59.452931+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 1,
+      "position": 2
+    },
+    {
+      "verified_ops": 262144,
+      "verified_final_keys": 1024,
+      "batches": 4096,
+      "elapsed_ns": 384416689,
+      "throughput_ops_s": 681926.689,
+      "p50_batch_ns": 87486,
+      "p99_batch_ns": 147670,
+      "sent_bytes": 8912896,
+      "received_bytes": 18612224,
+      "server_cpu_ticks": [
+        5,
+        17
+      ],
+      "client_cpu_ticks": [
+        1,
+        16
+      ],
+      "arm": "profile-resp",
+      "operation": "get",
+      "depth": 64,
+      "env": {
+        "RIVET_NATIVE_BIND": "127.0.0.1:47559",
+        "RIVET_REDIS_BIND": "127.0.0.1:56313",
+        "TOKIO_WORKER_THREADS": "1",
+        "RIVET_NETWORK_POLL_US": "0",
+        "RIVET_NETWORK_BACKEND": "tokio",
+        "RIVET_REDIS_COMPAT": "8.0"
+      },
+      "started_utc": "2026-12-12T18:45:59.858721+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 1,
+      "position": 3
+    },
+    {
+      "verified_ops": 262144,
+      "verified_final_keys": 1024,
+      "batches": 4096,
+      "elapsed_ns": 383130398,
+      "throughput_ops_s": 684216.135,
+      "p50_batch_ns": 87265,
+      "p99_batch_ns": 148859,
+      "sent_bytes": 8912896,
+      "received_bytes": 18612224,
+      "server_cpu_ticks": [
+        7,
+        16
+      ],
+      "client_cpu_ticks": [
+        0,
+        16
+      ],
+      "arm": "full-resp",
+      "operation": "get",
+      "depth": 64,
+      "env": {
+        "RIVET_NATIVE_BIND": "127.0.0.1:37557",
+        "RIVET_REDIS_BIND": "127.0.0.1:34483",
+        "TOKIO_WORKER_THREADS": "1",
+        "RIVET_NETWORK_POLL_US": "0",
+        "RIVET_NETWORK_BACKEND": "tokio"
+      },
+      "started_utc": "2026-12-12T18:46:00.284880+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 1,
+      "position": 4
+    },
+    {
+      "verified_ops": 262144,
+      "verified_final_keys": 1024,
+      "batches": 4096,
+      "elapsed_ns": 394070563,
+      "throughput_ops_s": 665220.965,
+      "p50_batch_ns": 90992,
+      "p99_batch_ns": 146214,
+      "sent_bytes": 27525120,
+      "received_bytes": 1310720,
+      "server_cpu_ticks": [
+        10,
+        15
+      ],
+      "client_cpu_ticks": [
+        0,
+        16
+      ],
+      "arm": "previous",
+      "operation": "set",
+      "depth": 64,
+      "env": {
+        "RIVET_NATIVE_BIND": "127.0.0.1:60839",
+        "RIVET_REDIS_BIND": "127.0.0.1:33547",
+        "TOKIO_WORKER_THREADS": "1",
+        "RIVET_NETWORK_POLL_US": "0",
+        "RIVET_NETWORK_BACKEND": "tokio"
+      },
+      "started_utc": "2026-12-12T18:46:00.709182+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 1,
+      "position": 1
+    },
+    {
+      "verified_ops": 262144,
+      "verified_final_keys": 1024,
+      "batches": 4096,
+      "elapsed_ns": 387101126,
+      "throughput_ops_s": 677197.72,
+      "p50_batch_ns": 90892,
+      "p99_batch_ns": 149112,
+      "sent_bytes": 27525120,
+      "received_bytes": 1310720,
+      "server_cpu_ticks": [
+        9,
+        16
+      ],
+      "client_cpu_ticks": [
+        0,
+        15
+      ],
+      "arm": "full-resp",
+      "operation": "set",
+      "depth": 64,
+      "env": {
+        "RIVET_NATIVE_BIND": "127.0.0.1:50765",
+        "RIVET_REDIS_BIND": "127.0.0.1:43017",
+        "TOKIO_WORKER_THREADS": "1",
+        "RIVET_NETWORK_POLL_US": "0",
+        "RIVET_NETWORK_BACKEND": "tokio"
+      },
+      "started_utc": "2026-12-12T18:46:01.139101+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 1,
+      "position": 2
+    },
+    {
+      "verified_ops": 262144,
+      "verified_final_keys": 1024,
+      "batches": 4096,
+      "elapsed_ns": 428629551,
+      "throughput_ops_s": 611586.391,
+      "p50_batch_ns": 98266,
+      "p99_batch_ns": 167910,
+      "sent_bytes": 27525120,
+      "received_bytes": 1310720,
+      "server_cpu_ticks": [
+        9,
+        19
+      ],
+      "client_cpu_ticks": [
+        0,
+        16
+      ],
+      "arm": "redis",
+      "operation": "set",
+      "depth": 64,
+      "env": {},
+      "started_utc": "2026-12-12T18:46:01.560628+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 1,
+      "position": 3
+    },
+    {
+      "verified_ops": 262144,
+      "verified_final_keys": 1024,
+      "batches": 4096,
+      "elapsed_ns": 383740394,
+      "throughput_ops_s": 683128.501,
+      "p50_batch_ns": 90642,
+      "p99_batch_ns": 143642,
+      "sent_bytes": 27525120,
+      "received_bytes": 1310720,
+      "server_cpu_ticks": [
+        10,
+        14
+      ],
+      "client_cpu_ticks": [
+        0,
+        16
+      ],
+      "arm": "profile-resp",
+      "operation": "set",
+      "depth": 64,
+      "env": {
+        "RIVET_NATIVE_BIND": "127.0.0.1:42497",
+        "RIVET_REDIS_BIND": "127.0.0.1:46959",
+        "TOKIO_WORKER_THREADS": "1",
+        "RIVET_NETWORK_POLL_US": "0",
+        "RIVET_NETWORK_BACKEND": "tokio",
+        "RIVET_REDIS_COMPAT": "8.0"
+      },
+      "started_utc": "2026-12-12T18:46:02.086429+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 1,
+      "position": 4
+    },
+    {
+      "verified_ops": 16384,
+      "verified_final_keys": 1024,
+      "batches": 16384,
+      "elapsed_ns": 1449611125,
+      "throughput_ops_s": 11302.342,
+      "p50_batch_ns": 81564,
+      "p99_batch_ns": 145526,
+      "sent_bytes": 1720320,
+      "received_bytes": 81920,
+      "server_cpu_ticks": [
+        13,
+        70
+      ],
+      "client_cpu_ticks": [
+        1,
+        63
+      ],
+      "arm": "redis",
+      "operation": "set",
+      "depth": 1,
+      "env": {},
+      "started_utc": "2026-12-12T18:46:02.502966+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 2,
+      "position": 1
+    },
+    {
+      "verified_ops": 16384,
+      "verified_final_keys": 1024,
+      "batches": 16384,
+      "elapsed_ns": 1349855335,
+      "throughput_ops_s": 12137.597,
+      "p50_batch_ns": 78749,
+      "p99_batch_ns": 125120,
+      "sent_bytes": 1720320,
+      "received_bytes": 81920,
+      "server_cpu_ticks": [
+        8,
+        69
+      ],
+      "client_cpu_ticks": [
+        0,
+        61
+      ],
+      "arm": "previous",
+      "operation": "set",
+      "depth": 1,
+      "env": {
+        "RIVET_NATIVE_BIND": "127.0.0.1:53609",
+        "RIVET_REDIS_BIND": "127.0.0.1:32911",
+        "TOKIO_WORKER_THREADS": "1",
+        "RIVET_NETWORK_POLL_US": "0",
+        "RIVET_NETWORK_BACKEND": "tokio"
+      },
+      "started_utc": "2026-12-12T18:46:04.639140+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 2,
+      "position": 2
+    },
+    {
+      "verified_ops": 16384,
+      "verified_final_keys": 1024,
+      "batches": 16384,
+      "elapsed_ns": 1416476008,
+      "throughput_ops_s": 11566.733,
+      "p50_batch_ns": 80021,
+      "p99_batch_ns": 139490,
+      "sent_bytes": 1720320,
+      "received_bytes": 81920,
+      "server_cpu_ticks": [
+        11,
+        72
+      ],
+      "client_cpu_ticks": [
+        2,
+        63
+      ],
+      "arm": "profile-resp",
+      "operation": "set",
+      "depth": 1,
+      "env": {
+        "RIVET_NATIVE_BIND": "127.0.0.1:38599",
+        "RIVET_REDIS_BIND": "127.0.0.1:59567",
+        "TOKIO_WORKER_THREADS": "1",
+        "RIVET_NETWORK_POLL_US": "0",
+        "RIVET_NETWORK_BACKEND": "tokio",
+        "RIVET_REDIS_COMPAT": "8.0"
+      },
+      "started_utc": "2026-12-12T18:46:06.625587+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 2,
+      "position": 3
+    },
+    {
+      "verified_ops": 16384,
+      "verified_final_keys": 1024,
+      "batches": 16384,
+      "elapsed_ns": 1343947215,
+      "throughput_ops_s": 12190.955,
+      "p50_batch_ns": 77838,
+      "p99_batch_ns": 128513,
+      "sent_bytes": 1720320,
+      "received_bytes": 81920,
+      "server_cpu_ticks": [
+        11,
+        68
+      ],
+      "client_cpu_ticks": [
+        3,
+        59
+      ],
+      "arm": "full-resp",
+      "operation": "set",
+      "depth": 1,
+      "env": {
+        "RIVET_NATIVE_BIND": "127.0.0.1:55495",
+        "RIVET_REDIS_BIND": "127.0.0.1:51433",
+        "TOKIO_WORKER_THREADS": "1",
+        "RIVET_NETWORK_POLL_US": "0",
+        "RIVET_NETWORK_BACKEND": "tokio"
+      },
+      "started_utc": "2026-12-12T18:46:08.665209+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 2,
+      "position": 4
+    },
+    {
+      "verified_ops": 262144,
+      "verified_final_keys": 1024,
+      "batches": 4096,
+      "elapsed_ns": 387380831,
+      "throughput_ops_s": 676708.755,
+      "p50_batch_ns": 88558,
+      "p99_batch_ns": 148181,
+      "sent_bytes": 8912896,
+      "received_bytes": 18612224,
+      "server_cpu_ticks": [
+        7,
+        16
+      ],
+      "client_cpu_ticks": [
+        0,
+        16
+      ],
+      "arm": "previous",
+      "operation": "get",
+      "depth": 64,
+      "env": {
+        "RIVET_NATIVE_BIND": "127.0.0.1:43015",
+        "RIVET_REDIS_BIND": "127.0.0.1:52363",
+        "TOKIO_WORKER_THREADS": "1",
+        "RIVET_NETWORK_POLL_US": "0",
+        "RIVET_NETWORK_BACKEND": "tokio"
+      },
+      "started_utc": "2026-12-12T18:46:10.641586+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 2,
+      "position": 1
+    },
+    {
+      "verified_ops": 262144,
+      "verified_final_keys": 1024,
+      "batches": 4096,
+      "elapsed_ns": 416205903,
+      "throughput_ops_s": 629842.1,
+      "p50_batch_ns": 93728,
+      "p99_batch_ns": 162731,
+      "sent_bytes": 8912896,
+      "received_bytes": 18612224,
+      "server_cpu_ticks": [
+        8,
+        17
+      ],
+      "client_cpu_ticks": [
+        0,
+        18
+      ],
+      "arm": "full-resp",
+      "operation": "get",
+      "depth": 64,
+      "env": {
+        "RIVET_NATIVE_BIND": "127.0.0.1:38459",
+        "RIVET_REDIS_BIND": "127.0.0.1:41789",
+        "TOKIO_WORKER_THREADS": "1",
+        "RIVET_NETWORK_POLL_US": "0",
+        "RIVET_NETWORK_BACKEND": "tokio"
+      },
+      "started_utc": "2026-12-12T18:46:11.073232+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 2,
+      "position": 2
+    },
+    {
+      "verified_ops": 262144,
+      "verified_final_keys": 1024,
+      "batches": 4096,
+      "elapsed_ns": 417769516,
+      "throughput_ops_s": 627484.749,
+      "p50_batch_ns": 94579,
+      "p99_batch_ns": 164604,
+      "sent_bytes": 8912896,
+      "received_bytes": 18612224,
+      "server_cpu_ticks": [
+        8,
+        17
+      ],
+      "client_cpu_ticks": [
+        1,
+        15
+      ],
+      "arm": "redis",
+      "operation": "get",
+      "depth": 64,
+      "env": {},
+      "started_utc": "2026-12-12T18:46:11.530305+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 2,
+      "position": 3
+    },
+    {
+      "verified_ops": 262144,
+      "verified_final_keys": 1024,
+      "batches": 4096,
+      "elapsed_ns": 397850025,
+      "throughput_ops_s": 658901.555,
+      "p50_batch_ns": 89530,
+      "p99_batch_ns": 156427,
+      "sent_bytes": 8912896,
+      "received_bytes": 18612224,
+      "server_cpu_ticks": [
+        4,
+        20
+      ],
+      "client_cpu_ticks": [
+        0,
+        17
+      ],
+      "arm": "profile-resp",
+      "operation": "get",
+      "depth": 64,
+      "env": {
+        "RIVET_NATIVE_BIND": "127.0.0.1:58027",
+        "RIVET_REDIS_BIND": "127.0.0.1:39511",
+        "TOKIO_WORKER_THREADS": "1",
+        "RIVET_NETWORK_POLL_US": "0",
+        "RIVET_NETWORK_BACKEND": "tokio",
+        "RIVET_REDIS_COMPAT": "8.0"
+      },
+      "started_utc": "2026-12-12T18:46:12.051926+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 2,
+      "position": 4
+    },
+    {
+      "verified_ops": 262144,
+      "verified_final_keys": 1024,
+      "batches": 4096,
+      "elapsed_ns": 988772706,
+      "throughput_ops_s": 265120.587,
+      "p50_batch_ns": 264188,
+      "p99_batch_ns": 453670,
+      "sent_bytes": 27525120,
+      "received_bytes": 1310720,
+      "server_cpu_ticks": [
+        17,
+        44
+      ],
+      "client_cpu_ticks": [
+        1,
+        40
+      ],
+      "arm": "full-resp",
+      "operation": "set",
+      "depth": 64,
+      "env": {
+        "RIVET_NATIVE_BIND": "127.0.0.1:41005",
+        "RIVET_REDIS_BIND": "127.0.0.1:43707",
+        "TOKIO_WORKER_THREADS": "1",
+        "RIVET_NETWORK_POLL_US": "0",
+        "RIVET_NETWORK_BACKEND": "tokio"
+      },
+      "started_utc": "2026-12-12T18:46:12.490408+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 2,
+      "position": 1
+    },
+    {
+      "verified_ops": 262144,
+      "verified_final_keys": 1024,
+      "batches": 4096,
+      "elapsed_ns": 754108471,
+      "throughput_ops_s": 347621.079,
+      "p50_batch_ns": 156697,
+      "p99_batch_ns": 397002,
+      "sent_bytes": 27525120,
+      "received_bytes": 1310720,
+      "server_cpu_ticks": [
+        16,
+        31
+      ],
+      "client_cpu_ticks": [
+        0,
+        31
+      ],
+      "arm": "profile-resp",
+      "operation": "set",
+      "depth": 64,
+      "env": {
+        "RIVET_NATIVE_BIND": "127.0.0.1:53197",
+        "RIVET_REDIS_BIND": "127.0.0.1:37519",
+        "TOKIO_WORKER_THREADS": "1",
+        "RIVET_NETWORK_POLL_US": "0",
+        "RIVET_NETWORK_BACKEND": "tokio",
+        "RIVET_REDIS_COMPAT": "8.0"
+      },
+      "started_utc": "2026-12-12T18:46:13.531635+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 2,
+      "position": 2
+    },
+    {
+      "verified_ops": 262144,
+      "verified_final_keys": 1024,
+      "batches": 4096,
+      "elapsed_ns": 413448684,
+      "throughput_ops_s": 634042.41,
+      "p50_batch_ns": 92124,
+      "p99_batch_ns": 153882,
+      "sent_bytes": 27525120,
+      "received_bytes": 1310720,
+      "server_cpu_ticks": [
+        7,
+        18
+      ],
+      "client_cpu_ticks": [
+        0,
+        16
+      ],
+      "arm": "previous",
+      "operation": "set",
+      "depth": 64,
+      "env": {
+        "RIVET_NATIVE_BIND": "127.0.0.1:51745",
+        "RIVET_REDIS_BIND": "127.0.0.1:47693",
+        "TOKIO_WORKER_THREADS": "1",
+        "RIVET_NETWORK_POLL_US": "0",
+        "RIVET_NETWORK_BACKEND": "tokio"
+      },
+      "started_utc": "2026-12-12T18:46:14.344716+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 2,
+      "position": 3
+    },
+    {
+      "verified_ops": 262144,
+      "verified_final_keys": 1024,
+      "batches": 4096,
+      "elapsed_ns": 448965557,
+      "throughput_ops_s": 583884.434,
+      "p50_batch_ns": 102805,
+      "p99_batch_ns": 172446,
+      "sent_bytes": 27525120,
+      "received_bytes": 1310720,
+      "server_cpu_ticks": [
+        12,
+        17
+      ],
+      "client_cpu_ticks": [
+        0,
+        17
+      ],
+      "arm": "redis",
+      "operation": "set",
+      "depth": 64,
+      "env": {},
+      "started_utc": "2026-12-12T18:46:14.792610+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 2,
+      "position": 4
+    },
+    {
+      "verified_ops": 16384,
+      "verified_final_keys": 1024,
+      "batches": 16384,
+      "elapsed_ns": 3147537831,
+      "throughput_ops_s": 5205.339,
+      "p50_batch_ns": 221069,
+      "p99_batch_ns": 381443,
+      "sent_bytes": 557056,
+      "received_bytes": 1163264,
+      "server_cpu_ticks": [
+        26,
+        153
+      ],
+      "client_cpu_ticks": [
+        4,
+        146
+      ],
+      "arm": "profile-resp",
+      "operation": "get",
+      "depth": 1,
+      "env": {
+        "RIVET_NATIVE_BIND": "127.0.0.1:52123",
+        "RIVET_REDIS_BIND": "127.0.0.1:38915",
+        "TOKIO_WORKER_THREADS": "1",
+        "RIVET_NETWORK_POLL_US": "0",
+        "RIVET_NETWORK_BACKEND": "tokio",
+        "RIVET_REDIS_COMPAT": "8.0"
+      },
+      "started_utc": "2026-12-12T18:46:15.339681+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 2,
+      "position": 1
+    },
+    {
+      "verified_ops": 16384,
+      "verified_final_keys": 1024,
+      "batches": 16384,
+      "elapsed_ns": 3316310773,
+      "throughput_ops_s": 4940.43,
+      "p50_batch_ns": 231268,
+      "p99_batch_ns": 407187,
+      "sent_bytes": 557056,
+      "received_bytes": 1163264,
+      "server_cpu_ticks": [
+        30,
+        161
+      ],
+      "client_cpu_ticks": [
+        4,
+        147
+      ],
+      "arm": "redis",
+      "operation": "get",
+      "depth": 1,
+      "env": {},
+      "started_utc": "2026-12-12T18:46:19.307895+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 2,
+      "position": 2
+    },
+    {
+      "verified_ops": 16384,
+      "verified_final_keys": 1024,
+      "batches": 16384,
+      "elapsed_ns": 2264751438,
+      "throughput_ops_s": 7234.348,
+      "p50_batch_ns": 125508,
+      "p99_batch_ns": 282113,
+      "sent_bytes": 557056,
+      "received_bytes": 1163264,
+      "server_cpu_ticks": [
+        25,
+        103
+      ],
+      "client_cpu_ticks": [
+        5,
+        101
+      ],
+      "arm": "full-resp",
+      "operation": "get",
+      "depth": 1,
+      "env": {
+        "RIVET_NATIVE_BIND": "127.0.0.1:36763",
+        "RIVET_REDIS_BIND": "127.0.0.1:36497",
+        "TOKIO_WORKER_THREADS": "1",
+        "RIVET_NETWORK_POLL_US": "0",
+        "RIVET_NETWORK_BACKEND": "tokio"
+      },
+      "started_utc": "2026-12-12T18:46:23.472069+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 2,
+      "position": 3
+    },
+    {
+      "verified_ops": 16384,
+      "verified_final_keys": 1024,
+      "batches": 16384,
+      "elapsed_ns": 2025468610,
+      "throughput_ops_s": 8088.992,
+      "p50_batch_ns": 120671,
+      "p99_batch_ns": 209369,
+      "sent_bytes": 557056,
+      "received_bytes": 1163264,
+      "server_cpu_ticks": [
+        19,
+        94
+      ],
+      "client_cpu_ticks": [
+        4,
+        90
+      ],
+      "arm": "previous",
+      "operation": "get",
+      "depth": 1,
+      "env": {
+        "RIVET_NATIVE_BIND": "127.0.0.1:60049",
+        "RIVET_REDIS_BIND": "127.0.0.1:35927",
+        "TOKIO_WORKER_THREADS": "1",
+        "RIVET_NETWORK_POLL_US": "0",
+        "RIVET_NETWORK_BACKEND": "tokio"
+      },
+      "started_utc": "2026-12-12T18:46:26.775257+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 2,
+      "position": 4
+    },
+    {
+      "verified_ops": 262144,
+      "verified_final_keys": 1024,
+      "batches": 4096,
+      "elapsed_ns": 673060829,
+      "throughput_ops_s": 389480.399,
+      "p50_batch_ns": 155314,
+      "p99_batch_ns": 262099,
+      "sent_bytes": 8912896,
+      "received_bytes": 18612224,
+      "server_cpu_ticks": [
+        8,
+        31
+      ],
+      "client_cpu_ticks": [
+        2,
+        27
+      ],
+      "arm": "full-resp",
+      "operation": "get",
+      "depth": 64,
+      "env": {
+        "RIVET_NATIVE_BIND": "127.0.0.1:39849",
+        "RIVET_REDIS_BIND": "127.0.0.1:50019",
+        "TOKIO_WORKER_THREADS": "1",
+        "RIVET_NETWORK_POLL_US": "0",
+        "RIVET_NETWORK_BACKEND": "tokio"
+      },
+      "started_utc": "2026-12-12T18:46:29.586793+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 3,
+      "position": 1
+    },
+    {
+      "verified_ops": 262144,
+      "verified_final_keys": 1024,
+      "batches": 4096,
+      "elapsed_ns": 876618382,
+      "throughput_ops_s": 299040.045,
+      "p50_batch_ns": 212543,
+      "p99_batch_ns": 329395,
+      "sent_bytes": 8912896,
+      "received_bytes": 18612224,
+      "server_cpu_ticks": [
+        13,
+        38
+      ],
+      "client_cpu_ticks": [
+        1,
+        38
+      ],
+      "arm": "profile-resp",
+      "operation": "get",
+      "depth": 64,
+      "env": {
+        "RIVET_NATIVE_BIND": "127.0.0.1:53791",
+        "RIVET_REDIS_BIND": "127.0.0.1:56113",
+        "TOKIO_WORKER_THREADS": "1",
+        "RIVET_NETWORK_POLL_US": "0",
+        "RIVET_NETWORK_BACKEND": "tokio",
+        "RIVET_REDIS_COMPAT": "8.0"
+      },
+      "started_utc": "2026-12-12T18:46:30.329266+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 3,
+      "position": 2
+    },
+    {
+      "verified_ops": 262144,
+      "verified_final_keys": 1024,
+      "batches": 4096,
+      "elapsed_ns": 803560308,
+      "throughput_ops_s": 326228.159,
+      "p50_batch_ns": 198276,
+      "p99_batch_ns": 313374,
+      "sent_bytes": 8912896,
+      "received_bytes": 18612224,
+      "server_cpu_ticks": [
+        10,
+        37
+      ],
+      "client_cpu_ticks": [
+        1,
+        33
+      ],
+      "arm": "previous",
+      "operation": "get",
+      "depth": 64,
+      "env": {
+        "RIVET_NATIVE_BIND": "127.0.0.1:36489",
+        "RIVET_REDIS_BIND": "127.0.0.1:33135",
+        "TOKIO_WORKER_THREADS": "1",
+        "RIVET_NETWORK_POLL_US": "0",
+        "RIVET_NETWORK_BACKEND": "tokio"
+      },
+      "started_utc": "2026-12-12T18:46:31.261055+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 3,
+      "position": 3
+    },
+    {
+      "verified_ops": 262144,
+      "verified_final_keys": 1024,
+      "batches": 4096,
+      "elapsed_ns": 931590304,
+      "throughput_ops_s": 281394.084,
+      "p50_batch_ns": 226249,
+      "p99_batch_ns": 372696,
+      "sent_bytes": 8912896,
+      "received_bytes": 18612224,
+      "server_cpu_ticks": [
+        18,
+        38
+      ],
+      "client_cpu_ticks": [
+        2,
+        38
+      ],
+      "arm": "redis",
+      "operation": "get",
+      "depth": 64,
+      "env": {},
+      "started_utc": "2026-12-12T18:46:32.146761+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 3,
+      "position": 4
+    },
+    {
+      "verified_ops": 262144,
+      "verified_final_keys": 1024,
+      "batches": 4096,
+      "elapsed_ns": 940843660,
+      "throughput_ops_s": 278626.525,
+      "p50_batch_ns": 226830,
+      "p99_batch_ns": 396742,
+      "sent_bytes": 27525120,
+      "received_bytes": 1310720,
+      "server_cpu_ticks": [
+        21,
+        37
+      ],
+      "client_cpu_ticks": [
+        0,
+        39
+      ],
+      "arm": "profile-resp",
+      "operation": "set",
+      "depth": 64,
+      "env": {
+        "RIVET_NATIVE_BIND": "127.0.0.1:40367",
+        "RIVET_REDIS_BIND": "127.0.0.1:40273",
+        "TOKIO_WORKER_THREADS": "1",
+        "RIVET_NETWORK_POLL_US": "0",
+        "RIVET_NETWORK_BACKEND": "tokio",
+        "RIVET_REDIS_COMPAT": "8.0"
+      },
+      "started_utc": "2026-12-12T18:46:33.182882+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 3,
+      "position": 1
+    },
+    {
+      "verified_ops": 262144,
+      "verified_final_keys": 1024,
+      "batches": 4096,
+      "elapsed_ns": 785125598,
+      "throughput_ops_s": 333887.98,
+      "p50_batch_ns": 183107,
+      "p99_batch_ns": 341743,
+      "sent_bytes": 27525120,
+      "received_bytes": 1310720,
+      "server_cpu_ticks": [
+        15,
+        35
+      ],
+      "client_cpu_ticks": [
+        0,
+        30
+      ],
+      "arm": "redis",
+      "operation": "set",
+      "depth": 64,
+      "env": {},
+      "started_utc": "2026-12-12T18:46:34.178483+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 3,
+      "position": 2
+    },
+    {
+      "verified_ops": 262144,
+      "verified_final_keys": 1024,
+      "batches": 4096,
+      "elapsed_ns": 628811180,
+      "throughput_ops_s": 416888.262,
+      "p50_batch_ns": 148351,
+      "p99_batch_ns": 255465,
+      "sent_bytes": 27525120,
+      "received_bytes": 1310720,
+      "server_cpu_ticks": [
+        13,
+        26
+      ],
+      "client_cpu_ticks": [
+        0,
+        26
+      ],
+      "arm": "full-resp",
+      "operation": "set",
+      "depth": 64,
+      "env": {
+        "RIVET_NATIVE_BIND": "127.0.0.1:52521",
+        "RIVET_REDIS_BIND": "127.0.0.1:36487",
+        "TOKIO_WORKER_THREADS": "1",
+        "RIVET_NETWORK_POLL_US": "0",
+        "RIVET_NETWORK_BACKEND": "tokio"
+      },
+      "started_utc": "2026-12-12T18:46:35.133621+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 3,
+      "position": 3
+    },
+    {
+      "verified_ops": 262144,
+      "verified_final_keys": 1024,
+      "batches": 4096,
+      "elapsed_ns": 576444342,
+      "throughput_ops_s": 454760.297,
+      "p50_batch_ns": 139935,
+      "p99_batch_ns": 249134,
+      "sent_bytes": 27525120,
+      "received_bytes": 1310720,
+      "server_cpu_ticks": [
+        8,
+        27
+      ],
+      "client_cpu_ticks": [
+        0,
+        23
+      ],
+      "arm": "previous",
+      "operation": "set",
+      "depth": 64,
+      "env": {
+        "RIVET_NATIVE_BIND": "127.0.0.1:41545",
+        "RIVET_REDIS_BIND": "127.0.0.1:60917",
+        "TOKIO_WORKER_THREADS": "1",
+        "RIVET_NETWORK_POLL_US": "0",
+        "RIVET_NETWORK_BACKEND": "tokio"
+      },
+      "started_utc": "2026-12-12T18:46:35.816701+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 3,
+      "position": 4
+    },
+    {
+      "verified_ops": 16384,
+      "verified_final_keys": 1024,
+      "batches": 16384,
+      "elapsed_ns": 3184305157,
+      "throughput_ops_s": 5145.236,
+      "p50_batch_ns": 193156,
+      "p99_batch_ns": 292334,
+      "sent_bytes": 557056,
+      "received_bytes": 1163264,
+      "server_cpu_ticks": [
+        24,
+        156
+      ],
+      "client_cpu_ticks": [
+        3,
+        142
+      ],
+      "arm": "redis",
+      "operation": "get",
+      "depth": 1,
+      "env": {},
+      "started_utc": "2026-12-12T18:46:37.118997+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 3,
+      "position": 1
+    },
+    {
+      "verified_ops": 16384,
+      "verified_final_keys": 1024,
+      "batches": 16384,
+      "elapsed_ns": 2714051460,
+      "throughput_ops_s": 6036.732,
+      "p50_batch_ns": 178851,
+      "p99_batch_ns": 264516,
+      "sent_bytes": 557056,
+      "received_bytes": 1163264,
+      "server_cpu_ticks": [
+        24,
+        128
+      ],
+      "client_cpu_ticks": [
+        3,
+        125
+      ],
+      "arm": "previous",
+      "operation": "get",
+      "depth": 1,
+      "env": {
+        "RIVET_NATIVE_BIND": "127.0.0.1:48867",
+        "RIVET_REDIS_BIND": "127.0.0.1:45095",
+        "TOKIO_WORKER_THREADS": "1",
+        "RIVET_NETWORK_POLL_US": "0",
+        "RIVET_NETWORK_BACKEND": "tokio"
+      },
+      "started_utc": "2026-12-12T18:46:41.654999+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 3,
+      "position": 2
+    },
+    {
+      "verified_ops": 16384,
+      "verified_final_keys": 1024,
+      "batches": 16384,
+      "elapsed_ns": 1956819982,
+      "throughput_ops_s": 8372.768,
+      "p50_batch_ns": 118925,
+      "p99_batch_ns": 226930,
+      "sent_bytes": 557056,
+      "received_bytes": 1163264,
+      "server_cpu_ticks": [
+        17,
+        94
+      ],
+      "client_cpu_ticks": [
+        2,
+        90
+      ],
+      "arm": "profile-resp",
+      "operation": "get",
+      "depth": 1,
+      "env": {
+        "RIVET_NATIVE_BIND": "127.0.0.1:58711",
+        "RIVET_REDIS_BIND": "127.0.0.1:33967",
+        "TOKIO_WORKER_THREADS": "1",
+        "RIVET_NETWORK_POLL_US": "0",
+        "RIVET_NETWORK_BACKEND": "tokio",
+        "RIVET_REDIS_COMPAT": "8.0"
+      },
+      "started_utc": "2026-12-12T18:46:45.418591+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 3,
+      "position": 3
+    },
+    {
+      "verified_ops": 16384,
+      "verified_final_keys": 1024,
+      "batches": 16384,
+      "elapsed_ns": 2839669755,
+      "throughput_ops_s": 5769.685,
+      "p50_batch_ns": 183047,
+      "p99_batch_ns": 276058,
+      "sent_bytes": 557056,
+      "received_bytes": 1163264,
+      "server_cpu_ticks": [
+        23,
+        136
+      ],
+      "client_cpu_ticks": [
+        4,
+        131
+      ],
+      "arm": "full-resp",
+      "operation": "get",
+      "depth": 1,
+      "env": {
+        "RIVET_NATIVE_BIND": "127.0.0.1:49601",
+        "RIVET_REDIS_BIND": "127.0.0.1:39405",
+        "TOKIO_WORKER_THREADS": "1",
+        "RIVET_NETWORK_POLL_US": "0",
+        "RIVET_NETWORK_BACKEND": "tokio"
+      },
+      "started_utc": "2026-12-12T18:46:48.422980+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 3,
+      "position": 4
+    },
+    {
+      "verified_ops": 16384,
+      "verified_final_keys": 1024,
+      "batches": 16384,
+      "elapsed_ns": 3112738321,
+      "throughput_ops_s": 5263.533,
+      "p50_batch_ns": 187696,
+      "p99_batch_ns": 283639,
+      "sent_bytes": 1720320,
+      "received_bytes": 81920,
+      "server_cpu_ticks": [
+        24,
+        151
+      ],
+      "client_cpu_ticks": [
+        5,
+        140
+      ],
+      "arm": "previous",
+      "operation": "set",
+      "depth": 1,
+      "env": {
+        "RIVET_NATIVE_BIND": "127.0.0.1:40395",
+        "RIVET_REDIS_BIND": "127.0.0.1:50549",
+        "TOKIO_WORKER_THREADS": "1",
+        "RIVET_NETWORK_POLL_US": "0",
+        "RIVET_NETWORK_BACKEND": "tokio"
+      },
+      "started_utc": "2026-12-12T18:46:51.967186+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 3,
+      "position": 1
+    },
+    {
+      "verified_ops": 16384,
+      "verified_final_keys": 1024,
+      "batches": 16384,
+      "elapsed_ns": 2947757276,
+      "throughput_ops_s": 5558.124,
+      "p50_batch_ns": 185862,
+      "p99_batch_ns": 278948,
+      "sent_bytes": 1720320,
+      "received_bytes": 81920,
+      "server_cpu_ticks": [
+        32,
+        135
+      ],
+      "client_cpu_ticks": [
+        4,
+        135
+      ],
+      "arm": "full-resp",
+      "operation": "set",
+      "depth": 1,
+      "env": {
+        "RIVET_NATIVE_BIND": "127.0.0.1:57817",
+        "RIVET_REDIS_BIND": "127.0.0.1:57521",
+        "TOKIO_WORKER_THREADS": "1",
+        "RIVET_NETWORK_POLL_US": "0",
+        "RIVET_NETWORK_BACKEND": "tokio"
+      },
+      "started_utc": "2026-12-12T18:46:56.396957+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 3,
+      "position": 2
+    },
+    {
+      "verified_ops": 16384,
+      "verified_final_keys": 1024,
+      "batches": 16384,
+      "elapsed_ns": 3143632993,
+      "throughput_ops_s": 5211.804,
+      "p50_batch_ns": 192966,
+      "p99_batch_ns": 290010,
+      "sent_bytes": 1720320,
+      "received_bytes": 81920,
+      "server_cpu_ticks": [
+        25,
+        155
+      ],
+      "client_cpu_ticks": [
+        5,
+        134
+      ],
+      "arm": "redis",
+      "operation": "set",
+      "depth": 1,
+      "env": {},
+      "started_utc": "2026-12-12T18:47:00.660299+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 3,
+      "position": 3
+    },
+    {
+      "verified_ops": 16384,
+      "verified_final_keys": 1024,
+      "batches": 16384,
+      "elapsed_ns": 2831291155,
+      "throughput_ops_s": 5786.759,
+      "p50_batch_ns": 182576,
+      "p99_batch_ns": 279540,
+      "sent_bytes": 1720320,
+      "received_bytes": 81920,
+      "server_cpu_ticks": [
+        30,
+        130
+      ],
+      "client_cpu_ticks": [
+        4,
+        129
+      ],
+      "arm": "profile-resp",
+      "operation": "set",
+      "depth": 1,
+      "env": {
+        "RIVET_NATIVE_BIND": "127.0.0.1:58099",
+        "RIVET_REDIS_BIND": "127.0.0.1:57071",
+        "TOKIO_WORKER_THREADS": "1",
+        "RIVET_NETWORK_POLL_US": "0",
+        "RIVET_NETWORK_BACKEND": "tokio",
+        "RIVET_REDIS_COMPAT": "8.0"
+      },
+      "started_utc": "2026-12-12T18:47:05.198045+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 3,
+      "position": 4
+    },
+    {
+      "verified_ops": 262144,
+      "verified_final_keys": 1024,
+      "batches": 4096,
+      "elapsed_ns": 852952459,
+      "throughput_ops_s": 307337.176,
+      "p50_batch_ns": 205920,
+      "p99_batch_ns": 363273,
+      "sent_bytes": 27525120,
+      "received_bytes": 1310720,
+      "server_cpu_ticks": [
+        19,
+        34
+      ],
+      "client_cpu_ticks": [
+        0,
+        33
+      ],
+      "arm": "redis",
+      "operation": "set",
+      "depth": 64,
+      "env": {},
+      "started_utc": "2026-12-12T18:47:09.378244+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 4,
+      "position": 1
+    },
+    {
+      "verified_ops": 262144,
+      "verified_final_keys": 1024,
+      "batches": 4096,
+      "elapsed_ns": 617132345,
+      "throughput_ops_s": 424777.606,
+      "p50_batch_ns": 146903,
+      "p99_batch_ns": 221432,
+      "sent_bytes": 27525120,
+      "received_bytes": 1310720,
+      "server_cpu_ticks": [
+        12,
+        26
+      ],
+      "client_cpu_ticks": [
+        1,
+        25
+      ],
+      "arm": "previous",
+      "operation": "set",
+      "depth": 64,
+      "env": {
+        "RIVET_NATIVE_BIND": "127.0.0.1:52457",
+        "RIVET_REDIS_BIND": "127.0.0.1:56951",
+        "TOKIO_WORKER_THREADS": "1",
+        "RIVET_NETWORK_POLL_US": "0",
+        "RIVET_NETWORK_BACKEND": "tokio"
+      },
+      "started_utc": "2026-12-12T18:47:10.302390+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 4,
+      "position": 2
+    },
+    {
+      "verified_ops": 262144,
+      "verified_final_keys": 1024,
+      "batches": 4096,
+      "elapsed_ns": 804480102,
+      "throughput_ops_s": 325855.17,
+      "p50_batch_ns": 191077,
+      "p99_batch_ns": 311184,
+      "sent_bytes": 27525120,
+      "received_bytes": 1310720,
+      "server_cpu_ticks": [
+        17,
+        33
+      ],
+      "client_cpu_ticks": [
+        0,
+        33
+      ],
+      "arm": "profile-resp",
+      "operation": "set",
+      "depth": 64,
+      "env": {
+        "RIVET_NATIVE_BIND": "127.0.0.1:46179",
+        "RIVET_REDIS_BIND": "127.0.0.1:34673",
+        "TOKIO_WORKER_THREADS": "1",
+        "RIVET_NETWORK_POLL_US": "0",
+        "RIVET_NETWORK_BACKEND": "tokio",
+        "RIVET_REDIS_COMPAT": "8.0"
+      },
+      "started_utc": "2026-12-12T18:47:10.966756+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 4,
+      "position": 3
+    },
+    {
+      "verified_ops": 262144,
+      "verified_final_keys": 1024,
+      "batches": 4096,
+      "elapsed_ns": 510120410,
+      "throughput_ops_s": 513886.516,
+      "p50_batch_ns": 106451,
+      "p99_batch_ns": 256992,
+      "sent_bytes": 27525120,
+      "received_bytes": 1310720,
+      "server_cpu_ticks": [
+        12,
+        20
+      ],
+      "client_cpu_ticks": [
+        1,
+        20
+      ],
+      "arm": "full-resp",
+      "operation": "set",
+      "depth": 64,
+      "env": {
+        "RIVET_NATIVE_BIND": "127.0.0.1:38411",
+        "RIVET_REDIS_BIND": "127.0.0.1:50821",
+        "TOKIO_WORKER_THREADS": "1",
+        "RIVET_NETWORK_POLL_US": "0",
+        "RIVET_NETWORK_BACKEND": "tokio"
+      },
+      "started_utc": "2026-12-12T18:47:11.826020+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 4,
+      "position": 4
+    },
+    {
+      "verified_ops": 16384,
+      "verified_final_keys": 1024,
+      "batches": 16384,
+      "elapsed_ns": 1602345339,
+      "throughput_ops_s": 10225.012,
+      "p50_batch_ns": 91991,
+      "p99_batch_ns": 179972,
+      "sent_bytes": 557056,
+      "received_bytes": 1163264,
+      "server_cpu_ticks": [
+        11,
+        80
+      ],
+      "client_cpu_ticks": [
+        0,
+        74
+      ],
+      "arm": "previous",
+      "operation": "get",
+      "depth": 1,
+      "env": {
+        "RIVET_NATIVE_BIND": "127.0.0.1:40801",
+        "RIVET_REDIS_BIND": "127.0.0.1:46145",
+        "TOKIO_WORKER_THREADS": "1",
+        "RIVET_NETWORK_POLL_US": "0",
+        "RIVET_NETWORK_BACKEND": "tokio"
+      },
+      "started_utc": "2026-12-12T18:47:12.388906+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 4,
+      "position": 1
+    },
+    {
+      "verified_ops": 16384,
+      "verified_final_keys": 1024,
+      "batches": 16384,
+      "elapsed_ns": 1692184810,
+      "throughput_ops_s": 9682.158,
+      "p50_batch_ns": 98682,
+      "p99_batch_ns": 181353,
+      "sent_bytes": 557056,
+      "received_bytes": 1163264,
+      "server_cpu_ticks": [
+        12,
+        84
+      ],
+      "client_cpu_ticks": [
+        2,
+        77
+      ],
+      "arm": "full-resp",
+      "operation": "get",
+      "depth": 1,
+      "env": {
+        "RIVET_NATIVE_BIND": "127.0.0.1:55877",
+        "RIVET_REDIS_BIND": "127.0.0.1:54209",
+        "TOKIO_WORKER_THREADS": "1",
+        "RIVET_NETWORK_POLL_US": "0",
+        "RIVET_NETWORK_BACKEND": "tokio"
+      },
+      "started_utc": "2026-12-12T18:47:14.618739+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 4,
+      "position": 2
+    },
+    {
+      "verified_ops": 16384,
+      "verified_final_keys": 1024,
+      "batches": 16384,
+      "elapsed_ns": 1966753246,
+      "throughput_ops_s": 8330.481,
+      "p50_batch_ns": 114738,
+      "p99_batch_ns": 216170,
+      "sent_bytes": 557056,
+      "received_bytes": 1163264,
+      "server_cpu_ticks": [
+        14,
+        97
+      ],
+      "client_cpu_ticks": [
+        3,
+        86
+      ],
+      "arm": "redis",
+      "operation": "get",
+      "depth": 1,
+      "env": {},
+      "started_utc": "2026-12-12T18:47:17.069606+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 4,
+      "position": 3
+    },
+    {
+      "verified_ops": 16384,
+      "verified_final_keys": 1024,
+      "batches": 16384,
+      "elapsed_ns": 1616728633,
+      "throughput_ops_s": 10134.045,
+      "p50_batch_ns": 85212,
+      "p99_batch_ns": 190709,
+      "sent_bytes": 557056,
+      "received_bytes": 1163264,
+      "server_cpu_ticks": [
+        14,
+        79
+      ],
+      "client_cpu_ticks": [
+        2,
+        71
+      ],
+      "arm": "profile-resp",
+      "operation": "get",
+      "depth": 1,
+      "env": {
+        "RIVET_NATIVE_BIND": "127.0.0.1:42229",
+        "RIVET_REDIS_BIND": "127.0.0.1:37269",
+        "TOKIO_WORKER_THREADS": "1",
+        "RIVET_NETWORK_POLL_US": "0",
+        "RIVET_NETWORK_BACKEND": "tokio",
+        "RIVET_REDIS_COMPAT": "8.0"
+      },
+      "started_utc": "2026-12-12T18:47:19.824444+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 4,
+      "position": 4
+    },
+    {
+      "verified_ops": 16384,
+      "verified_final_keys": 1024,
+      "batches": 16384,
+      "elapsed_ns": 1564760807,
+      "throughput_ops_s": 10470.61,
+      "p50_batch_ns": 89389,
+      "p99_batch_ns": 171615,
+      "sent_bytes": 1720320,
+      "received_bytes": 81920,
+      "server_cpu_ticks": [
+        18,
+        73
+      ],
+      "client_cpu_ticks": [
+        1,
+        72
+      ],
+      "arm": "full-resp",
+      "operation": "set",
+      "depth": 1,
+      "env": {
+        "RIVET_NATIVE_BIND": "127.0.0.1:45453",
+        "RIVET_REDIS_BIND": "127.0.0.1:40307",
+        "TOKIO_WORKER_THREADS": "1",
+        "RIVET_NETWORK_POLL_US": "0",
+        "RIVET_NETWORK_BACKEND": "tokio"
+      },
+      "started_utc": "2026-12-12T18:47:22.306742+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 4,
+      "position": 1
+    },
+    {
+      "verified_ops": 16384,
+      "verified_final_keys": 1024,
+      "batches": 16384,
+      "elapsed_ns": 1796179437,
+      "throughput_ops_s": 9121.583,
+      "p50_batch_ns": 104579,
+      "p99_batch_ns": 204928,
+      "sent_bytes": 1720320,
+      "received_bytes": 81920,
+      "server_cpu_ticks": [
+        16,
+        86
+      ],
+      "client_cpu_ticks": [
+        3,
+        79
+      ],
+      "arm": "profile-resp",
+      "operation": "set",
+      "depth": 1,
+      "env": {
+        "RIVET_NATIVE_BIND": "127.0.0.1:42201",
+        "RIVET_REDIS_BIND": "127.0.0.1:54969",
+        "TOKIO_WORKER_THREADS": "1",
+        "RIVET_NETWORK_POLL_US": "0",
+        "RIVET_NETWORK_BACKEND": "tokio",
+        "RIVET_REDIS_COMPAT": "8.0"
+      },
+      "started_utc": "2026-12-12T18:47:24.534210+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 4,
+      "position": 2
+    },
+    {
+      "verified_ops": 16384,
+      "verified_final_keys": 1024,
+      "batches": 16384,
+      "elapsed_ns": 1502494799,
+      "throughput_ops_s": 10904.53,
+      "p50_batch_ns": 83809,
+      "p99_batch_ns": 152569,
+      "sent_bytes": 1720320,
+      "received_bytes": 81920,
+      "server_cpu_ticks": [
+        14,
+        75
+      ],
+      "client_cpu_ticks": [
+        3,
+        65
+      ],
+      "arm": "previous",
+      "operation": "set",
+      "depth": 1,
+      "env": {
+        "RIVET_NATIVE_BIND": "127.0.0.1:47385",
+        "RIVET_REDIS_BIND": "127.0.0.1:51137",
+        "TOKIO_WORKER_THREADS": "1",
+        "RIVET_NETWORK_POLL_US": "0",
+        "RIVET_NETWORK_BACKEND": "tokio"
+      },
+      "started_utc": "2026-12-12T18:47:27.104505+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 4,
+      "position": 3
+    },
+    {
+      "verified_ops": 16384,
+      "verified_final_keys": 1024,
+      "batches": 16384,
+      "elapsed_ns": 1820156548,
+      "throughput_ops_s": 9001.424,
+      "p50_batch_ns": 106812,
+      "p99_batch_ns": 177034,
+      "sent_bytes": 1720320,
+      "received_bytes": 81920,
+      "server_cpu_ticks": [
+        16,
+        88
+      ],
+      "client_cpu_ticks": [
+        0,
+        81
+      ],
+      "arm": "redis",
+      "operation": "set",
+      "depth": 1,
+      "env": {},
+      "started_utc": "2026-12-12T18:47:29.253610+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 4,
+      "position": 4
+    },
+    {
+      "verified_ops": 262144,
+      "verified_final_keys": 1024,
+      "batches": 4096,
+      "elapsed_ns": 556864623,
+      "throughput_ops_s": 470749.962,
+      "p50_batch_ns": 133833,
+      "p99_batch_ns": 205232,
+      "sent_bytes": 8912896,
+      "received_bytes": 18612224,
+      "server_cpu_ticks": [
+        9,
+        23
+      ],
+      "client_cpu_ticks": [
+        0,
+        24
+      ],
+      "arm": "profile-resp",
+      "operation": "get",
+      "depth": 64,
+      "env": {
+        "RIVET_NATIVE_BIND": "127.0.0.1:36845",
+        "RIVET_REDIS_BIND": "127.0.0.1:57077",
+        "TOKIO_WORKER_THREADS": "1",
+        "RIVET_NETWORK_POLL_US": "0",
+        "RIVET_NETWORK_BACKEND": "tokio",
+        "RIVET_REDIS_COMPAT": "8.0"
+      },
+      "started_utc": "2026-12-12T18:47:31.884020+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 4,
+      "position": 1
+    },
+    {
+      "verified_ops": 262144,
+      "verified_final_keys": 1024,
+      "batches": 4096,
+      "elapsed_ns": 509863434,
+      "throughput_ops_s": 514145.519,
+      "p50_batch_ns": 115348,
+      "p99_batch_ns": 225347,
+      "sent_bytes": 8912896,
+      "received_bytes": 18612224,
+      "server_cpu_ticks": [
+        8,
+        23
+      ],
+      "client_cpu_ticks": [
+        0,
+        21
+      ],
+      "arm": "redis",
+      "operation": "get",
+      "depth": 64,
+      "env": {},
+      "started_utc": "2026-12-12T18:47:32.493519+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 4,
+      "position": 2
+    },
+    {
+      "verified_ops": 262144,
+      "verified_final_keys": 1024,
+      "batches": 4096,
+      "elapsed_ns": 412892668,
+      "throughput_ops_s": 634896.234,
+      "p50_batch_ns": 95561,
+      "p99_batch_ns": 161725,
+      "sent_bytes": 8912896,
+      "received_bytes": 18612224,
+      "server_cpu_ticks": [
+        6,
+        19
+      ],
+      "client_cpu_ticks": [
+        0,
+        18
+      ],
+      "arm": "full-resp",
+      "operation": "get",
+      "depth": 64,
+      "env": {
+        "RIVET_NATIVE_BIND": "127.0.0.1:47657",
+        "RIVET_REDIS_BIND": "127.0.0.1:54659",
+        "TOKIO_WORKER_THREADS": "1",
+        "RIVET_NETWORK_POLL_US": "0",
+        "RIVET_NETWORK_BACKEND": "tokio"
+      },
+      "started_utc": "2026-12-12T18:47:33.165000+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 4,
+      "position": 3
+    },
+    {
+      "verified_ops": 262144,
+      "verified_final_keys": 1024,
+      "batches": 4096,
+      "elapsed_ns": 441694950,
+      "throughput_ops_s": 593495.579,
+      "p50_batch_ns": 102855,
+      "p99_batch_ns": 166723,
+      "sent_bytes": 8912896,
+      "received_bytes": 18612224,
+      "server_cpu_ticks": [
+        8,
+        18
+      ],
+      "client_cpu_ticks": [
+        1,
+        19
+      ],
+      "arm": "previous",
+      "operation": "get",
+      "depth": 64,
+      "env": {
+        "RIVET_NATIVE_BIND": "127.0.0.1:56183",
+        "RIVET_REDIS_BIND": "127.0.0.1:33021",
+        "TOKIO_WORKER_THREADS": "1",
+        "RIVET_NETWORK_POLL_US": "0",
+        "RIVET_NETWORK_BACKEND": "tokio"
+      },
+      "started_utc": "2026-12-12T18:47:33.619562+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 4,
+      "position": 4
+    },
+    {
+      "verified_ops": 16384,
+      "verified_final_keys": 1024,
+      "batches": 16384,
+      "elapsed_ns": 1654031698,
+      "throughput_ops_s": 9905.493,
+      "p50_batch_ns": 96603,
+      "p99_batch_ns": 156579,
+      "sent_bytes": 557056,
+      "received_bytes": 1163264,
+      "server_cpu_ticks": [
+        14,
+        80
+      ],
+      "client_cpu_ticks": [
+        4,
+        71
+      ],
+      "arm": "redis",
+      "operation": "get",
+      "depth": 1,
+      "env": {},
+      "started_utc": "2026-12-12T18:47:34.102377+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 5,
+      "position": 1
+    },
+    {
+      "verified_ops": 16384,
+      "verified_final_keys": 1024,
+      "batches": 16384,
+      "elapsed_ns": 1628205046,
+      "throughput_ops_s": 10062.615,
+      "p50_batch_ns": 94492,
+      "p99_batch_ns": 165439,
+      "sent_bytes": 557056,
+      "received_bytes": 1163264,
+      "server_cpu_ticks": [
+        19,
+        73
+      ],
+      "client_cpu_ticks": [
+        2,
+        73
+      ],
+      "arm": "previous",
+      "operation": "get",
+      "depth": 1,
+      "env": {
+        "RIVET_NATIVE_BIND": "127.0.0.1:42823",
+        "RIVET_REDIS_BIND": "127.0.0.1:59419",
+        "TOKIO_WORKER_THREADS": "1",
+        "RIVET_NETWORK_POLL_US": "0",
+        "RIVET_NETWORK_BACKEND": "tokio"
+      },
+      "started_utc": "2026-12-12T18:47:36.453325+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 5,
+      "position": 2
+    },
+    {
+      "verified_ops": 16384,
+      "verified_final_keys": 1024,
+      "batches": 16384,
+      "elapsed_ns": 1449164738,
+      "throughput_ops_s": 11305.823,
+      "p50_batch_ns": 80053,
+      "p99_batch_ns": 155064,
+      "sent_bytes": 557056,
+      "received_bytes": 1163264,
+      "server_cpu_ticks": [
+        12,
+        71
+      ],
+      "client_cpu_ticks": [
+        0,
+        66
+      ],
+      "arm": "profile-resp",
+      "operation": "get",
+      "depth": 1,
+      "env": {
+        "RIVET_NATIVE_BIND": "127.0.0.1:55059",
+        "RIVET_REDIS_BIND": "127.0.0.1:39385",
+        "TOKIO_WORKER_THREADS": "1",
+        "RIVET_NETWORK_POLL_US": "0",
+        "RIVET_NETWORK_BACKEND": "tokio",
+        "RIVET_REDIS_COMPAT": "8.0"
+      },
+      "started_utc": "2026-12-12T18:47:38.715144+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 5,
+      "position": 3
+    },
+    {
+      "verified_ops": 16384,
+      "verified_final_keys": 1024,
+      "batches": 16384,
+      "elapsed_ns": 1427215460,
+      "throughput_ops_s": 11479.696,
+      "p50_batch_ns": 83489,
+      "p99_batch_ns": 135717,
+      "sent_bytes": 557056,
+      "received_bytes": 1163264,
+      "server_cpu_ticks": [
+        10,
+        72
+      ],
+      "client_cpu_ticks": [
+        1,
+        65
+      ],
+      "arm": "full-resp",
+      "operation": "get",
+      "depth": 1,
+      "env": {
+        "RIVET_NATIVE_BIND": "127.0.0.1:54567",
+        "RIVET_REDIS_BIND": "127.0.0.1:45399",
+        "TOKIO_WORKER_THREADS": "1",
+        "RIVET_NETWORK_POLL_US": "0",
+        "RIVET_NETWORK_BACKEND": "tokio"
+      },
+      "started_utc": "2026-12-12T18:47:40.775796+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 5,
+      "position": 4
+    },
+    {
+      "verified_ops": 16384,
+      "verified_final_keys": 1024,
+      "batches": 16384,
+      "elapsed_ns": 1445097102,
+      "throughput_ops_s": 11337.646,
+      "p50_batch_ns": 85482,
+      "p99_batch_ns": 131660,
+      "sent_bytes": 1720320,
+      "received_bytes": 81920,
+      "server_cpu_ticks": [
+        18,
+        65
+      ],
+      "client_cpu_ticks": [
+        5,
+        60
+      ],
+      "arm": "previous",
+      "operation": "set",
+      "depth": 1,
+      "env": {
+        "RIVET_NATIVE_BIND": "127.0.0.1:45269",
+        "RIVET_REDIS_BIND": "127.0.0.1:37307",
+        "TOKIO_WORKER_THREADS": "1",
+        "RIVET_NETWORK_POLL_US": "0",
+        "RIVET_NETWORK_BACKEND": "tokio"
+      },
+      "started_utc": "2026-12-12T18:47:42.754358+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 5,
+      "position": 1
+    },
+    {
+      "verified_ops": 16384,
+      "verified_final_keys": 1024,
+      "batches": 16384,
+      "elapsed_ns": 1401060313,
+      "throughput_ops_s": 11694.0,
+      "p50_batch_ns": 81444,
+      "p99_batch_ns": 129295,
+      "sent_bytes": 1720320,
+      "received_bytes": 81920,
+      "server_cpu_ticks": [
+        13,
+        66
+      ],
+      "client_cpu_ticks": [
+        1,
+        64
+      ],
+      "arm": "full-resp",
+      "operation": "set",
+      "depth": 1,
+      "env": {
+        "RIVET_NATIVE_BIND": "127.0.0.1:39287",
+        "RIVET_REDIS_BIND": "127.0.0.1:40419",
+        "TOKIO_WORKER_THREADS": "1",
+        "RIVET_NETWORK_POLL_US": "0",
+        "RIVET_NETWORK_BACKEND": "tokio"
+      },
+      "started_utc": "2026-12-12T18:47:44.838874+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 5,
+      "position": 2
+    },
+    {
+      "verified_ops": 16384,
+      "verified_final_keys": 1024,
+      "batches": 16384,
+      "elapsed_ns": 1459636199,
+      "throughput_ops_s": 11224.715,
+      "p50_batch_ns": 81735,
+      "p99_batch_ns": 139196,
+      "sent_bytes": 1720320,
+      "received_bytes": 81920,
+      "server_cpu_ticks": [
+        14,
+        70
+      ],
+      "client_cpu_ticks": [
+        2,
+        62
+      ],
+      "arm": "redis",
+      "operation": "set",
+      "depth": 1,
+      "env": {},
+      "started_utc": "2026-12-12T18:47:46.907375+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 5,
+      "position": 3
+    },
+    {
+      "verified_ops": 16384,
+      "verified_final_keys": 1024,
+      "batches": 16384,
+      "elapsed_ns": 1431930581,
+      "throughput_ops_s": 11441.895,
+      "p50_batch_ns": 80122,
+      "p99_batch_ns": 137971,
+      "sent_bytes": 1720320,
+      "received_bytes": 81920,
+      "server_cpu_ticks": [
+        10,
+        71
+      ],
+      "client_cpu_ticks": [
+        2,
+        63
+      ],
+      "arm": "profile-resp",
+      "operation": "set",
+      "depth": 1,
+      "env": {
+        "RIVET_NATIVE_BIND": "127.0.0.1:52303",
+        "RIVET_REDIS_BIND": "127.0.0.1:40955",
+        "TOKIO_WORKER_THREADS": "1",
+        "RIVET_NETWORK_POLL_US": "0",
+        "RIVET_NETWORK_BACKEND": "tokio",
+        "RIVET_REDIS_COMPAT": "8.0"
+      },
+      "started_utc": "2026-12-12T18:47:49.044011+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 5,
+      "position": 4
+    },
+    {
+      "verified_ops": 262144,
+      "verified_final_keys": 1024,
+      "batches": 4096,
+      "elapsed_ns": 410068641,
+      "throughput_ops_s": 639268.585,
+      "p50_batch_ns": 92468,
+      "p99_batch_ns": 150129,
+      "sent_bytes": 8912896,
+      "received_bytes": 18612224,
+      "server_cpu_ticks": [
+        7,
+        18
+      ],
+      "client_cpu_ticks": [
+        0,
+        17
+      ],
+      "arm": "full-resp",
+      "operation": "get",
+      "depth": 64,
+      "env": {
+        "RIVET_NATIVE_BIND": "127.0.0.1:37001",
+        "RIVET_REDIS_BIND": "127.0.0.1:34613",
+        "TOKIO_WORKER_THREADS": "1",
+        "RIVET_NETWORK_POLL_US": "0",
+        "RIVET_NETWORK_BACKEND": "tokio"
+      },
+      "started_utc": "2026-12-12T18:47:51.103530+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 5,
+      "position": 1
+    },
+    {
+      "verified_ops": 262144,
+      "verified_final_keys": 1024,
+      "batches": 4096,
+      "elapsed_ns": 421219028,
+      "throughput_ops_s": 622346.054,
+      "p50_batch_ns": 94179,
+      "p99_batch_ns": 157158,
+      "sent_bytes": 8912896,
+      "received_bytes": 18612224,
+      "server_cpu_ticks": [
+        6,
+        19
+      ],
+      "client_cpu_ticks": [
+        0,
+        17
+      ],
+      "arm": "profile-resp",
+      "operation": "get",
+      "depth": 64,
+      "env": {
+        "RIVET_NATIVE_BIND": "127.0.0.1:33235",
+        "RIVET_REDIS_BIND": "127.0.0.1:42635",
+        "TOKIO_WORKER_THREADS": "1",
+        "RIVET_NETWORK_POLL_US": "0",
+        "RIVET_NETWORK_BACKEND": "tokio",
+        "RIVET_REDIS_COMPAT": "8.0"
+      },
+      "started_utc": "2026-12-12T18:47:51.554782+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 5,
+      "position": 2
+    },
+    {
+      "verified_ops": 262144,
+      "verified_final_keys": 1024,
+      "batches": 4096,
+      "elapsed_ns": 410824934,
+      "throughput_ops_s": 638091.747,
+      "p50_batch_ns": 92565,
+      "p99_batch_ns": 166486,
+      "sent_bytes": 8912896,
+      "received_bytes": 18612224,
+      "server_cpu_ticks": [
+        6,
+        18
+      ],
+      "client_cpu_ticks": [
+        0,
+        17
+      ],
+      "arm": "previous",
+      "operation": "get",
+      "depth": 64,
+      "env": {
+        "RIVET_NATIVE_BIND": "127.0.0.1:55251",
+        "RIVET_REDIS_BIND": "127.0.0.1:41331",
+        "TOKIO_WORKER_THREADS": "1",
+        "RIVET_NETWORK_POLL_US": "0",
+        "RIVET_NETWORK_BACKEND": "tokio"
+      },
+      "started_utc": "2026-12-12T18:47:52.018430+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 5,
+      "position": 3
+    },
+    {
+      "verified_ops": 262144,
+      "verified_final_keys": 1024,
+      "batches": 4096,
+      "elapsed_ns": 436469822,
+      "throughput_ops_s": 600600.515,
+      "p50_batch_ns": 101294,
+      "p99_batch_ns": 163174,
+      "sent_bytes": 8912896,
+      "received_bytes": 18612224,
+      "server_cpu_ticks": [
+        8,
+        19
+      ],
+      "client_cpu_ticks": [
+        1,
+        16
+      ],
+      "arm": "redis",
+      "operation": "get",
+      "depth": 64,
+      "env": {},
+      "started_utc": "2026-12-12T18:47:52.469806+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 5,
+      "position": 4
+    },
+    {
+      "verified_ops": 262144,
+      "verified_final_keys": 1024,
+      "batches": 4096,
+      "elapsed_ns": 435657208,
+      "throughput_ops_s": 601720.791,
+      "p50_batch_ns": 101945,
+      "p99_batch_ns": 159282,
+      "sent_bytes": 27525120,
+      "received_bytes": 1310720,
+      "server_cpu_ticks": [
+        10,
+        16
+      ],
+      "client_cpu_ticks": [
+        0,
+        18
+      ],
+      "arm": "profile-resp",
+      "operation": "set",
+      "depth": 64,
+      "env": {
+        "RIVET_NATIVE_BIND": "127.0.0.1:46531",
+        "RIVET_REDIS_BIND": "127.0.0.1:43919",
+        "TOKIO_WORKER_THREADS": "1",
+        "RIVET_NETWORK_POLL_US": "0",
+        "RIVET_NETWORK_BACKEND": "tokio",
+        "RIVET_REDIS_COMPAT": "8.0"
+      },
+      "started_utc": "2026-12-12T18:47:53.010897+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 5,
+      "position": 1
+    },
+    {
+      "verified_ops": 262144,
+      "verified_final_keys": 1024,
+      "batches": 4096,
+      "elapsed_ns": 470629694,
+      "throughput_ops_s": 557006.928,
+      "p50_batch_ns": 107521,
+      "p99_batch_ns": 182646,
+      "sent_bytes": 27525120,
+      "received_bytes": 1310720,
+      "server_cpu_ticks": [
+        12,
+        17
+      ],
+      "client_cpu_ticks": [
+        0,
+        18
+      ],
+      "arm": "redis",
+      "operation": "set",
+      "depth": 64,
+      "env": {},
+      "started_utc": "2026-12-12T18:47:53.482064+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 5,
+      "position": 2
+    },
+    {
+      "verified_ops": 262144,
+      "verified_final_keys": 1024,
+      "batches": 4096,
+      "elapsed_ns": 418433714,
+      "throughput_ops_s": 626488.715,
+      "p50_batch_ns": 96846,
+      "p99_batch_ns": 165214,
+      "sent_bytes": 27525120,
+      "received_bytes": 1310720,
+      "server_cpu_ticks": [
+        8,
+        18
+      ],
+      "client_cpu_ticks": [
+        0,
+        17
+      ],
+      "arm": "full-resp",
+      "operation": "set",
+      "depth": 64,
+      "env": {
+        "RIVET_NATIVE_BIND": "127.0.0.1:42635",
+        "RIVET_REDIS_BIND": "127.0.0.1:59427",
+        "TOKIO_WORKER_THREADS": "1",
+        "RIVET_NETWORK_POLL_US": "0",
+        "RIVET_NETWORK_BACKEND": "tokio"
+      },
+      "started_utc": "2026-12-12T18:47:54.002957+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 5,
+      "position": 3
+    },
+    {
+      "verified_ops": 262144,
+      "verified_final_keys": 1024,
+      "batches": 4096,
+      "elapsed_ns": 436432748,
+      "throughput_ops_s": 600651.535,
+      "p50_batch_ns": 102495,
+      "p99_batch_ns": 157343,
+      "sent_bytes": 27525120,
+      "received_bytes": 1310720,
+      "server_cpu_ticks": [
+        8,
+        18
+      ],
+      "client_cpu_ticks": [
+        2,
+        15
+      ],
+      "arm": "previous",
+      "operation": "set",
+      "depth": 64,
+      "env": {
+        "RIVET_NATIVE_BIND": "127.0.0.1:43783",
+        "RIVET_REDIS_BIND": "127.0.0.1:50889",
+        "TOKIO_WORKER_THREADS": "1",
+        "RIVET_NETWORK_POLL_US": "0",
+        "RIVET_NETWORK_BACKEND": "tokio"
+      },
+      "started_utc": "2026-12-12T18:47:54.456008+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 5,
+      "position": 4
+    },
+    {
+      "verified_ops": 16384,
+      "verified_final_keys": 1024,
+      "batches": 16384,
+      "elapsed_ns": 1403087174,
+      "throughput_ops_s": 11677.108,
+      "p50_batch_ns": 77968,
+      "p99_batch_ns": 141640,
+      "sent_bytes": 1720320,
+      "received_bytes": 81920,
+      "server_cpu_ticks": [
+        12,
+        69
+      ],
+      "client_cpu_ticks": [
+        1,
+        61
+      ],
+      "arm": "full-resp",
+      "operation": "set",
+      "depth": 1,
+      "env": {
+        "RIVET_NATIVE_BIND": "127.0.0.1:43509",
+        "RIVET_REDIS_BIND": "127.0.0.1:40211",
+        "TOKIO_WORKER_THREADS": "1",
+        "RIVET_NETWORK_POLL_US": "0",
+        "RIVET_NETWORK_BACKEND": "tokio"
+      },
+      "started_utc": "2026-12-12T18:47:54.927379+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 6,
+      "position": 1
+    },
+    {
+      "verified_ops": 16384,
+      "verified_final_keys": 1024,
+      "batches": 16384,
+      "elapsed_ns": 1383150724,
+      "throughput_ops_s": 11845.419,
+      "p50_batch_ns": 78409,
+      "p99_batch_ns": 133864,
+      "sent_bytes": 1720320,
+      "received_bytes": 81920,
+      "server_cpu_ticks": [
+        11,
+        67
+      ],
+      "client_cpu_ticks": [
+        4,
+        59
+      ],
+      "arm": "profile-resp",
+      "operation": "set",
+      "depth": 1,
+      "env": {
+        "RIVET_NATIVE_BIND": "127.0.0.1:42753",
+        "RIVET_REDIS_BIND": "127.0.0.1:46709",
+        "TOKIO_WORKER_THREADS": "1",
+        "RIVET_NETWORK_POLL_US": "0",
+        "RIVET_NETWORK_BACKEND": "tokio",
+        "RIVET_REDIS_COMPAT": "8.0"
+      },
+      "started_utc": "2026-12-12T18:47:56.997513+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 6,
+      "position": 2
+    },
+    {
+      "verified_ops": 16384,
+      "verified_final_keys": 1024,
+      "batches": 16384,
+      "elapsed_ns": 1367348870,
+      "throughput_ops_s": 11982.311,
+      "p50_batch_ns": 76345,
+      "p99_batch_ns": 135246,
+      "sent_bytes": 1720320,
+      "received_bytes": 81920,
+      "server_cpu_ticks": [
+        11,
+        69
+      ],
+      "client_cpu_ticks": [
+        3,
+        60
+      ],
+      "arm": "previous",
+      "operation": "set",
+      "depth": 1,
+      "env": {
+        "RIVET_NATIVE_BIND": "127.0.0.1:32905",
+        "RIVET_REDIS_BIND": "127.0.0.1:52991",
+        "TOKIO_WORKER_THREADS": "1",
+        "RIVET_NETWORK_POLL_US": "0",
+        "RIVET_NETWORK_BACKEND": "tokio"
+      },
+      "started_utc": "2026-12-12T18:47:59.012077+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 6,
+      "position": 3
+    },
+    {
+      "verified_ops": 16384,
+      "verified_final_keys": 1024,
+      "batches": 16384,
+      "elapsed_ns": 1430755834,
+      "throughput_ops_s": 11451.29,
+      "p50_batch_ns": 80603,
+      "p99_batch_ns": 142344,
+      "sent_bytes": 1720320,
+      "received_bytes": 81920,
+      "server_cpu_ticks": [
+        14,
+        70
+      ],
+      "client_cpu_ticks": [
+        3,
+        60
+      ],
+      "arm": "redis",
+      "operation": "set",
+      "depth": 1,
+      "env": {},
+      "started_utc": "2026-12-12T18:48:01.016521+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 6,
+      "position": 4
+    },
+    {
+      "verified_ops": 262144,
+      "verified_final_keys": 1024,
+      "batches": 4096,
+      "elapsed_ns": 398572049,
+      "throughput_ops_s": 657707.937,
+      "p50_batch_ns": 90922,
+      "p99_batch_ns": 153646,
+      "sent_bytes": 8912896,
+      "received_bytes": 18612224,
+      "server_cpu_ticks": [
+        8,
+        16
+      ],
+      "client_cpu_ticks": [
+        0,
+        17
+      ],
+      "arm": "profile-resp",
+      "operation": "get",
+      "depth": 64,
+      "env": {
+        "RIVET_NATIVE_BIND": "127.0.0.1:40697",
+        "RIVET_REDIS_BIND": "127.0.0.1:46093",
+        "TOKIO_WORKER_THREADS": "1",
+        "RIVET_NETWORK_POLL_US": "0",
+        "RIVET_NETWORK_BACKEND": "tokio",
+        "RIVET_REDIS_COMPAT": "8.0"
+      },
+      "started_utc": "2026-12-12T18:48:03.140560+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 6,
+      "position": 1
+    },
+    {
+      "verified_ops": 262144,
+      "verified_final_keys": 1024,
+      "batches": 4096,
+      "elapsed_ns": 428861589,
+      "throughput_ops_s": 611255.488,
+      "p50_batch_ns": 95872,
+      "p99_batch_ns": 165524,
+      "sent_bytes": 8912896,
+      "received_bytes": 18612224,
+      "server_cpu_ticks": [
+        4,
+        21
+      ],
+      "client_cpu_ticks": [
+        0,
+        17
+      ],
+      "arm": "redis",
+      "operation": "get",
+      "depth": 64,
+      "env": {},
+      "started_utc": "2026-12-12T18:48:03.581088+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 6,
+      "position": 2
+    },
+    {
+      "verified_ops": 262144,
+      "verified_final_keys": 1024,
+      "batches": 4096,
+      "elapsed_ns": 381657432,
+      "throughput_ops_s": 686856.794,
+      "p50_batch_ns": 86343,
+      "p99_batch_ns": 149493,
+      "sent_bytes": 8912896,
+      "received_bytes": 18612224,
+      "server_cpu_ticks": [
+        5,
+        17
+      ],
+      "client_cpu_ticks": [
+        0,
+        16
+      ],
+      "arm": "full-resp",
+      "operation": "get",
+      "depth": 64,
+      "env": {
+        "RIVET_NATIVE_BIND": "127.0.0.1:45715",
+        "RIVET_REDIS_BIND": "127.0.0.1:34779",
+        "TOKIO_WORKER_THREADS": "1",
+        "RIVET_NETWORK_POLL_US": "0",
+        "RIVET_NETWORK_BACKEND": "tokio"
+      },
+      "started_utc": "2026-12-12T18:48:04.114631+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 6,
+      "position": 3
+    },
+    {
+      "verified_ops": 262144,
+      "verified_final_keys": 1024,
+      "batches": 4096,
+      "elapsed_ns": 375152401,
+      "throughput_ops_s": 698766.686,
+      "p50_batch_ns": 85442,
+      "p99_batch_ns": 141458,
+      "sent_bytes": 8912896,
+      "received_bytes": 18612224,
+      "server_cpu_ticks": [
+        5,
+        17
+      ],
+      "client_cpu_ticks": [
+        1,
+        16
+      ],
+      "arm": "previous",
+      "operation": "get",
+      "depth": 64,
+      "env": {
+        "RIVET_NATIVE_BIND": "127.0.0.1:57267",
+        "RIVET_REDIS_BIND": "127.0.0.1:48819",
+        "TOKIO_WORKER_THREADS": "1",
+        "RIVET_NETWORK_POLL_US": "0",
+        "RIVET_NETWORK_BACKEND": "tokio"
+      },
+      "started_utc": "2026-12-12T18:48:04.538202+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 6,
+      "position": 4
+    },
+    {
+      "verified_ops": 262144,
+      "verified_final_keys": 1024,
+      "batches": 4096,
+      "elapsed_ns": 447951120,
+      "throughput_ops_s": 585206.707,
+      "p50_batch_ns": 99086,
+      "p99_batch_ns": 175283,
+      "sent_bytes": 27525120,
+      "received_bytes": 1310720,
+      "server_cpu_ticks": [
+        12,
+        15
+      ],
+      "client_cpu_ticks": [
+        1,
+        16
+      ],
+      "arm": "redis",
+      "operation": "set",
+      "depth": 64,
+      "env": {},
+      "started_utc": "2026-12-12T18:48:04.953212+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 6,
+      "position": 1
+    },
+    {
+      "verified_ops": 262144,
+      "verified_final_keys": 1024,
+      "batches": 4096,
+      "elapsed_ns": 425945303,
+      "throughput_ops_s": 615440.523,
+      "p50_batch_ns": 97114,
+      "p99_batch_ns": 167427,
+      "sent_bytes": 27525120,
+      "received_bytes": 1310720,
+      "server_cpu_ticks": [
+        7,
+        20
+      ],
+      "client_cpu_ticks": [
+        0,
+        17
+      ],
+      "arm": "previous",
+      "operation": "set",
+      "depth": 64,
+      "env": {
+        "RIVET_NATIVE_BIND": "127.0.0.1:44685",
+        "RIVET_REDIS_BIND": "127.0.0.1:40389",
+        "TOKIO_WORKER_THREADS": "1",
+        "RIVET_NETWORK_POLL_US": "0",
+        "RIVET_NETWORK_BACKEND": "tokio"
+      },
+      "started_utc": "2026-12-12T18:48:05.499666+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 6,
+      "position": 2
+    },
+    {
+      "verified_ops": 262144,
+      "verified_final_keys": 1024,
+      "batches": 4096,
+      "elapsed_ns": 412691549,
+      "throughput_ops_s": 635205.641,
+      "p50_batch_ns": 93357,
+      "p99_batch_ns": 167004,
+      "sent_bytes": 27525120,
+      "received_bytes": 1310720,
+      "server_cpu_ticks": [
+        8,
+        18
+      ],
+      "client_cpu_ticks": [
+        0,
+        16
+      ],
+      "arm": "profile-resp",
+      "operation": "set",
+      "depth": 64,
+      "env": {
+        "RIVET_NATIVE_BIND": "127.0.0.1:43191",
+        "RIVET_REDIS_BIND": "127.0.0.1:56777",
+        "TOKIO_WORKER_THREADS": "1",
+        "RIVET_NETWORK_POLL_US": "0",
+        "RIVET_NETWORK_BACKEND": "tokio",
+        "RIVET_REDIS_COMPAT": "8.0"
+      },
+      "started_utc": "2026-12-12T18:48:05.960603+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 6,
+      "position": 3
+    },
+    {
+      "verified_ops": 262144,
+      "verified_final_keys": 1024,
+      "batches": 4096,
+      "elapsed_ns": 413950069,
+      "throughput_ops_s": 633274.445,
+      "p50_batch_ns": 93788,
+      "p99_batch_ns": 162348,
+      "sent_bytes": 27525120,
+      "received_bytes": 1310720,
+      "server_cpu_ticks": [
+        6,
+        20
+      ],
+      "client_cpu_ticks": [
+        0,
+        16
+      ],
+      "arm": "full-resp",
+      "operation": "set",
+      "depth": 64,
+      "env": {
+        "RIVET_NATIVE_BIND": "127.0.0.1:60055",
+        "RIVET_REDIS_BIND": "127.0.0.1:59161",
+        "TOKIO_WORKER_THREADS": "1",
+        "RIVET_NETWORK_POLL_US": "0",
+        "RIVET_NETWORK_BACKEND": "tokio"
+      },
+      "started_utc": "2026-12-12T18:48:06.408970+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 6,
+      "position": 4
+    },
+    {
+      "verified_ops": 16384,
+      "verified_final_keys": 1024,
+      "batches": 16384,
+      "elapsed_ns": 1337130646,
+      "throughput_ops_s": 12253.103,
+      "p50_batch_ns": 76725,
+      "p99_batch_ns": 129686,
+      "sent_bytes": 557056,
+      "received_bytes": 1163264,
+      "server_cpu_ticks": [
+        13,
+        63
+      ],
+      "client_cpu_ticks": [
+        3,
+        58
+      ],
+      "arm": "previous",
+      "operation": "get",
+      "depth": 1,
+      "env": {
+        "RIVET_NATIVE_BIND": "127.0.0.1:37791",
+        "RIVET_REDIS_BIND": "127.0.0.1:42039",
+        "TOKIO_WORKER_THREADS": "1",
+        "RIVET_NETWORK_POLL_US": "0",
+        "RIVET_NETWORK_BACKEND": "tokio"
+      },
+      "started_utc": "2026-12-12T18:48:06.858901+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 6,
+      "position": 1
+    },
+    {
+      "verified_ops": 16384,
+      "verified_final_keys": 1024,
+      "batches": 16384,
+      "elapsed_ns": 1359160932,
+      "throughput_ops_s": 12054.496,
+      "p50_batch_ns": 77167,
+      "p99_batch_ns": 139021,
+      "sent_bytes": 557056,
+      "received_bytes": 1163264,
+      "server_cpu_ticks": [
+        12,
+        65
+      ],
+      "client_cpu_ticks": [
+        3,
+        58
+      ],
+      "arm": "full-resp",
+      "operation": "get",
+      "depth": 1,
+      "env": {
+        "RIVET_NATIVE_BIND": "127.0.0.1:51285",
+        "RIVET_REDIS_BIND": "127.0.0.1:43273",
+        "TOKIO_WORKER_THREADS": "1",
+        "RIVET_NETWORK_POLL_US": "0",
+        "RIVET_NETWORK_BACKEND": "tokio"
+      },
+      "started_utc": "2026-12-12T18:48:08.723735+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 6,
+      "position": 2
+    },
+    {
+      "verified_ops": 16384,
+      "verified_final_keys": 1024,
+      "batches": 16384,
+      "elapsed_ns": 1401320209,
+      "throughput_ops_s": 11691.832,
+      "p50_batch_ns": 79681,
+      "p99_batch_ns": 137225,
+      "sent_bytes": 557056,
+      "received_bytes": 1163264,
+      "server_cpu_ticks": [
+        16,
+        64
+      ],
+      "client_cpu_ticks": [
+        2,
+        61
+      ],
+      "arm": "redis",
+      "operation": "get",
+      "depth": 1,
+      "env": {},
+      "started_utc": "2026-12-12T18:48:10.779677+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 6,
+      "position": 3
+    },
+    {
+      "verified_ops": 16384,
+      "verified_final_keys": 1024,
+      "batches": 16384,
+      "elapsed_ns": 1379225784,
+      "throughput_ops_s": 11879.128,
+      "p50_batch_ns": 79340,
+      "p99_batch_ns": 135847,
+      "sent_bytes": 557056,
+      "received_bytes": 1163264,
+      "server_cpu_ticks": [
+        9,
+        69
+      ],
+      "client_cpu_ticks": [
+        4,
+        59
+      ],
+      "arm": "profile-resp",
+      "operation": "get",
+      "depth": 1,
+      "env": {
+        "RIVET_NATIVE_BIND": "127.0.0.1:57991",
+        "RIVET_REDIS_BIND": "127.0.0.1:52373",
+        "TOKIO_WORKER_THREADS": "1",
+        "RIVET_NETWORK_POLL_US": "0",
+        "RIVET_NETWORK_BACKEND": "tokio",
+        "RIVET_REDIS_COMPAT": "8.0"
+      },
+      "started_utc": "2026-12-12T18:48:12.843048+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 6,
+      "position": 4
+    },
+    {
+      "verified_ops": 262144,
+      "verified_final_keys": 1024,
+      "batches": 4096,
+      "elapsed_ns": 419830601,
+      "throughput_ops_s": 624404.223,
+      "p50_batch_ns": 95761,
+      "p99_batch_ns": 165434,
+      "sent_bytes": 8912896,
+      "received_bytes": 18612224,
+      "server_cpu_ticks": [
+        10,
+        16
+      ],
+      "client_cpu_ticks": [
+        0,
+        16
+      ],
+      "arm": "redis",
+      "operation": "get",
+      "depth": 64,
+      "env": {},
+      "started_utc": "2026-12-12T18:48:14.774316+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 7,
+      "position": 1
+    },
+    {
+      "verified_ops": 262144,
+      "verified_final_keys": 1024,
+      "batches": 4096,
+      "elapsed_ns": 399592712,
+      "throughput_ops_s": 656027.981,
+      "p50_batch_ns": 90441,
+      "p99_batch_ns": 161627,
+      "sent_bytes": 8912896,
+      "received_bytes": 18612224,
+      "server_cpu_ticks": [
+        4,
+        19
+      ],
+      "client_cpu_ticks": [
+        0,
+        16
+      ],
+      "arm": "previous",
+      "operation": "get",
+      "depth": 64,
+      "env": {
+        "RIVET_NATIVE_BIND": "127.0.0.1:53179",
+        "RIVET_REDIS_BIND": "127.0.0.1:59457",
+        "TOKIO_WORKER_THREADS": "1",
+        "RIVET_NETWORK_POLL_US": "0",
+        "RIVET_NETWORK_BACKEND": "tokio"
+      },
+      "started_utc": "2026-12-12T18:48:15.298592+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 7,
+      "position": 2
+    },
+    {
+      "verified_ops": 262144,
+      "verified_final_keys": 1024,
+      "batches": 4096,
+      "elapsed_ns": 387487252,
+      "throughput_ops_s": 676522.901,
+      "p50_batch_ns": 89570,
+      "p99_batch_ns": 148221,
+      "sent_bytes": 8912896,
+      "received_bytes": 18612224,
+      "server_cpu_ticks": [
+        6,
+        17
+      ],
+      "client_cpu_ticks": [
+        0,
+        16
+      ],
+      "arm": "profile-resp",
+      "operation": "get",
+      "depth": 64,
+      "env": {
+        "RIVET_NATIVE_BIND": "127.0.0.1:53611",
+        "RIVET_REDIS_BIND": "127.0.0.1:53291",
+        "TOKIO_WORKER_THREADS": "1",
+        "RIVET_NETWORK_POLL_US": "0",
+        "RIVET_NETWORK_BACKEND": "tokio",
+        "RIVET_REDIS_COMPAT": "8.0"
+      },
+      "started_utc": "2026-12-12T18:48:15.739453+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 7,
+      "position": 3
+    },
+    {
+      "verified_ops": 262144,
+      "verified_final_keys": 1024,
+      "batches": 4096,
+      "elapsed_ns": 390714499,
+      "throughput_ops_s": 670934.917,
+      "p50_batch_ns": 89489,
+      "p99_batch_ns": 148782,
+      "sent_bytes": 8912896,
+      "received_bytes": 18612224,
+      "server_cpu_ticks": [
+        6,
+        17
+      ],
+      "client_cpu_ticks": [
+        0,
+        17
+      ],
+      "arm": "full-resp",
+      "operation": "get",
+      "depth": 64,
+      "env": {
+        "RIVET_NATIVE_BIND": "127.0.0.1:52687",
+        "RIVET_REDIS_BIND": "127.0.0.1:49997",
+        "TOKIO_WORKER_THREADS": "1",
+        "RIVET_NETWORK_POLL_US": "0",
+        "RIVET_NETWORK_BACKEND": "tokio"
+      },
+      "started_utc": "2026-12-12T18:48:16.168548+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 7,
+      "position": 4
+    },
+    {
+      "verified_ops": 262144,
+      "verified_final_keys": 1024,
+      "batches": 4096,
+      "elapsed_ns": 404367282,
+      "throughput_ops_s": 648281.925,
+      "p50_batch_ns": 94038,
+      "p99_batch_ns": 154203,
+      "sent_bytes": 27525120,
+      "received_bytes": 1310720,
+      "server_cpu_ticks": [
+        7,
+        18
+      ],
+      "client_cpu_ticks": [
+        0,
+        16
+      ],
+      "arm": "previous",
+      "operation": "set",
+      "depth": 64,
+      "env": {
+        "RIVET_NATIVE_BIND": "127.0.0.1:60567",
+        "RIVET_REDIS_BIND": "127.0.0.1:52261",
+        "TOKIO_WORKER_THREADS": "1",
+        "RIVET_NETWORK_POLL_US": "0",
+        "RIVET_NETWORK_BACKEND": "tokio"
+      },
+      "started_utc": "2026-12-12T18:48:16.601642+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 7,
+      "position": 1
+    },
+    {
+      "verified_ops": 262144,
+      "verified_final_keys": 1024,
+      "batches": 4096,
+      "elapsed_ns": 403371193,
+      "throughput_ops_s": 649882.799,
+      "p50_batch_ns": 93678,
+      "p99_batch_ns": 154142,
+      "sent_bytes": 27525120,
+      "received_bytes": 1310720,
+      "server_cpu_ticks": [
+        7,
+        18
+      ],
+      "client_cpu_ticks": [
+        0,
+        16
+      ],
+      "arm": "full-resp",
+      "operation": "set",
+      "depth": 64,
+      "env": {
+        "RIVET_NATIVE_BIND": "127.0.0.1:53773",
+        "RIVET_REDIS_BIND": "127.0.0.1:51743",
+        "TOKIO_WORKER_THREADS": "1",
+        "RIVET_NETWORK_POLL_US": "0",
+        "RIVET_NETWORK_BACKEND": "tokio"
+      },
+      "started_utc": "2026-12-12T18:48:17.041745+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 7,
+      "position": 2
+    },
+    {
+      "verified_ops": 262144,
+      "verified_final_keys": 1024,
+      "batches": 4096,
+      "elapsed_ns": 448519682,
+      "throughput_ops_s": 584464.875,
+      "p50_batch_ns": 102855,
+      "p99_batch_ns": 186351,
+      "sent_bytes": 27525120,
+      "received_bytes": 1310720,
+      "server_cpu_ticks": [
+        12,
+        16
+      ],
+      "client_cpu_ticks": [
+        0,
+        17
+      ],
+      "arm": "redis",
+      "operation": "set",
+      "depth": 64,
+      "env": {},
+      "started_utc": "2026-12-12T18:48:17.480296+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 7,
+      "position": 3
+    },
+    {
+      "verified_ops": 262144,
+      "verified_final_keys": 1024,
+      "batches": 4096,
+      "elapsed_ns": 411707384,
+      "throughput_ops_s": 636724.067,
+      "p50_batch_ns": 94730,
+      "p99_batch_ns": 163640,
+      "sent_bytes": 27525120,
+      "received_bytes": 1310720,
+      "server_cpu_ticks": [
+        7,
+        18
+      ],
+      "client_cpu_ticks": [
+        0,
+        16
+      ],
+      "arm": "profile-resp",
+      "operation": "set",
+      "depth": 64,
+      "env": {
+        "RIVET_NATIVE_BIND": "127.0.0.1:48025",
+        "RIVET_REDIS_BIND": "127.0.0.1:47105",
+        "TOKIO_WORKER_THREADS": "1",
+        "RIVET_NETWORK_POLL_US": "0",
+        "RIVET_NETWORK_BACKEND": "tokio",
+        "RIVET_REDIS_COMPAT": "8.0"
+      },
+      "started_utc": "2026-12-12T18:48:18.027742+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 7,
+      "position": 4
+    },
+    {
+      "verified_ops": 16384,
+      "verified_final_keys": 1024,
+      "batches": 16384,
+      "elapsed_ns": 1395586538,
+      "throughput_ops_s": 11739.867,
+      "p50_batch_ns": 80382,
+      "p99_batch_ns": 132830,
+      "sent_bytes": 557056,
+      "received_bytes": 1163264,
+      "server_cpu_ticks": [
+        10,
+        69
+      ],
+      "client_cpu_ticks": [
+        3,
+        61
+      ],
+      "arm": "full-resp",
+      "operation": "get",
+      "depth": 1,
+      "env": {
+        "RIVET_NATIVE_BIND": "127.0.0.1:59205",
+        "RIVET_REDIS_BIND": "127.0.0.1:45471",
+        "TOKIO_WORKER_THREADS": "1",
+        "RIVET_NETWORK_POLL_US": "0",
+        "RIVET_NETWORK_BACKEND": "tokio"
+      },
+      "started_utc": "2026-12-12T18:48:18.475496+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 7,
+      "position": 1
+    },
+    {
+      "verified_ops": 16384,
+      "verified_final_keys": 1024,
+      "batches": 16384,
+      "elapsed_ns": 1343710248,
+      "throughput_ops_s": 12193.105,
+      "p50_batch_ns": 77527,
+      "p99_batch_ns": 128351,
+      "sent_bytes": 557056,
+      "received_bytes": 1163264,
+      "server_cpu_ticks": [
+        13,
+        62
+      ],
+      "client_cpu_ticks": [
+        1,
+        61
+      ],
+      "arm": "profile-resp",
+      "operation": "get",
+      "depth": 1,
+      "env": {
+        "RIVET_NATIVE_BIND": "127.0.0.1:51191",
+        "RIVET_REDIS_BIND": "127.0.0.1:46797",
+        "TOKIO_WORKER_THREADS": "1",
+        "RIVET_NETWORK_POLL_US": "0",
+        "RIVET_NETWORK_BACKEND": "tokio",
+        "RIVET_REDIS_COMPAT": "8.0"
+      },
+      "started_utc": "2026-12-12T18:48:20.421830+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 7,
+      "position": 2
+    },
+    {
+      "verified_ops": 16384,
+      "verified_final_keys": 1024,
+      "batches": 16384,
+      "elapsed_ns": 1330390513,
+      "throughput_ops_s": 12315.181,
+      "p50_batch_ns": 76635,
+      "p99_batch_ns": 125828,
+      "sent_bytes": 557056,
+      "received_bytes": 1163264,
+      "server_cpu_ticks": [
+        8,
+        67
+      ],
+      "client_cpu_ticks": [
+        2,
+        58
+      ],
+      "arm": "previous",
+      "operation": "get",
+      "depth": 1,
+      "env": {
+        "RIVET_NATIVE_BIND": "127.0.0.1:42413",
+        "RIVET_REDIS_BIND": "127.0.0.1:42661",
+        "TOKIO_WORKER_THREADS": "1",
+        "RIVET_NETWORK_POLL_US": "0",
+        "RIVET_NETWORK_BACKEND": "tokio"
+      },
+      "started_utc": "2026-12-12T18:48:22.327102+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 7,
+      "position": 3
+    },
+    {
+      "verified_ops": 16384,
+      "verified_final_keys": 1024,
+      "batches": 16384,
+      "elapsed_ns": 1432547748,
+      "throughput_ops_s": 11436.966,
+      "p50_batch_ns": 81345,
+      "p99_batch_ns": 143905,
+      "sent_bytes": 557056,
+      "received_bytes": 1163264,
+      "server_cpu_ticks": [
+        12,
+        70
+      ],
+      "client_cpu_ticks": [
+        3,
+        60
+      ],
+      "arm": "redis",
+      "operation": "get",
+      "depth": 1,
+      "env": {},
+      "started_utc": "2026-12-12T18:48:24.185336+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 7,
+      "position": 4
+    },
+    {
+      "verified_ops": 16384,
+      "verified_final_keys": 1024,
+      "batches": 16384,
+      "elapsed_ns": 1401618422,
+      "throughput_ops_s": 11689.344,
+      "p50_batch_ns": 79190,
+      "p99_batch_ns": 139677,
+      "sent_bytes": 1720320,
+      "received_bytes": 81920,
+      "server_cpu_ticks": [
+        12,
+        70
+      ],
+      "client_cpu_ticks": [
+        1,
+        61
+      ],
+      "arm": "profile-resp",
+      "operation": "set",
+      "depth": 1,
+      "env": {
+        "RIVET_NATIVE_BIND": "127.0.0.1:59047",
+        "RIVET_REDIS_BIND": "127.0.0.1:36113",
+        "TOKIO_WORKER_THREADS": "1",
+        "RIVET_NETWORK_POLL_US": "0",
+        "RIVET_NETWORK_BACKEND": "tokio",
+        "RIVET_REDIS_COMPAT": "8.0"
+      },
+      "started_utc": "2026-12-12T18:48:26.208124+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 7,
+      "position": 1
+    },
+    {
+      "verified_ops": 16384,
+      "verified_final_keys": 1024,
+      "batches": 16384,
+      "elapsed_ns": 1458864981,
+      "throughput_ops_s": 11230.649,
+      "p50_batch_ns": 81735,
+      "p99_batch_ns": 147900,
+      "sent_bytes": 1720320,
+      "received_bytes": 81920,
+      "server_cpu_ticks": [
+        12,
+        72
+      ],
+      "client_cpu_ticks": [
+        1,
+        62
+      ],
+      "arm": "redis",
+      "operation": "set",
+      "depth": 1,
+      "env": {},
+      "started_utc": "2026-12-12T18:48:28.239733+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 7,
+      "position": 2
+    },
+    {
+      "verified_ops": 16384,
+      "verified_final_keys": 1024,
+      "batches": 16384,
+      "elapsed_ns": 1373743698,
+      "throughput_ops_s": 11926.533,
+      "p50_batch_ns": 77757,
+      "p99_batch_ns": 133245,
+      "sent_bytes": 1720320,
+      "received_bytes": 81920,
+      "server_cpu_ticks": [
+        17,
+        61
+      ],
+      "client_cpu_ticks": [
+        1,
+        60
+      ],
+      "arm": "full-resp",
+      "operation": "set",
+      "depth": 1,
+      "env": {
+        "RIVET_NATIVE_BIND": "127.0.0.1:57693",
+        "RIVET_REDIS_BIND": "127.0.0.1:33183",
+        "TOKIO_WORKER_THREADS": "1",
+        "RIVET_NETWORK_POLL_US": "0",
+        "RIVET_NETWORK_BACKEND": "tokio"
+      },
+      "started_utc": "2026-12-12T18:48:30.474521+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 7,
+      "position": 3
+    },
+    {
+      "verified_ops": 16384,
+      "verified_final_keys": 1024,
+      "batches": 16384,
+      "elapsed_ns": 1421572108,
+      "throughput_ops_s": 11525.268,
+      "p50_batch_ns": 79220,
+      "p99_batch_ns": 142771,
+      "sent_bytes": 1720320,
+      "received_bytes": 81920,
+      "server_cpu_ticks": [
+        14,
+        69
+      ],
+      "client_cpu_ticks": [
+        3,
+        62
+      ],
+      "arm": "previous",
+      "operation": "set",
+      "depth": 1,
+      "env": {
+        "RIVET_NATIVE_BIND": "127.0.0.1:40271",
+        "RIVET_REDIS_BIND": "127.0.0.1:60655",
+        "TOKIO_WORKER_THREADS": "1",
+        "RIVET_NETWORK_POLL_US": "0",
+        "RIVET_NETWORK_BACKEND": "tokio"
+      },
+      "started_utc": "2026-12-12T18:48:32.482369+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 7,
+      "position": 4
+    },
+    {
+      "verified_ops": 262144,
+      "verified_final_keys": 1024,
+      "batches": 4096,
+      "elapsed_ns": 411588389,
+      "throughput_ops_s": 636908.151,
+      "p50_batch_ns": 92746,
+      "p99_batch_ns": 161757,
+      "sent_bytes": 27525120,
+      "received_bytes": 1310720,
+      "server_cpu_ticks": [
+        7,
+        18
+      ],
+      "client_cpu_ticks": [
+        0,
+        16
+      ],
+      "arm": "full-resp",
+      "operation": "set",
+      "depth": 64,
+      "env": {
+        "RIVET_NATIVE_BIND": "127.0.0.1:57959",
+        "RIVET_REDIS_BIND": "127.0.0.1:57409",
+        "TOKIO_WORKER_THREADS": "1",
+        "RIVET_NETWORK_POLL_US": "0",
+        "RIVET_NETWORK_BACKEND": "tokio"
+      },
+      "started_utc": "2026-12-12T18:48:34.534288+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 8,
+      "position": 1
+    },
+    {
+      "verified_ops": 262144,
+      "verified_final_keys": 1024,
+      "batches": 4096,
+      "elapsed_ns": 408669420,
+      "throughput_ops_s": 641457.342,
+      "p50_batch_ns": 91674,
+      "p99_batch_ns": 158916,
+      "sent_bytes": 27525120,
+      "received_bytes": 1310720,
+      "server_cpu_ticks": [
+        5,
+        20
+      ],
+      "client_cpu_ticks": [
+        0,
+        16
+      ],
+      "arm": "profile-resp",
+      "operation": "set",
+      "depth": 64,
+      "env": {
+        "RIVET_NATIVE_BIND": "127.0.0.1:55589",
+        "RIVET_REDIS_BIND": "127.0.0.1:43885",
+        "TOKIO_WORKER_THREADS": "1",
+        "RIVET_NETWORK_POLL_US": "0",
+        "RIVET_NETWORK_BACKEND": "tokio",
+        "RIVET_REDIS_COMPAT": "8.0"
+      },
+      "started_utc": "2026-12-12T18:48:34.981474+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 8,
+      "position": 2
+    },
+    {
+      "verified_ops": 262144,
+      "verified_final_keys": 1024,
+      "batches": 4096,
+      "elapsed_ns": 407980034,
+      "throughput_ops_s": 642541.247,
+      "p50_batch_ns": 92014,
+      "p99_batch_ns": 162939,
+      "sent_bytes": 27525120,
+      "received_bytes": 1310720,
+      "server_cpu_ticks": [
+        7,
+        17
+      ],
+      "client_cpu_ticks": [
+        0,
+        17
+      ],
+      "arm": "previous",
+      "operation": "set",
+      "depth": 64,
+      "env": {
+        "RIVET_NATIVE_BIND": "127.0.0.1:48873",
+        "RIVET_REDIS_BIND": "127.0.0.1:40427",
+        "TOKIO_WORKER_THREADS": "1",
+        "RIVET_NETWORK_POLL_US": "0",
+        "RIVET_NETWORK_BACKEND": "tokio"
+      },
+      "started_utc": "2026-12-12T18:48:35.426152+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 8,
+      "position": 3
+    },
+    {
+      "verified_ops": 262144,
+      "verified_final_keys": 1024,
+      "batches": 4096,
+      "elapsed_ns": 442679996,
+      "throughput_ops_s": 592174.94,
+      "p50_batch_ns": 99180,
+      "p99_batch_ns": 176875,
+      "sent_bytes": 27525120,
+      "received_bytes": 1310720,
+      "server_cpu_ticks": [
+        15,
+        12
+      ],
+      "client_cpu_ticks": [
+        1,
+        16
+      ],
+      "arm": "redis",
+      "operation": "set",
+      "depth": 64,
+      "env": {},
+      "started_utc": "2026-12-12T18:48:35.869244+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 8,
+      "position": 4
+    },
+    {
+      "verified_ops": 16384,
+      "verified_final_keys": 1024,
+      "batches": 16384,
+      "elapsed_ns": 1386357683,
+      "throughput_ops_s": 11818.018,
+      "p50_batch_ns": 77958,
+      "p99_batch_ns": 135016,
+      "sent_bytes": 557056,
+      "received_bytes": 1163264,
+      "server_cpu_ticks": [
+        15,
+        64
+      ],
+      "client_cpu_ticks": [
+        1,
+        63
+      ],
+      "arm": "profile-resp",
+      "operation": "get",
+      "depth": 1,
+      "env": {
+        "RIVET_NATIVE_BIND": "127.0.0.1:49075",
+        "RIVET_REDIS_BIND": "127.0.0.1:58579",
+        "TOKIO_WORKER_THREADS": "1",
+        "RIVET_NETWORK_POLL_US": "0",
+        "RIVET_NETWORK_BACKEND": "tokio",
+        "RIVET_REDIS_COMPAT": "8.0"
+      },
+      "started_utc": "2026-12-12T18:48:36.410196+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 8,
+      "position": 1
+    },
+    {
+      "verified_ops": 16384,
+      "verified_final_keys": 1024,
+      "batches": 16384,
+      "elapsed_ns": 1419681961,
+      "throughput_ops_s": 11540.613,
+      "p50_batch_ns": 80111,
+      "p99_batch_ns": 144293,
+      "sent_bytes": 557056,
+      "received_bytes": 1163264,
+      "server_cpu_ticks": [
+        12,
+        68
+      ],
+      "client_cpu_ticks": [
+        2,
+        60
+      ],
+      "arm": "redis",
+      "operation": "get",
+      "depth": 1,
+      "env": {},
+      "started_utc": "2026-12-12T18:48:38.335665+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 8,
+      "position": 2
+    },
+    {
+      "verified_ops": 16384,
+      "verified_final_keys": 1024,
+      "batches": 16384,
+      "elapsed_ns": 1375394636,
+      "throughput_ops_s": 11912.217,
+      "p50_batch_ns": 78088,
+      "p99_batch_ns": 132632,
+      "sent_bytes": 557056,
+      "received_bytes": 1163264,
+      "server_cpu_ticks": [
+        14,
+        64
+      ],
+      "client_cpu_ticks": [
+        1,
+        62
+      ],
+      "arm": "full-resp",
+      "operation": "get",
+      "depth": 1,
+      "env": {
+        "RIVET_NATIVE_BIND": "127.0.0.1:49521",
+        "RIVET_REDIS_BIND": "127.0.0.1:53367",
+        "TOKIO_WORKER_THREADS": "1",
+        "RIVET_NETWORK_POLL_US": "0",
+        "RIVET_NETWORK_BACKEND": "tokio"
+      },
+      "started_utc": "2026-12-12T18:48:40.357315+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 8,
+      "position": 3
+    },
+    {
+      "verified_ops": 16384,
+      "verified_final_keys": 1024,
+      "batches": 16384,
+      "elapsed_ns": 1362976708,
+      "throughput_ops_s": 12020.748,
+      "p50_batch_ns": 77707,
+      "p99_batch_ns": 130377,
+      "sent_bytes": 557056,
+      "received_bytes": 1163264,
+      "server_cpu_ticks": [
+        14,
+        62
+      ],
+      "client_cpu_ticks": [
+        1,
+        60
+      ],
+      "arm": "previous",
+      "operation": "get",
+      "depth": 1,
+      "env": {
+        "RIVET_NATIVE_BIND": "127.0.0.1:33679",
+        "RIVET_REDIS_BIND": "127.0.0.1:51533",
+        "TOKIO_WORKER_THREADS": "1",
+        "RIVET_NETWORK_POLL_US": "0",
+        "RIVET_NETWORK_BACKEND": "tokio"
+      },
+      "started_utc": "2026-12-12T18:48:42.273979+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 8,
+      "position": 4
+    },
+    {
+      "verified_ops": 16384,
+      "verified_final_keys": 1024,
+      "batches": 16384,
+      "elapsed_ns": 1471532615,
+      "throughput_ops_s": 11133.97,
+      "p50_batch_ns": 82745,
+      "p99_batch_ns": 146518,
+      "sent_bytes": 1720320,
+      "received_bytes": 81920,
+      "server_cpu_ticks": [
+        11,
+        73
+      ],
+      "client_cpu_ticks": [
+        0,
+        62
+      ],
+      "arm": "redis",
+      "operation": "set",
+      "depth": 1,
+      "env": {},
+      "started_utc": "2026-12-12T18:48:44.178246+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 8,
+      "position": 1
+    },
+    {
+      "verified_ops": 16384,
+      "verified_final_keys": 1024,
+      "batches": 16384,
+      "elapsed_ns": 1383887766,
+      "throughput_ops_s": 11839.11,
+      "p50_batch_ns": 78178,
+      "p99_batch_ns": 136899,
+      "sent_bytes": 1720320,
+      "received_bytes": 81920,
+      "server_cpu_ticks": [
+        15,
+        67
+      ],
+      "client_cpu_ticks": [
+        0,
+        62
+      ],
+      "arm": "previous",
+      "operation": "set",
+      "depth": 1,
+      "env": {
+        "RIVET_NATIVE_BIND": "127.0.0.1:38525",
+        "RIVET_REDIS_BIND": "127.0.0.1:46557",
+        "TOKIO_WORKER_THREADS": "1",
+        "RIVET_NETWORK_POLL_US": "0",
+        "RIVET_NETWORK_BACKEND": "tokio"
+      },
+      "started_utc": "2026-12-12T18:48:46.418512+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 8,
+      "position": 2
+    },
+    {
+      "verified_ops": 16384,
+      "verified_final_keys": 1024,
+      "batches": 16384,
+      "elapsed_ns": 1306111024,
+      "throughput_ops_s": 12544.11,
+      "p50_batch_ns": 74802,
+      "p99_batch_ns": 124749,
+      "sent_bytes": 1720320,
+      "received_bytes": 81920,
+      "server_cpu_ticks": [
+        10,
+        65
+      ],
+      "client_cpu_ticks": [
+        2,
+        58
+      ],
+      "arm": "profile-resp",
+      "operation": "set",
+      "depth": 1,
+      "env": {
+        "RIVET_NATIVE_BIND": "127.0.0.1:33111",
+        "RIVET_REDIS_BIND": "127.0.0.1:60491",
+        "TOKIO_WORKER_THREADS": "1",
+        "RIVET_NETWORK_POLL_US": "0",
+        "RIVET_NETWORK_BACKEND": "tokio",
+        "RIVET_REDIS_COMPAT": "8.0"
+      },
+      "started_utc": "2026-12-12T18:48:48.434827+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 8,
+      "position": 3
+    },
+    {
+      "verified_ops": 16384,
+      "verified_final_keys": 1024,
+      "batches": 16384,
+      "elapsed_ns": 1288759924,
+      "throughput_ops_s": 12712.996,
+      "p50_batch_ns": 74070,
+      "p99_batch_ns": 122613,
+      "sent_bytes": 1720320,
+      "received_bytes": 81920,
+      "server_cpu_ticks": [
+        11,
+        62
+      ],
+      "client_cpu_ticks": [
+        1,
+        58
+      ],
+      "arm": "full-resp",
+      "operation": "set",
+      "depth": 1,
+      "env": {
+        "RIVET_NATIVE_BIND": "127.0.0.1:34675",
+        "RIVET_REDIS_BIND": "127.0.0.1:46339",
+        "TOKIO_WORKER_THREADS": "1",
+        "RIVET_NETWORK_POLL_US": "0",
+        "RIVET_NETWORK_BACKEND": "tokio"
+      },
+      "started_utc": "2026-12-12T18:48:50.354784+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 8,
+      "position": 4
+    },
+    {
+      "verified_ops": 262144,
+      "verified_final_keys": 1024,
+      "batches": 4096,
+      "elapsed_ns": 368262044,
+      "throughput_ops_s": 711840.941,
+      "p50_batch_ns": 84310,
+      "p99_batch_ns": 140487,
+      "sent_bytes": 8912896,
+      "received_bytes": 18612224,
+      "server_cpu_ticks": [
+        5,
+        17
+      ],
+      "client_cpu_ticks": [
+        1,
+        15
+      ],
+      "arm": "previous",
+      "operation": "get",
+      "depth": 64,
+      "env": {
+        "RIVET_NATIVE_BIND": "127.0.0.1:55455",
+        "RIVET_REDIS_BIND": "127.0.0.1:39819",
+        "TOKIO_WORKER_THREADS": "1",
+        "RIVET_NETWORK_POLL_US": "0",
+        "RIVET_NETWORK_BACKEND": "tokio"
+      },
+      "started_utc": "2026-12-12T18:48:52.243605+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 8,
+      "position": 1
+    },
+    {
+      "verified_ops": 262144,
+      "verified_final_keys": 1024,
+      "batches": 4096,
+      "elapsed_ns": 375904281,
+      "throughput_ops_s": 697369.02,
+      "p50_batch_ns": 84780,
+      "p99_batch_ns": 143211,
+      "sent_bytes": 8912896,
+      "received_bytes": 18612224,
+      "server_cpu_ticks": [
+        4,
+        17
+      ],
+      "client_cpu_ticks": [
+        0,
+        15
+      ],
+      "arm": "full-resp",
+      "operation": "get",
+      "depth": 64,
+      "env": {
+        "RIVET_NATIVE_BIND": "127.0.0.1:56355",
+        "RIVET_REDIS_BIND": "127.0.0.1:34267",
+        "TOKIO_WORKER_THREADS": "1",
+        "RIVET_NETWORK_POLL_US": "0",
+        "RIVET_NETWORK_BACKEND": "tokio"
+      },
+      "started_utc": "2026-12-12T18:48:52.652767+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 8,
+      "position": 2
+    },
+    {
+      "verified_ops": 262144,
+      "verified_final_keys": 1024,
+      "batches": 4096,
+      "elapsed_ns": 393228776,
+      "throughput_ops_s": 666645.007,
+      "p50_batch_ns": 89700,
+      "p99_batch_ns": 152188,
+      "sent_bytes": 8912896,
+      "received_bytes": 18612224,
+      "server_cpu_ticks": [
+        7,
+        16
+      ],
+      "client_cpu_ticks": [
+        0,
+        16
+      ],
+      "arm": "redis",
+      "operation": "get",
+      "depth": 64,
+      "env": {},
+      "started_utc": "2026-12-12T18:48:53.068767+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 8,
+      "position": 3
+    },
+    {
+      "verified_ops": 262144,
+      "verified_final_keys": 1024,
+      "batches": 4096,
+      "elapsed_ns": 363875393,
+      "throughput_ops_s": 720422.444,
+      "p50_batch_ns": 84360,
+      "p99_batch_ns": 136278,
+      "sent_bytes": 8912896,
+      "received_bytes": 18612224,
+      "server_cpu_ticks": [
+        7,
+        14
+      ],
+      "client_cpu_ticks": [
+        1,
+        15
+      ],
+      "arm": "profile-resp",
+      "operation": "get",
+      "depth": 64,
+      "env": {
+        "RIVET_NATIVE_BIND": "127.0.0.1:48283",
+        "RIVET_REDIS_BIND": "127.0.0.1:54811",
+        "TOKIO_WORKER_THREADS": "1",
+        "RIVET_NETWORK_POLL_US": "0",
+        "RIVET_NETWORK_BACKEND": "tokio",
+        "RIVET_REDIS_COMPAT": "8.0"
+      },
+      "started_utc": "2026-12-12T18:48:53.615552+00:00",
+      "server_affinity": [
+        [
+          4
+        ]
+      ],
+      "round": 8,
+      "position": 4
+    }
+  ],
+  "redis_version": "Redis server v=8.0.4 sha=00000000:1 malloc=jemalloc-5.3.0 bits=64 build=decec7da73ed2363",
+  "summary": [
+    {
+      "arm": "full-resp",
+      "depth": 1,
+      "operation": "get",
+      "samples": 8,
+      "throughput_median_ops_s": 11609.781500000001,
+      "throughput_range_ops_s": [
+        5769.685,
+        12393.257
+      ],
+      "p99_batch_median_ns": 137369.0,
+      "p99_batch_range_ns": [
+        118607,
+        282113
+      ]
+    },
+    {
+      "arm": "profile-resp",
+      "depth": 1,
+      "operation": "get",
+      "samples": 8,
+      "throughput_median_ops_s": 11561.9205,
+      "throughput_range_ops_s": [
+        5205.339,
+        12373.995
+      ],
+      "p99_batch_median_ns": 145455.5,
+      "p99_batch_range_ns": [
+        119848,
+        381443
+      ]
+    },
+    {
+      "arm": "redis",
+      "depth": 1,
+      "operation": "get",
+      "samples": 8,
+      "throughput_median_ops_s": 10671.229500000001,
+      "throughput_range_ops_s": [
+        4940.43,
+        11916.325
+      ],
+      "p99_batch_median_ns": 150436.0,
+      "p99_batch_range_ns": [
+        124406,
+        407187
+      ]
+    },
+    {
+      "arm": "previous",
+      "depth": 1,
+      "operation": "get",
+      "samples": 8,
+      "throughput_median_ops_s": 11122.880000000001,
+      "throughput_range_ops_s": [
+        6036.732,
+        12315.181
+      ],
+      "p99_batch_median_ns": 147908.0,
+      "p99_batch_range_ns": [
+        125397,
+        264516
+      ]
+    },
+    {
+      "arm": "full-resp",
+      "depth": 1,
+      "operation": "set",
+      "samples": 8,
+      "throughput_median_ops_s": 11810.2665,
+      "throughput_range_ops_s": [
+        5558.124,
+        12720.743
+      ],
+      "p99_batch_median_ns": 131270.0,
+      "p99_batch_range_ns": [
+        114668,
+        278948
+      ]
+    },
+    {
+      "arm": "profile-resp",
+      "depth": 1,
+      "operation": "set",
+      "samples": 8,
+      "throughput_median_ops_s": 11628.038499999999,
+      "throughput_range_ops_s": [
+        5786.759,
+        12544.11
+      ],
+      "p99_batch_median_ns": 138730.5,
+      "p99_batch_range_ns": [
+        118495,
+        279540
+      ]
+    },
+    {
+      "arm": "redis",
+      "depth": 1,
+      "operation": "set",
+      "samples": 8,
+      "throughput_median_ops_s": 11227.682,
+      "throughput_range_ops_s": [
+        5211.804,
+        11887.405
+      ],
+      "p99_batch_median_ns": 146022.0,
+      "p99_batch_range_ns": [
+        123474,
+        290010
+      ]
+    },
+    {
+      "arm": "previous",
+      "depth": 1,
+      "operation": "set",
+      "samples": 8,
+      "throughput_median_ops_s": 11682.189,
+      "throughput_range_ops_s": [
+        5263.533,
+        12606.369
+      ],
+      "p99_batch_median_ns": 136072.5,
+      "p99_batch_range_ns": [
+        118455,
+        283639
+      ]
+    },
+    {
+      "arm": "full-resp",
+      "depth": 64,
+      "operation": "get",
+      "samples": 8,
+      "throughput_median_ops_s": 655101.7509999999,
+      "throughput_range_ops_s": [
+        389480.399,
+        697369.02
+      ],
+      "p99_batch_median_ns": 149811.0,
+      "p99_batch_range_ns": [
+        143211,
+        262099
+      ]
+    },
+    {
+      "arm": "profile-resp",
+      "depth": 64,
+      "operation": "get",
+      "samples": 8,
+      "throughput_median_ops_s": 658304.746,
+      "throughput_range_ops_s": [
+        299040.045,
+        720422.444
+      ],
+      "p99_batch_median_ns": 155036.5,
+      "p99_batch_range_ns": [
+        136278,
+        329395
+      ]
+    },
+    {
+      "arm": "redis",
+      "depth": 64,
+      "operation": "get",
+      "samples": 8,
+      "throughput_median_ops_s": 617829.8555000001,
+      "throughput_range_ops_s": [
+        281394.084,
+        669845.489
+      ],
+      "p99_batch_median_ns": 165019.0,
+      "p99_batch_range_ns": [
+        143352,
+        372696
+      ]
+    },
+    {
+      "arm": "previous",
+      "depth": 64,
+      "operation": "get",
+      "samples": 8,
+      "throughput_median_ops_s": 666368.368,
+      "throughput_range_ops_s": [
+        326228.159,
+        713497.509
+      ],
+      "p99_batch_median_ns": 154904.0,
+      "p99_batch_range_ns": [
+        130207,
+        313374
+      ]
+    },
+    {
+      "arm": "full-resp",
+      "depth": 64,
+      "operation": "set",
+      "samples": 8,
+      "throughput_median_ops_s": 629881.58,
+      "throughput_range_ops_s": [
+        265120.587,
+        677197.72
+      ],
+      "p99_batch_median_ns": 163781.0,
+      "p99_batch_range_ns": [
+        149112,
+        453670
+      ]
+    },
+    {
+      "arm": "profile-resp",
+      "depth": 64,
+      "operation": "set",
+      "samples": 8,
+      "throughput_median_ops_s": 618463.216,
+      "throughput_range_ops_s": [
+        278626.525,
+        683128.501
+      ],
+      "p99_batch_median_ns": 165322.0,
+      "p99_batch_range_ns": [
+        143642,
+        397002
+      ]
+    },
+    {
+      "arm": "redis",
+      "depth": 64,
+      "operation": "set",
+      "samples": 8,
+      "throughput_median_ops_s": 584174.6545,
+      "throughput_range_ops_s": [
+        307337.176,
+        611586.391
+      ],
+      "p99_batch_median_ns": 179760.5,
+      "p99_batch_range_ns": [
+        167910,
+        363273
+      ]
+    },
+    {
+      "arm": "previous",
+      "depth": 64,
+      "operation": "set",
+      "samples": 8,
+      "throughput_median_ops_s": 624741.4665000001,
+      "throughput_range_ops_s": [
+        424777.606,
+        665220.965
+      ],
+      "p99_batch_median_ns": 160141.0,
+      "p99_batch_range_ns": [
+        146214,
+        249134
+      ]
+    }
+  ],
+  "paired_comparisons": [
+    {
+      "pair": "profile_vs_default",
+      "numerator": "profile-resp",
+      "denominator": "full-resp",
+      "depth": 1,
+      "operation": "get",
+      "rounds": [
+        {
+          "round": 1,
+          "rate_ratio": 0.9984457677267566,
+          "p99_ratio": 1.0104631261224042
+        },
+        {
+          "round": 2,
+          "rate_ratio": 0.7195311865008429,
+          "p99_ratio": 1.3520929556596115
+        },
+        {
+          "round": 3,
+          "rate_ratio": 1.451165531567148,
+          "p99_ratio": 0.8220373979381145
+        },
+        {
+          "round": 4,
+          "rate_ratio": 1.046672136521631,
+          "p99_ratio": 1.0515899929970831
+        },
+        {
+          "round": 5,
+          "rate_ratio": 0.9848538672104209,
+          "p99_ratio": 1.1425539910254428
+        },
+        {
+          "round": 6,
+          "rate_ratio": 0.985452067013005,
+          "p99_ratio": 0.9771689169262198
+        },
+        {
+          "round": 7,
+          "rate_ratio": 1.038606740604472,
+          "p99_ratio": 0.9662802077843861
+        },
+        {
+          "round": 8,
+          "rate_ratio": 0.9920922360631945,
+          "p99_ratio": 1.017974546112552
+        }
+      ],
+      "median_rate_ratio": 0.9952690018949756,
+      "median_p99_ratio": 1.014218836117478
+    },
+    {
+      "pair": "profile_vs_redis",
+      "numerator": "profile-resp",
+      "denominator": "redis",
+      "depth": 1,
+      "operation": "get",
+      "rounds": [
+        {
+          "round": 1,
+          "rate_ratio": 1.0384069753048863,
+          "p99_ratio": 0.9633618957285018
+        },
+        {
+          "round": 2,
+          "rate_ratio": 1.0536206362604064,
+          "p99_ratio": 0.9367759776220753
+        },
+        {
+          "round": 3,
+          "rate_ratio": 1.6272855122680476,
+          "p99_ratio": 0.7762696094193627
+        },
+        {
+          "round": 4,
+          "rate_ratio": 1.2165017842307064,
+          "p99_ratio": 0.8822176990331684
+        },
+        {
+          "round": 5,
+          "rate_ratio": 1.1413690363518505,
+          "p99_ratio": 0.9903243730002108
+        },
+        {
+          "round": 6,
+          "rate_ratio": 1.0160193885782827,
+          "p99_ratio": 0.9899580980142102
+        },
+        {
+          "round": 7,
+          "rate_ratio": 1.0661136004076606,
+          "p99_ratio": 0.8919148049060144
+        },
+        {
+          "round": 8,
+          "rate_ratio": 1.0240372846745662,
+          "p99_ratio": 0.9357072068638118
+        }
+      ],
+      "median_rate_ratio": 1.0598671183340334,
+      "median_p99_ratio": 0.9362415922429436
+    },
+    {
+      "pair": "default_vs_redis",
+      "numerator": "full-resp",
+      "denominator": "redis",
+      "depth": 1,
+      "operation": "get",
+      "rounds": [
+        {
+          "round": 1,
+          "rate_ratio": 1.0400234132587016,
+          "p99_ratio": 0.9533864926128964
+        },
+        {
+          "round": 2,
+          "rate_ratio": 1.4643154543228019,
+          "p99_ratio": 0.6928340050148949
+        },
+        {
+          "round": 3,
+          "rate_ratio": 1.1213645010646742,
+          "p99_ratio": 0.944323958212182
+        },
+        {
+          "round": 4,
+          "rate_ratio": 1.162256777249717,
+          "p99_ratio": 0.8389369477725864
+        },
+        {
+          "round": 5,
+          "rate_ratio": 1.1589222262839416,
+          "p99_ratio": 0.8667637422642883
+        },
+        {
+          "round": 6,
+          "rate_ratio": 1.0310185777558212,
+          "p99_ratio": 1.0130879941701585
+        },
+        {
+          "round": 7,
+          "rate_ratio": 1.0264843840578,
+          "p99_ratio": 0.9230395052291442
+        },
+        {
+          "round": 8,
+          "rate_ratio": 1.032199676048404,
+          "p99_ratio": 0.9191852688626614
+        }
+      ],
+      "median_rate_ratio": 1.0806939571616878,
+      "median_p99_ratio": 0.9211123870459028
+    },
+    {
+      "pair": "default_vs_previous",
+      "numerator": "full-resp",
+      "denominator": "previous",
+      "depth": 1,
+      "operation": "get",
+      "rounds": [
+        {
+          "round": 1,
+          "rate_ratio": 1.0130884586987612,
+          "p99_ratio": 0.9458519741301626
+        },
+        {
+          "round": 2,
+          "rate_ratio": 0.8943448083518936,
+          "p99_ratio": 1.3474439864545371
+        },
+        {
+          "round": 3,
+          "rate_ratio": 0.9557629856684048,
+          "p99_ratio": 1.0436344115289813
+        },
+        {
+          "round": 4,
+          "rate_ratio": 0.9469092065613223,
+          "p99_ratio": 1.00767341586469
+        },
+        {
+          "round": 5,
+          "rate_ratio": 1.140826316022227,
+          "p99_ratio": 0.8203446587563996
+        },
+        {
+          "round": 6,
+          "rate_ratio": 0.9837912894390914,
+          "p99_ratio": 1.071981555449316
+        },
+        {
+          "round": 7,
+          "rate_ratio": 0.9532841620435786,
+          "p99_ratio": 1.055647391677528
+        },
+        {
+          "round": 8,
+          "rate_ratio": 0.990971360517665,
+          "p99_ratio": 1.017295995459322
+        }
+      ],
+      "median_rate_ratio": 0.9697771375537481,
+      "median_p99_ratio": 1.0304652034941517
+    },
+    {
+      "pair": "profile_vs_previous",
+      "numerator": "profile-resp",
+      "denominator": "previous",
+      "depth": 1,
+      "operation": "get",
+      "rounds": [
+        {
+          "round": 1,
+          "rate_ratio": 1.0115138839206013,
+          "p99_ratio": 0.9557485426286115
+        },
+        {
+          "round": 2,
+          "rate_ratio": 0.6435089810943069,
+          "p99_ratio": 1.8218695222310848
+        },
+        {
+          "round": 3,
+          "rate_ratio": 1.386970301149695,
+          "p99_ratio": 0.857906516051959
+        },
+        {
+          "round": 4,
+          "rate_ratio": 0.9911034823235415,
+          "p99_ratio": 1.0596592803324962
+        },
+        {
+          "round": 5,
+          "rate_ratio": 1.123547209149908,
+          "p99_ratio": 0.9372880638785293
+        },
+        {
+          "round": 6,
+          "rate_ratio": 0.9694791596871423,
+          "p99_ratio": 1.0475070555032926
+        },
+        {
+          "round": 7,
+          "rate_ratio": 0.9900873564099463,
+          "p99_ratio": 1.020051180977207
+        },
+        {
+          "round": 8,
+          "rate_ratio": 0.9831349929305564,
+          "p99_ratio": 1.03558142923982
+        }
+      ],
+      "median_rate_ratio": 0.9905954193667439,
+      "median_p99_ratio": 1.0278163051085136
+    },
+    {
+      "pair": "profile_vs_default",
+      "numerator": "profile-resp",
+      "denominator": "full-resp",
+      "depth": 1,
+      "operation": "set",
+      "rounds": [
+        {
+          "round": 1,
+          "rate_ratio": 0.9775838565404552,
+          "p99_ratio": 1.033374611923117
+        },
+        {
+          "round": 2,
+          "rate_ratio": 0.948796300207818,
+          "p99_ratio": 1.085415483258503
+        },
+        {
+          "round": 3,
+          "rate_ratio": 1.0411352823362703,
+          "p99_ratio": 1.0021222593458279
+        },
+        {
+          "round": 4,
+          "rate_ratio": 0.8711606105088433,
+          "p99_ratio": 1.1941147335605862
+        },
+        {
+          "round": 5,
+          "rate_ratio": 0.97844150846588,
+          "p99_ratio": 1.0671023628137206
+        },
+        {
+          "round": 6,
+          "rate_ratio": 1.0144137572419472,
+          "p99_ratio": 0.9451002541654899
+        },
+        {
+          "round": 7,
+          "rate_ratio": 0.9801124937146445,
+          "p99_ratio": 1.0482719801868738
+        },
+        {
+          "round": 8,
+          "rate_ratio": 0.9867154839032437,
+          "p99_ratio": 1.0174206650192068
+        }
+      ],
+      "median_rate_ratio": 0.9792770010902623,
+      "median_p99_ratio": 1.0408232960549955
+    },
+    {
+      "pair": "profile_vs_redis",
+      "numerator": "profile-resp",
+      "denominator": "redis",
+      "depth": 1,
+      "operation": "set",
+      "rounds": [
+        {
+          "round": 1,
+          "rate_ratio": 1.0461150267867545,
+          "p99_ratio": 0.9596757212044641
+        },
+        {
+          "round": 2,
+          "rate_ratio": 1.0233925853597423,
+          "p99_ratio": 0.9585228756373432
+        },
+        {
+          "round": 3,
+          "rate_ratio": 1.1103178477164528,
+          "p99_ratio": 0.9638977966277025
+        },
+        {
+          "round": 4,
+          "rate_ratio": 1.0133488879092907,
+          "p99_ratio": 1.1575629540088344
+        },
+        {
+          "round": 5,
+          "rate_ratio": 1.0193483754375947,
+          "p99_ratio": 0.9911994597545907
+        },
+        {
+          "round": 6,
+          "rate_ratio": 1.0344178690785055,
+          "p99_ratio": 0.9404260102287416
+        },
+        {
+          "round": 7,
+          "rate_ratio": 1.0408431427248772,
+          "p99_ratio": 0.9444016227180527
+        },
+        {
+          "round": 8,
+          "rate_ratio": 1.1266520387606578,
+          "p99_ratio": 0.8514243983674361
+        }
+      ],
+      "median_rate_ratio": 1.0376305059016913,
+      "median_p99_ratio": 0.9590992984209037
+    },
+    {
+      "pair": "default_vs_redis",
+      "numerator": "full-resp",
+      "denominator": "redis",
+      "depth": 1,
+      "operation": "set",
+      "rounds": [
+        {
+          "round": 1,
+          "rate_ratio": 1.0701026001890235,
+          "p99_ratio": 0.9286813418209502
+        },
+        {
+          "round": 2,
+          "rate_ratio": 1.078622023647842,
+          "p99_ratio": 0.8830930555364677
+        },
+        {
+          "round": 3,
+          "rate_ratio": 1.0664491604058786,
+          "p99_ratio": 0.9618564877073205
+        },
+        {
+          "round": 4,
+          "rate_ratio": 1.1632170643222672,
+          "p99_ratio": 0.9693900606663127
+        },
+        {
+          "round": 5,
+          "rate_ratio": 1.0418081884484371,
+          "p99_ratio": 0.9288700824736343
+        },
+        {
+          "round": 6,
+          "rate_ratio": 1.0197198743547669,
+          "p99_ratio": 0.9950542348114427
+        },
+        {
+          "round": 7,
+          "rate_ratio": 1.061962937315555,
+          "p99_ratio": 0.9009127789046654
+        },
+        {
+          "round": 8,
+          "rate_ratio": 1.1418205725361215,
+          "p99_ratio": 0.8368459847936772
+        }
+      ],
+      "median_rate_ratio": 1.068275880297451,
+      "median_p99_ratio": 0.9287757121472923
+    },
+    {
+      "pair": "default_vs_previous",
+      "numerator": "full-resp",
+      "denominator": "previous",
+      "depth": 1,
+      "operation": "set",
+      "rounds": [
+        {
+          "round": 1,
+          "rate_ratio": 1.0090727155456103,
+          "p99_ratio": 0.9680300536068549
+        },
+        {
+          "round": 2,
+          "rate_ratio": 1.004396092570877,
+          "p99_ratio": 1.0271179667519181
+        },
+        {
+          "round": 3,
+          "rate_ratio": 1.0559683011391776,
+          "p99_ratio": 0.983461371673148
+        },
+        {
+          "round": 4,
+          "rate_ratio": 0.9602073633618322,
+          "p99_ratio": 1.1248353204124035
+        },
+        {
+          "round": 5,
+          "rate_ratio": 1.031431039565003,
+          "p99_ratio": 0.9820370651678566
+        },
+        {
+          "round": 6,
+          "rate_ratio": 0.9745288700985979,
+          "p99_ratio": 1.047276814101711
+        },
+        {
+          "round": 7,
+          "rate_ratio": 1.0348161101329705,
+          "p99_ratio": 0.9332777664931954
+        },
+        {
+          "round": 8,
+          "rate_ratio": 1.0738134876692589,
+          "p99_ratio": 0.8956456950014244
+        }
+      ],
+      "median_rate_ratio": 1.0202518775553067,
+      "median_p99_ratio": 0.9827492184205022
+    },
+    {
+      "pair": "profile_vs_previous",
+      "numerator": "profile-resp",
+      "denominator": "previous",
+      "depth": 1,
+      "operation": "set",
+      "rounds": [
+        {
+          "round": 1,
+          "rate_ratio": 0.9864531967928275,
+          "p99_ratio": 1.000337680975898
+        },
+        {
+          "round": 2,
+          "rate_ratio": 0.9529672965744374,
+          "p99_ratio": 1.1148497442455243
+        },
+        {
+          "round": 3,
+          "rate_ratio": 1.0994058553446895,
+          "p99_ratio": 0.985548531760442
+        },
+        {
+          "round": 4,
+          "rate_ratio": 0.8364948328813805,
+          "p99_ratio": 1.343182428933794
+        },
+        {
+          "round": 5,
+          "rate_ratio": 1.0091949422305124,
+          "p99_ratio": 1.0479340726112714
+        },
+        {
+          "round": 6,
+          "rate_ratio": 0.9885754926574681,
+          "p99_ratio": 0.9897815831891517
+        },
+        {
+          "round": 7,
+          "rate_ratio": 1.0142361982385137,
+          "p99_ratio": 0.9783289323462048
+        },
+        {
+          "round": 8,
+          "rate_ratio": 1.0595483951074025,
+          "p99_ratio": 0.9112484386299389
+        }
+      ],
+      "median_rate_ratio": 0.9988852174439903,
+      "median_p99_ratio": 0.9950596320825248
+    },
+    {
+      "pair": "profile_vs_default",
+      "numerator": "profile-resp",
+      "denominator": "full-resp",
+      "depth": 64,
+      "operation": "get",
+      "rounds": [
+        {
+          "round": 1,
+          "rate_ratio": 0.9966539140442807,
+          "p99_ratio": 0.9920125756588449
+        },
+        {
+          "round": 2,
+          "rate_ratio": 1.0461376827620765,
+          "p99_ratio": 0.9612612225083113
+        },
+        {
+          "round": 3,
+          "rate_ratio": 0.7677922836881966,
+          "p99_ratio": 1.256757942609472
+        },
+        {
+          "round": 4,
+          "rate_ratio": 0.7414596855208311,
+          "p99_ratio": 1.2690183954243315
+        },
+        {
+          "round": 5,
+          "rate_ratio": 0.973528292493835,
+          "p99_ratio": 1.046819735027876
+        },
+        {
+          "round": 6,
+          "rate_ratio": 0.9575619586868351,
+          "p99_ratio": 1.0277805649762866
+        },
+        {
+          "round": 7,
+          "rate_ratio": 1.0083286528371276,
+          "p99_ratio": 0.9962293825866032
+        },
+        {
+          "round": 8,
+          "rate_ratio": 1.0330577116832635,
+          "p99_ratio": 0.9515889142593795
+        }
+      ],
+      "median_rate_ratio": 0.9850911032690579,
+      "median_p99_ratio": 1.012004973781445
+    },
+    {
+      "pair": "profile_vs_redis",
+      "numerator": "profile-resp",
+      "denominator": "redis",
+      "depth": 64,
+      "operation": "get",
+      "rounds": [
+        {
+          "round": 1,
+          "rate_ratio": 1.018035801089048,
+          "p99_ratio": 1.0301216585746973
+        },
+        {
+          "round": 2,
+          "rate_ratio": 1.0500678399755021,
+          "p99_ratio": 0.9503231999222376
+        },
+        {
+          "round": 3,
+          "rate_ratio": 1.0627090688942842,
+          "p99_ratio": 0.8838168373151308
+        },
+        {
+          "round": 4,
+          "rate_ratio": 0.9155967417854711,
+          "p99_ratio": 0.9107376623607149
+        },
+        {
+          "round": 5,
+          "rate_ratio": 1.0362063275953068,
+          "p99_ratio": 0.96313138122495
+        },
+        {
+          "round": 6,
+          "rate_ratio": 1.075995144275907,
+          "p99_ratio": 0.9282400135327807
+        },
+        {
+          "round": 7,
+          "rate_ratio": 1.0834694514870378,
+          "p99_ratio": 0.8959524644269014
+        },
+        {
+          "round": 8,
+          "rate_ratio": 1.0806687763882106,
+          "p99_ratio": 0.8954582490078061
+        }
+      ],
+      "median_rate_ratio": 1.0563884544348932,
+      "median_p99_ratio": 0.9194888379467479
+    },
+    {
+      "pair": "default_vs_redis",
+      "numerator": "full-resp",
+      "denominator": "redis",
+      "depth": 64,
+      "operation": "get",
+      "rounds": [
+        {
+          "round": 1,
+          "rate_ratio": 1.021453672878284,
+          "p99_ratio": 1.038415927228082
+        },
+        {
+          "round": 2,
+          "rate_ratio": 1.0037568259686898,
+          "p99_ratio": 0.9886211756700931
+        },
+        {
+          "round": 3,
+          "rate_ratio": 1.3841101186761269,
+          "p99_ratio": 0.7032514435357503
+        },
+        {
+          "round": 4,
+          "rate_ratio": 1.2348570794409668,
+          "p99_ratio": 0.7176709696601241
+        },
+        {
+          "round": 5,
+          "rate_ratio": 1.0643823457260937,
+          "p99_ratio": 0.920054665571721
+        },
+        {
+          "round": 6,
+          "rate_ratio": 1.1236820077433807,
+          "p99_ratio": 0.903149996375148
+        },
+        {
+          "round": 7,
+          "rate_ratio": 1.0745201462226497,
+          "p99_ratio": 0.899343544857768
+        },
+        {
+          "round": 8,
+          "rate_ratio": 1.0460875168603792,
+          "p99_ratio": 0.9410137461560701
+        }
+      ],
+      "median_rate_ratio": 1.0694512459743717,
+      "median_p99_ratio": 0.9116023309734345
+    },
+    {
+      "pair": "default_vs_previous",
+      "numerator": "full-resp",
+      "denominator": "previous",
+      "depth": 64,
+      "operation": "get",
+      "rounds": [
+        {
+          "round": 1,
+          "rate_ratio": 0.9589607901490236,
+          "p99_ratio": 1.1432488268679872
+        },
+        {
+          "round": 2,
+          "rate_ratio": 0.9307432412338156,
+          "p99_ratio": 1.0981907262064636
+        },
+        {
+          "round": 3,
+          "rate_ratio": 1.1938895777540772,
+          "p99_ratio": 0.8363776190749711
+        },
+        {
+          "round": 4,
+          "rate_ratio": 1.0697573098518398,
+          "p99_ratio": 0.9700221325192085
+        },
+        {
+          "round": 5,
+          "rate_ratio": 1.0018443084486406,
+          "p99_ratio": 0.901751498624509
+        },
+        {
+          "round": 6,
+          "rate_ratio": 0.9829558388534854,
+          "p99_ratio": 1.0568013120502198
+        },
+        {
+          "round": 7,
+          "rate_ratio": 1.022723018578075,
+          "p99_ratio": 0.9205268921652942
+        },
+        {
+          "round": 8,
+          "rate_ratio": 0.9796697265267298,
+          "p99_ratio": 1.0193896944201244
+        }
+      ],
+      "median_rate_ratio": 0.992400073651063,
+      "median_p99_ratio": 0.9947059134696665
+    },
+    {
+      "pair": "profile_vs_previous",
+      "numerator": "profile-resp",
+      "denominator": "previous",
+      "depth": 64,
+      "operation": "get",
+      "rounds": [
+        {
+          "round": 1,
+          "rate_ratio": 0.9557520249170205,
+          "p99_ratio": 1.1341172133602648
+        },
+        {
+          "round": 2,
+          "rate_ratio": 0.9736855776308082,
+          "p99_ratio": 1.0556481600205154
+        },
+        {
+          "round": 3,
+          "rate_ratio": 0.9166592053753397,
+          "p99_ratio": 1.0511242157932694
+        },
+        {
+          "round": 4,
+          "rate_ratio": 0.7931819185463553,
+          "p99_ratio": 1.2309759301356142
+        },
+        {
+          "round": 5,
+          "rate_ratio": 0.9753237789486722,
+          "p99_ratio": 0.9439712648510986
+        },
+        {
+          "round": 6,
+          "rate_ratio": 0.9412411183552045,
+          "p99_ratio": 1.0861598495666558
+        },
+        {
+          "round": 7,
+          "rate_ratio": 1.0312409235483508,
+          "p99_ratio": 0.9170559374361957
+        },
+        {
+          "round": 8,
+          "rate_ratio": 1.012055365891072,
+          "p99_ratio": 0.9700399325204467
+        }
+      ],
+      "median_rate_ratio": 0.9647188012739143,
+      "median_p99_ratio": 1.0533861879068924
+    },
+    {
+      "pair": "profile_vs_default",
+      "numerator": "profile-resp",
+      "denominator": "full-resp",
+      "depth": 64,
+      "operation": "set",
+      "rounds": [
+        {
+          "round": 1,
+          "rate_ratio": 1.0087578277729583,
+          "p99_ratio": 0.9633161650303128
+        },
+        {
+          "round": 2,
+          "rate_ratio": 1.3111810098700485,
+          "p99_ratio": 0.8750898229990962
+        },
+        {
+          "round": 3,
+          "rate_ratio": 0.6683482131718068,
+          "p99_ratio": 1.5530190045603116
+        },
+        {
+          "round": 4,
+          "rate_ratio": 0.6340994749899217,
+          "p99_ratio": 1.210870377288009
+        },
+        {
+          "round": 5,
+          "rate_ratio": 0.9604654905874881,
+          "p99_ratio": 0.9640950524773929
+        },
+        {
+          "round": 6,
+          "rate_ratio": 1.003049540393186,
+          "p99_ratio": 1.0286791337127652
+        },
+        {
+          "round": 7,
+          "rate_ratio": 0.9797521460481062,
+          "p99_ratio": 1.0616185076098663
+        },
+        {
+          "round": 8,
+          "rate_ratio": 1.0071426170207705,
+          "p99_ratio": 0.9824366178897976
+        }
+      ],
+      "median_rate_ratio": 0.9914008432206461,
+      "median_p99_ratio": 1.0055578758012813
+    },
+    {
+      "pair": "profile_vs_redis",
+      "numerator": "profile-resp",
+      "denominator": "redis",
+      "depth": 64,
+      "operation": "set",
+      "rounds": [
+        {
+          "round": 1,
+          "rate_ratio": 1.1169779299421987,
+          "p99_ratio": 0.8554701923649575
+        },
+        {
+          "round": 2,
+          "rate_ratio": 0.5953593875050966,
+          "p99_ratio": 2.3021815524859957
+        },
+        {
+          "round": 3,
+          "rate_ratio": 0.834491031992227,
+          "p99_ratio": 1.1609367273067772
+        },
+        {
+          "round": 4,
+          "rate_ratio": 1.060253023213827,
+          "p99_ratio": 0.8566119695105334
+        },
+        {
+          "round": 5,
+          "rate_ratio": 1.0802752367202155,
+          "p99_ratio": 0.8720804178574948
+        },
+        {
+          "round": 6,
+          "rate_ratio": 1.0854380741060097,
+          "p99_ratio": 0.9527678097704855
+        },
+        {
+          "round": 7,
+          "rate_ratio": 1.0894137427847996,
+          "p99_ratio": 0.8781278340336247
+        },
+        {
+          "round": 8,
+          "rate_ratio": 1.0832227078032042,
+          "p99_ratio": 0.8984650176678445
+        }
+      ],
+      "median_rate_ratio": 1.08174897226171,
+      "median_p99_ratio": 0.8882964258507346
+    },
+    {
+      "pair": "default_vs_redis",
+      "numerator": "full-resp",
+      "denominator": "redis",
+      "depth": 64,
+      "operation": "set",
+      "rounds": [
+        {
+          "round": 1,
+          "rate_ratio": 1.1072805575230664,
+          "p99_ratio": 0.8880471681257817
+        },
+        {
+          "round": 2,
+          "rate_ratio": 0.4540634611266242,
+          "p99_ratio": 2.630794567574777
+        },
+        {
+          "round": 3,
+          "rate_ratio": 1.2485872117948063,
+          "p99_ratio": 0.7475354286700825
+        },
+        {
+          "round": 4,
+          "rate_ratio": 1.6720610330590142,
+          "p99_ratio": 0.7074349043281499
+        },
+        {
+          "round": 5,
+          "rate_ratio": 1.1247413335584222,
+          "p99_ratio": 0.904558544944866
+        },
+        {
+          "round": 6,
+          "rate_ratio": 1.08213805041028,
+          "p99_ratio": 0.9262050512599624
+        },
+        {
+          "round": 7,
+          "rate_ratio": 1.1119278964368902,
+          "p99_ratio": 0.8271595000831764
+        },
+        {
+          "round": 8,
+          "rate_ratio": 1.0755405336808073,
+          "p99_ratio": 0.9145272084805653
+        }
+      ],
+      "median_rate_ratio": 1.1096042269799784,
+      "median_p99_ratio": 0.8963028565353238
+    },
+    {
+      "pair": "default_vs_previous",
+      "numerator": "full-resp",
+      "denominator": "previous",
+      "depth": 64,
+      "operation": "set",
+      "rounds": [
+        {
+          "round": 1,
+          "rate_ratio": 1.0180041754997906,
+          "p99_ratio": 1.0198202634494644
+        },
+        {
+          "round": 2,
+          "rate_ratio": 0.4181433021175981,
+          "p99_ratio": 2.9481680768380967
+        },
+        {
+          "round": 3,
+          "rate_ratio": 0.9167208851567795,
+          "p99_ratio": 1.0254120272624372
+        },
+        {
+          "round": 4,
+          "rate_ratio": 1.209777796054531,
+          "p99_ratio": 1.160591061815817
+        },
+        {
+          "round": 5,
+          "rate_ratio": 1.0430152567578137,
+          "p99_ratio": 1.0500244688356013
+        },
+        {
+          "round": 6,
+          "rate_ratio": 1.0289774906485967,
+          "p99_ratio": 0.9696643910480388
+        },
+        {
+          "round": 7,
+          "rate_ratio": 1.002469410202976,
+          "p99_ratio": 0.9996044175534847
+        },
+        {
+          "round": 8,
+          "rate_ratio": 0.9912330982231868,
+          "p99_ratio": 0.9927457514775468
+        }
+      ],
+      "median_rate_ratio": 1.0102367928513833,
+      "median_p99_ratio": 1.0226161453559508
+    },
+    {
+      "pair": "profile_vs_previous",
+      "numerator": "profile-resp",
+      "denominator": "previous",
+      "depth": 64,
+      "operation": "set",
+      "rounds": [
+        {
+          "round": 1,
+          "rate_ratio": 1.0269196807409702,
+          "p99_ratio": 0.9824093452063414
+        },
+        {
+          "round": 2,
+          "rate_ratio": 0.548261557140949,
+          "p99_ratio": 2.579911880531836
+        },
+        {
+          "round": 3,
+          "rate_ratio": 0.6126887655718107,
+          "p99_ratio": 1.5924843658432812
+        },
+        {
+          "round": 4,
+          "rate_ratio": 0.7671194653326427,
+          "p99_ratio": 1.4053253368980094
+        },
+        {
+          "round": 5,
+          "rate_ratio": 1.0017801602721284,
+          "p99_ratio": 1.0123233953846056
+        },
+        {
+          "round": 6,
+          "rate_ratio": 1.0321153990700087,
+          "p99_ratio": 0.9974735257754126
+        },
+        {
+          "round": 7,
+          "rate_ratio": 0.982171555993945,
+          "p99_ratio": 1.06119854996336
+        },
+        {
+          "round": 8,
+          "rate_ratio": 0.9983130966221068,
+          "p99_ratio": 0.9753097785060667
+        }
+      ],
+      "median_rate_ratio": 0.9902423263080259,
+      "median_p99_ratio": 1.0367609726739828
+    }
+  ]
+}

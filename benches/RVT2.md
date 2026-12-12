@@ -12,6 +12,22 @@ This benchmark measures one client connection on Linux loopback. Each timed exch
 
 The first three arms compare protocol paths within one full server executable. The fourth changes only `RIVET_RESP=off` and checks that the RESP address refuses connections. Its paired result measures the cost of keeping an idle RESP listener enabled while serving RVT/2. The final arm changes the entire deployment, including storage and scheduling. Its paired result describes that combined change. A live Redis subscriber, cache invalidation client or competing RESP traffic would introduce additional work beyond these measurements.
 
+## 0.4.0-rc.3 results
+
+Ten rounds on Linux loopback covered 27,852,800 timed operations in 200 samples. The server ran on CPU 4 and the client on CPU 6. Each configuration used 1,024 keys with 64-byte values and no persistence. The client checked every response and the final state. Cells show median operations per second and median p99 batch latency in microseconds.
+
+| Process and transport | GET depth 1 | SET depth 1 | GET depth 64 | SET depth 64 |
+|---|---:|---:|---:|---:|
+| Full RESP2 | 12,480 / 126 | 12,486 / 128 | 695,943 / 147 | 676,514 / 150 |
+| Full RVT/1 | 12,522 / 125 | 12,606 / 123 | 695,802 / 144 | 681,284 / 151 |
+| Full RVT/2 | 12,253 / 127 | 12,511 / 125 | 709,578 / 149 | 663,735 / 157 |
+| Full RVT/2, RESP disabled | 12,440 / 127 | 12,446 / 128 | 724,471 / 145 | 677,655 / 153 |
+| Standalone RVT/2 | 12,131 / 129 | 12,097 / 130 | 712,145 / 142 | 671,880 / 153 |
+
+Disabling an idle RESP listener changed paired RVT/2 throughput by −0.62%, −0.62%, −0.20% and +0.46% in column order. The median of paired ratios can differ from a ratio of medians. These small changes do not establish a throughput advantage in either direction. Concurrent RESP traffic was outside this measurement.
+
+Reproduce with `--server-cpu 4 --client-cpu 6 --rounds 10 --warmup-ops 4096 --single-ops 16384 --batch-ops 262144` in the [benchmark command](#reproduce). [Samples, settings and hashes](results/protocols-5d789a06.json) · [Separate comparison with Redis](REDIS.md)
+
 ## 0.4.0-rc.2 results
 
 The measured product is `fcd86b83`. One connection ran on Linux loopback on a Ryzen AI Max+ 395 with server CPU 4 and client CPU 6. Ten rounds covered 200 samples. Every timed reply and the final 1,024 keys per sample were verified, for a total of 27,852,800 timed operations. Cells give median **operations per second / p99 batch latency in microseconds**. The standalone service ran in volatile mode.

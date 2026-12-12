@@ -1,5 +1,49 @@
 # Compatibility and verification
 
+## RIVET 0.4.0-rc.3
+
+The release binaries were built from `5d789a06`. Subsequent test revisions scope an unused server constant out of client-only builds, distinguish version-specific key discovery, respect the configured script deadline and wait for the initial search scan. [Artifact digests, test revisions, dependency list and comparison outputs](tests/results/release-5d789a06.json)
+
+| Platform | Workspace Rust tests passed | Integration suites passed | Clippy with warnings denied |
+|---|---:|---:|---|
+| Linux x86-64 | 100 | 50 | Pass |
+| Windows x64 | 99 | 34 | Pass |
+
+The two opt-in measurements excluded from each standard test run were executed separately in release mode. Both the checked pipeline and paired vector measurement passed on both platforms. Linux also passed independent kernel, RVT/2 codec, native-only and client-only checks. The [native dependency list](tests/results/release-5d789a06.json) excludes server scripting and TLS dependencies. The Linux release used a static profile-guided build and jemalloc. The trainer validated 172,800 replies across four transports.
+
+### Redis client coverage
+
+The [external Redis 8.0.4 matrix](tests/results/redis-8.0.4-5d789a06.json) matched **2,288 of 2,288** reference passes, up from 2,200 in RC2. The test harness counted the intersection of passing case names within each unit, preserving duplicates. Both processes started fresh per unit. Each unit had 120 seconds. Only Rivet ran with `RIVET_REDIS_COMPAT=8.0`.
+
+- 38 contributing units completed successfully. These include interactive redis-cli, command discovery, scripts, functions, transactions and blocking operations.
+- The set unit passed 107 cases on each server, then both encountered the same missing child PID in the external harness. The harness cannot manipulate a child process owned by an external server. Later cases contribute no results.
+- 54 units produced zero reference passes. They provide no coverage evidence. No failed assertion was counted as a match. The list suite reported nine ignored large-memory scenarios on the Redis side. Multi-gigabyte values are outside the Rivet limits and excluded from the pass count. The result describes this external run. It does not establish equivalence across all Redis modes.
+
+Run from the source checkout with the Redis 8.0.4 test tree, Tcl and the corresponding Redis executables installed.
+
+```sh
+python3 tests/upstream_matrix.py --server "$RC3/rivet-server" --redis-source "$REDIS_SOURCE" \
+  --scope functional --redis-compat --rivet-revision 5d789a06 --timeout 120 \
+  --report /tmp/redis-804.json --logs /tmp/redis-804
+```
+
+### Additional comparisons
+
+The 16 separate suites passed with both default settings and the 8.0 profile against each reference. Per configuration the data suites matched 9,671 replies against Redis 8.0.4 and 9,753 against 8.10.5. Additional checks covered 44 sorted-set transitions, command discovery, ACLs, tracking, Lua functions and RESP. The two data totals describe distinct reference versions. Repeating the same checks with a different configuration does not double the coverage.
+
+The Redis 8.0.4 core binary exposed 265 root commands and 394 names including subcommands. Case-insensitive lookup found all 265 roots and 389 names on Rivet. Full root metadata was identical in 168 cases after comparing unordered flags as sets. Some metadata differs for native extensions, command options and server-specific flags. Each of GETKEYS and GETKEYSANDFLAGS matched 403 probes, including 222 key lists and 181 errors. The separate Redis distribution images also expose module commands. Their inventories differ from the core binary.
+
+The isolated [Sentinel election](tests/verify_sentinel.py) ran three Rivet processes and three Redis Sentinels. The promoted node retained an acknowledged write, accepted a new one, acquired both replicas and retained its role after restart. Other fixtures exercised [coordinated failover](tests/verify_coordinated_failover.py), a [stock Redis follower](tests/verify_redis_psync.py), [two Redis primaries](tests/verify_redis_upstream.py), [bidirectional RDB](tests/verify_rdb.py), [listeners and large values](tests/verify_redis_limits.py), [output limits](tests/verify_output_limits.py) and [credential rotation](tests/verify_runtime_credentials.py).
+
+### Boundaries and repeat runs
+
+- Redis Cluster clients can use hash tags, MOVED and ASK within the configured topology. CLUSTER MEET, FORGET, REPLICATE, RESET and FAILOVER require a different cluster membership model. The standalone FAILOVER path requires a directly attached Rivet replica and durable state on both nodes. FORCE is rejected.
+- External Redis upstream replication admits a bounded set of effects and a snapshot of at most 512 MiB. Input frames and transactions on that stream are limited to 16 MiB. Recovery after process restart uses a full snapshot. Arbitrary native Redis module binaries cannot be loaded.
+- Redis 8.10.5 accepts a destination-only PFMERGE in COMMAND GETKEYS. Redis 8.0.4 and Rivet reject the same discovery request. The test asserts both results and checks the shared form with a source.
+- The first profile run exceeded a four-second socket timeout in a deliberately nonterminating Lua write. The test now waits for the server deadline plus four seconds. The 8.10.5 reference also returned a different tag score in one run while data was being indexed. The final fixture waits for both empty indexes to finish their initial scan. Score and ordering checks are unchanged. All four reference and profile combinations passed the updated tests.
+
+[RESP throughput, batch latency and sorted-set measurements](benches/REDIS.md) · [RVT/2 isolation and performance](benches/RVT2.md)
+
 ## RIVET 0.4.0-rc.2
 
 Product `fcd86b83` was built on both platforms. Verification revision `16ad246d` updates only the snapshot fixture. The test opens two loopback connections before SAVE and sets a temporary writer delay so a 50 ms polling interval can observe concurrent reads on fast storage. The separate RSS measurement keeps the default writer settings. The [cluster fixture](tests/verify_cluster.py) distinguishes an invalid request without an epoch from a revision conflict with a valid epoch. [Artifact digests, integration suites, dependency list and Redis results](tests/results/release-fcd86b83.json)

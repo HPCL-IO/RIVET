@@ -1,3 +1,14 @@
+# RIVET 0.4.0-rc.3
+
+The standalone [Redis 8.0 profile](SERVER.md#runtime-compatibility-settings) adds pre-command memory checks, Redis hash field visibility, live listener changes and larger RESP transfers. Explicitly enable it with `RIVET_REDIS_COMPAT=8.0`. The full server still shares data across authorized protocols. The dedicated [RVT/2 service](NATIVE.md) remains independent.
+
+- A Redis replica can resume a Rivet stream with PSYNC. The compatibility profile can also follow an authenticated Redis primary and cascade accepted updates to a Rivet replica. An unsupported transaction stops the stream without acknowledging or applying part of it.
+- Two Rivet servers with durable state can hand over the primary role with FAILOVER. Credential rotation, output limits and client eviction apply to live connections. Protect the configuration directory before saving outgoing credentials with CONFIG REWRITE.
+- Command discovery now includes key extraction, access flags and argument descriptions. Local cluster manifests persist slot coverage and configuration epochs. Dynamic cluster membership and arbitrary Redis module loading remain unsupported.
+- Query buffers reuse available space after fragmentation. Redis-only synchronization avoids maintaining an unused native history. Sorted-set reads and large updates require fewer persistent vector operations. The random-score ZADD case took 4.9% longer than RC2.
+
+The external Redis 8.0.4 runner matched every observed reference pass. The [verification report](VERIFICATION.md) covers the 54 units without reference passes, the shared process-control exception and the two-version comparisons. [Release measurements](benches/REDIS.md) · [Packaging](RELEASING.md)
+
 # RIVET 0.4.0-rc.2
 
 The dedicated [RVT/2 server](NATIVE.md) can now keep its data and database epochs across restarts. Set `RIVET_NATIVE_DATA_DIR` to an empty directory for the first launch. Each database has a journal and periodic checkpoints. A write is acknowledged after the journal has been synchronized to disk. The default remains in-memory operation. Keep separate storage directories for the dedicated and full servers.
