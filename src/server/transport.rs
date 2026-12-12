@@ -82,7 +82,7 @@ impl Config {
     }
 }
 pub async fn serve(cfg: Config, shutdown: impl Future<Output = ()>) -> io::Result<()> {
-    listen(cfg, None, shutdown).await
+    serve_ready(cfg, None, shutdown, || Ok(())).await
 }
 
 pub async fn serve_with_tls(
@@ -90,13 +90,14 @@ pub async fn serve_with_tls(
     tls: ServerTls,
     shutdown: impl Future<Output = ()>,
 ) -> io::Result<()> {
-    listen(cfg, Some(tls), shutdown).await
+    serve_ready(cfg, Some(tls), shutdown, || Ok(())).await
 }
 
-async fn listen(
+pub async fn serve_ready(
     cfg: Config,
     tls: Option<ServerTls>,
     shutdown: impl Future<Output = ()>,
+    ready: impl FnOnce() -> io::Result<()>,
 ) -> io::Result<()> {
     cfg.validate()?;
     let (stop, _) = watch::channel(false);
@@ -118,6 +119,7 @@ async fn listen(
         redis.local_addr()?.port(),
         stop.subscribe(),
     ));
+    ready()?;
     eprintln!(
         "RIVET {} ready. Redis {}. Native {}.",
         env!("CARGO_PKG_VERSION"),

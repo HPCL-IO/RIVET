@@ -19,7 +19,7 @@ resolver = "3"
 [features]
 default = []
 client = ["dep:smallvec", "dep:rustls", "dep:zeroize"]
-server = ["dep:wasmi", "dep:wasmparser", "dep:ring", "dep:ciborium", "dep:serde_json", "dep:serde_json_path", "dep:chacha20poly1305", "dep:rustls", "dep:tokio-rustls", "dep:zeroize", "dep:smallvec", "dep:getrandom", "dep:tokio", "dep:mlua", "dep:sha1", "dep:imbl", "dep:tempfile", "dep:bincode", "dep:serde", "bytes/serde", "imbl/serde", "dep:rustc_apfloat", "dep:num-bigint"]
+server = ["dep:windows-service", "dep:wasmi", "dep:wasmparser", "dep:ring", "dep:ciborium", "dep:serde_json", "dep:serde_json_path", "dep:chacha20poly1305", "dep:rustls", "dep:tokio-rustls", "dep:zeroize", "dep:smallvec", "dep:getrandom", "dep:tokio", "dep:mlua", "dep:sha1", "dep:imbl", "dep:tempfile", "dep:bincode", "dep:serde", "bytes/serde", "imbl/serde", "dep:rustc_apfloat", "dep:num-bigint"]
 http = ["dep:actix-web", "dep:serde", "dep:serde_json", "dep:utoipa", "dep:utoipa-actix-web"]
 uring = ["dep:io-uring"]
 
@@ -51,6 +51,9 @@ serde_json_path = { version = "0.7.2", optional = true }
 serde_json = { features = ["preserve_order"], version = "1", optional = true }
 utoipa = { version = "6", features = ["actix_extras"], optional = true }
 utoipa-actix-web = { version = "0.2", optional = true }
+
+[target.'cfg(windows)'.dependencies]
+windows-service = { version = "0.8.1", optional = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 io-uring = { version = "0.7.10", optional = true, features = ["io_safety"] }

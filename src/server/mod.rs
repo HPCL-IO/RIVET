@@ -45,7 +45,7 @@ use std::{
     time::{Instant, SystemTime, UNIX_EPOCH},
 };
 pub use tls::ServerTls;
-pub use transport::{Config, serve, serve_with_tls};
+pub use transport::{Config, serve, serve_ready, serve_with_tls};
 struct Engine {
     dbs: Vec<Db>,
     functions: functions::Catalog,

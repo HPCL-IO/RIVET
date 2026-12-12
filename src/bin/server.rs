@@ -1,5 +1,5 @@
 use rivet_kv::{
-    server::{Config, ServerTls, encrypt_snapshot, recover_with_key, serve, serve_with_tls},
+    server::{Config, ServerTls, encrypt_snapshot, recover_with_key, serve_ready},
     tls::Identity,
 };
 use std::{env, io, path::PathBuf, time::Duration};
@@ -76,8 +76,23 @@ fn config() -> io::Result<Config> {
     c.validate()?;
     Ok(c)
 }
+#[cfg(windows)]
+#[path = "service/windows.rs"]
+mod windows;
+fn main() -> io::Result<()> {
+    #[cfg(windows)]
+    if env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--windows-service")) {
+        let mut args = env::args_os().skip(2);
+        let name = args.next().unwrap_or_else(|| "Rivet".into());
+        if args.next().is_some() {
+            return Err(io::Error::other("expected --windows-service [name]"));
+        }
+        return windows::dispatch(&name);
+    }
+    console()
+}
 #[tokio::main]
-async fn main() -> io::Result<()> {
+async fn console() -> io::Result<()> {
     match env::args().nth(1).as_deref() {
         Some("--encrypt-snapshot") => {
             let args: Vec<_> = env::args_os().skip(2).collect();
@@ -130,6 +145,8 @@ async fn main() -> io::Result<()> {
             return Ok(());
         }
         Some("--help") => {
+            #[cfg(windows)]
+            println!("rivet-server --windows-service [service-name]");
             println!(
                 "rivet-server --import-rdb <source.rdb> <new.rvt>\nrivet-server --export-rdb <source.rvt> <new.rdb>"
             );
@@ -154,13 +171,20 @@ async fn main() -> io::Result<()> {
             let _ = tokio::signal::ctrl_c().await;
         }
     };
+    run_server(shutdown, || Ok(())).await
+}
+
+async fn run_server(
+    shutdown: impl Future<Output = ()>,
+    ready: impl FnOnce() -> io::Result<()>,
+) -> io::Result<()> {
     let path = |name| env::var_os(name).map(PathBuf::from);
     match (
         path("RIVET_TLS_CERT"),
         path("RIVET_TLS_KEY"),
         path("RIVET_TLS_CLIENT_CA"),
     ) {
-        (None, None, None) => serve(config()?, shutdown).await,
+        (None, None, None) => serve_ready(config()?, None, shutdown, ready).await,
         (Some(certificate), Some(private_key), client_ca) => {
             let tls = ServerTls {
                 identity: Identity {
@@ -169,7 +193,7 @@ async fn main() -> io::Result<()> {
                 },
                 client_ca,
             };
-            serve_with_tls(config()?, tls, shutdown).await
+            serve_ready(config()?, Some(tls), shutdown, ready).await
         }
         _ => Err(io::Error::other(
             "TLS requires both RIVET_TLS_CERT and RIVET_TLS_KEY",

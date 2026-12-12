@@ -434,6 +434,12 @@ Failed callbacks discard their data effects, keep the head event and retry with 
 
 The freestanding Rust example in `examples/wasm/count_events.rs` maintains an eight-byte little-endian counter. Register its binary as a WRITE function named `count`, then run `RVTRIGGER ADD orders order:* count orders_processed`.
 
+## Windows Service Control Manager
+
+On Windows, run `deploy/windows/Install-RivetService.ps1 -Binary C:\Rivet\rivet-server.exe` from an administrative PowerShell. The installer registers an automatic LocalService service named Rivet and grants that account access to `%ProgramData%\Rivet` for its native journal and snapshot. Use `-Name`, `-DataDirectory` and `-Environment @{ RIVET_PASSWORD_FILE = 'C:\Rivet\secret' }` for separate instances and deployment-specific settings. Give LocalService read access to the executable, configured certificates and referenced credential files. Both listeners default to loopback.
+
+The executable enters SCM dispatch with `--windows-service [name]`. It reports Running after recovery and binding both listeners. Stop and system shutdown run the server's graceful shutdown path and report progress during persistence. `Restart-Service Rivet` restarts the instance. `deploy/windows/Remove-RivetService.ps1 -Name Rivet` removes its SCM registration and leaves the data directory available for recovery.
+
 ## Rust extension commands and types
 
 Applications enabling the `server` feature can build an `Extensions` registry and pass it in `server::Config::extensions`. Register a namespaced type, positive format version and payload validator with `register_type`. Register a namespaced command, read/write mode, fixed number of leading key arguments and Rust callback with `register_command`. The remaining arguments are binary-safe values. Command lookup is case-insensitive. The examples use lowercase type identifiers.
