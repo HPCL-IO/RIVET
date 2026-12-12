@@ -108,7 +108,7 @@ impl<'a> Reader<'a> {
         let (data, rest) = self
             .bytes
             .split_at_checked(n)
-            .ok_or_else(|| Error::runtime("truncated MessagePack value"))?;
+            .ok_or_else(|| Error::runtime("Missing bytes in input."))?;
         self.bytes = rest;
         Ok(data)
     }

@@ -61,7 +61,12 @@ def exercise(db):
     assert db.eval("local a=cjson.decode(ARGV[1]); return {a.name, a.list[2], cjson.decode(cjson.encode(a)).list[1]}", 0,
                    '{"name":"binary","list":[11,22]}') == [b"binary", 22, 11]
     assert db.eval("local s=cmsgpack.pack(1,2); local o,v=cmsgpack.unpack_one(s); local e,w=cmsgpack.unpack_one(s,o); return {o,v,e,w}", 0) == [1, 1, -1, 2]
-    expect_error(lambda: db.eval("return cmsgpack.unpack(ARGV[1])", 0, bytes([218, 1])), "MessagePack")
+    expect_error(lambda: db.eval("return cmsgpack.unpack(ARGV[1])", 0, bytes([218, 1])), "Missing bytes in input")
+    expect_error(lambda: db.eval("return unpack({}, -2, 2147483647)", 0), "too many results to unpack")
+    assert db.ping()
+    assert db.eval("return select('#',unpack({},1,-1))", 0) == 0
+    assert db.eval("return {unpack({[-1]=7,[0]=8,9},-1,1)}", 0) == [7, 8, 9]
+    assert db.eval("return select('#',unpack({},-1,5))", 0) == 7
 
     assert db.eval("return _G.redis.call('PING')", 0) == b"PONG"
     expect_error(lambda: db.eval("_G.intruder=1", 0))

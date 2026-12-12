@@ -150,6 +150,26 @@ impl Vm {
             LuaOptions::default(),
         )?;
         lua.set_memory_limit(16 * 1024 * 1024)?;
+        // Check the result count in a wider type before allocating Lua stack
+        // slots. Preserve nil holes, negative keys and empty ranges.
+        lua.globals().raw_set(
+            "unpack",
+            lua.create_function(
+                |_, (table, first, last): (Table, Option<i64>, Option<i64>)| {
+                    let first = first.unwrap_or(1);
+                    let last = last.unwrap_or_else(|| table.raw_len() as i64);
+                    let count = (i128::from(last) - i128::from(first) + 1).max(0);
+                    if count > 8_000 {
+                        return Err(mlua::Error::runtime("too many results to unpack"));
+                    }
+                    let mut out = MultiValue::with_capacity(count as usize);
+                    for key in first..=last {
+                        out.push_back(table.raw_get::<Value>(key)?);
+                    }
+                    Ok(out)
+                },
+            )?,
+        )?;
         let globals = lua.create_table()?;
         let env = lua.create_table()?;
         let meta = lua.create_table()?;
