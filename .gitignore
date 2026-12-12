@@ -3,6 +3,8 @@ __pycache__/
 /output/
 *.rvt
 *.rvt.lock
+*.rvlog
+*.rvlog.lock
 /AGENTS.md
 /PROJECT_CONTEXT.md
 /.claude/

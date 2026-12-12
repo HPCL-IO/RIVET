@@ -1,0 +1,70 @@
+"""Exercise journal recovery on a forcibly stopped server using Redis client sessions."""
+import argparse
+import os
+import tempfile
+import time
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+import redis
+
+from verify_network import port, process, wait_for
+
+
+def check(server, policy, root):
+    rp, np = port(), port()
+    while rp == np:
+        np = port()
+    env = dict(os.environ, RIVET_REDIS_BIND=f"127.0.0.1:{rp}",
+               RIVET_NATIVE_BIND=f"127.0.0.1:{np}", RIVET_FSYNC=policy,
+               RIVET_RING_CAPACITY="1", RIVET_JOURNAL=str(root / f"{policy}.rvlog"))
+    def open_server():
+        return process(server, [], env, root / f"{policy}.log")
+    def client(db=0):
+        return redis.Redis(port=rp, db=db, protocol=2, socket_timeout=4, single_connection_client=True)
+    with open_server() as child, client() as c, client(1) as other, client() as reader:
+        wait_for(c.ping, [child])
+        c.set("keep", b"\x00\xff")
+        initial = c.info("persistence")["rivet_journal_revision"]
+        tx = c.pipeline()
+        tx.set("keep", b"new").set("soon", 1, px=200).rpush("list", "a", "b").select(1).hset("h", "f", "v").select(0)
+        tx.execute()
+        assert c.info("persistence")["rivet_journal_revision"] == initial + 1
+        assert c.eval("redis.call('SET','n','1'); return redis.call('INCR','n')", 0) == 2
+        with ThreadPoolExecutor(1) as pool:
+            pending = pool.submit(reader.blmove, "source", "dest", 3, "LEFT", "RIGHT")
+            wait_for(lambda: c.info("clients")["blocked_clients"] == 1)
+            c.rpush("source", b"moved")
+            assert pending.result(3) == b"moved"
+        if policy == "no":
+            assert reader.execute_command("WAITAOF", 0, 0, 0) == [0, 0]
+        if policy == "everysec":
+            wait_for(lambda: c.execute_command("WAITAOF", 0, 0, 0) == [1, 0])
+        assert c.execute_command("WAITAOF", 1, 0, 0) == [1, 0]
+        assert reader.execute_command("WAITAOF", 0, 0, 0) == [1, 0]
+        assert other.hget("h", "f") == b"v"
+        started = time.monotonic()
+        assert c.execute_command("WAITAOF", 1, 1, 40) == [1, 0]
+        assert time.monotonic() - started >= 0.035
+        with c.pipeline() as tx:
+            assert tx.set("tx", 1).execute_command("WAITAOF", 1, 1, 0).execute() == [True, [0, 0]]
+        assert c.execute_command("WAITAOF", 1, 0, 0) == [1, 0]
+        child.kill()
+        child.wait(5)
+    time.sleep(0.25)
+    with open_server() as child, client() as c, client(1) as other:
+        wait_for(c.ping, [child])
+        assert c.mget("keep", "n", "soon", "source", "tx") == [b"new", b"2", None, None, b"1"]
+        assert c.lrange("list", 0, -1) == [b"a", b"b"]
+        assert c.lrange("dest", 0, -1) == [b"moved"]
+        assert other.hget("h", "f") == b"v"
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--server", type=Path, required=True)
+    args = parser.parse_args()
+    with tempfile.TemporaryDirectory() as tmp:
+        for policy in ["always", "everysec", "no"]:
+            check(args.server.resolve(), policy, Path(tmp))
+            print(f"{policy}: transaction, script, blocking move, fsync and crash recovery passed", flush=True)

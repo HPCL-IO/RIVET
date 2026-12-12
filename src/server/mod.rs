@@ -1,6 +1,9 @@
 mod blocking;
 mod db;
 mod info;
+mod journal;
+#[cfg(test)]
+mod journal_tests;
 mod persist;
 mod pubsub;
 mod scripts;
@@ -12,6 +15,7 @@ use self::{
     wire::{Format, Op, Reply, Request},
 };
 use bytes::Bytes;
+pub use journal::{Fsync, recover_journal};
 use std::{
     collections::HashMap,
     path::PathBuf,
@@ -36,9 +40,14 @@ struct Engine {
     connections: usize,
     total_connections: u64,
     max_clients: usize,
+    journal: Option<journal::Journal>,
+    journal_error: Option<String>,
 }
 impl Engine {
     fn new(cfg: &Config) -> std::io::Result<Self> {
+        if let (Some(snapshot), Some(journal)) = (&cfg.snapshot, &cfg.journal) {
+            persist::separate(snapshot, journal)?;
+        }
         let epoch = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default()
@@ -66,8 +75,12 @@ impl Engine {
             connections: 0,
             total_connections: 0,
             max_clients: cfg.max_clients,
+            journal: None,
+            journal_error: None,
         };
-        if let Some(p) = &cfg.snapshot {
+        if let Some(path) = &cfg.journal {
+            e.journal = Some(journal::Journal::open(path, cfg.journal_fsync, &mut e)?);
+        } else if let Some(p) = &cfg.snapshot {
             persist::load(p, &mut e)?;
         }
         Ok(e)
@@ -76,11 +89,14 @@ impl Engine {
         self.epoch + self.started.elapsed().as_millis() as i64
     }
     fn save(&mut self) -> std::io::Result<()> {
+        self.journal_ok()?;
         let p = self
             .snapshot
             .clone()
             .ok_or_else(|| std::io::Error::other("snapshot path not configured"))?;
-        persist::save(&p, self)
+        persist::save(&p, self)?;
+        self.commit_journal()?;
+        Ok(())
     }
     fn cache_script(&mut self, s: &Bytes) -> Result<Bytes, &'static str> {
         let sha = scripts::digest(s);
@@ -214,6 +230,13 @@ impl Engine {
                 Reply::error("ERR unsupported COMMAND subcommand")
             }
             Lastsave => Reply::Int(self.lastsave),
+            Waitaof => match Self::wait_args(a) {
+                Ok((local, _, _)) if local && self.journal.is_none() => {
+                    Reply::error("ERR WAITAOF requires an enabled local journal")
+                }
+                Ok(_) => self.acknowledgements(s.last_journal),
+                Err(error) => Reply::error(error),
+            },
             Save => self
                 .save()
                 .map(|_| Reply::ok())
@@ -374,17 +397,59 @@ impl Engine {
         vec![reply]
     }
     fn execute(&mut self, s: &mut Session, r: Request) -> (Vec<Reply>, Option<blocking::Waiting>) {
+        if let Err(error) = self.journal_ok() {
+            return (vec![Reply::Error(format!("MISCONF {error}"))], None);
+        }
         let initial = s.db;
         let op = r.op;
+        let waitaof = (op == Op::Waitaof && s.queue.is_none())
+            .then(|| Self::wait_args(&r.args).ok())
+            .flatten();
         let pending = (db::list::blocking(op) && s.queue.is_none()).then(|| r.clone());
         let replies = self.dispatch(s, r);
         let now = self.now();
+        let mut completed = Vec::new();
         if op == Op::Exec {
             for db in &mut self.dbs {
-                db.serve_blocked(now);
+                db.serve_blocked(now, &mut completed);
             }
         } else {
-            self.dbs[initial].serve_blocked(now);
+            self.dbs[initial].serve_blocked(now, &mut completed);
+        }
+        let committed = match self.commit_journal() {
+            Ok(revision) => revision,
+            Err(error) => {
+                let error = Reply::Error(format!("MISCONF {error}"));
+                for (tx, _) in completed {
+                    let _ = tx.send((error.clone(), 0));
+                }
+                return (vec![error], None);
+            }
+        };
+        if let Some(revision) = committed {
+            s.last_journal = revision;
+        }
+        for (tx, reply) in completed {
+            let _ = tx.send((reply, committed.unwrap_or(0)));
+        }
+        if let Some((local, replicas, deadline)) = waitaof
+            && matches!(replies.as_slice(), [Reply::Array(_)])
+        {
+            if local && let Err(error) = self.sync_journal() {
+                return (vec![Reply::Error(format!("MISCONF {error}"))], None);
+            }
+            let status = self.acknowledgements(s.last_journal);
+            if replicas > 0 {
+                return (
+                    vec![],
+                    Some(blocking::Waiting {
+                        response: None,
+                        deadline,
+                        empty: status,
+                    }),
+                );
+            }
+            return (vec![status], None);
         }
         if let Some(r) = pending
             && matches!(replies.as_slice(), [Reply::Null | Reply::NullArray])
@@ -405,6 +470,7 @@ impl Engine {
     }
 }
 struct Session {
+    last_journal: u64,
     id: u64,
     db: usize,
     format: Format,
@@ -448,7 +514,7 @@ fn bounds(op: Op) -> (usize, usize) {
         | Scard | Incr | Decr | Select | Echo | Strlen | Keys | Expiretime | Pexpiretime => (1, 1),
         Set => (2, any),
         Setnx | Getset | Append | Hget | Hexists | Sismember | Incrby | Decrby | Publish => (2, 2),
-        Rvchanges => (3, 3),
+        Rvchanges | Waitaof => (3, 3),
         Expire | Pexpire | Expireat | Pexpireat => (2, 4),
         Hsetnx | Hincrby | Setex | Psetex => (3, 3),
         Hset | Hmset => (3, any),

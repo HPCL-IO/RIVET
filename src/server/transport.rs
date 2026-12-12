@@ -19,6 +19,8 @@ pub struct Config {
     pub password: Option<Bytes>,
     pub ring_capacity: usize,
     pub snapshot: Option<PathBuf>,
+    pub journal: Option<PathBuf>,
+    pub journal_fsync: super::Fsync,
     pub snapshot_interval: Duration,
     pub max_clients: usize,
 }
@@ -30,6 +32,8 @@ impl Default for Config {
             password: None,
             ring_capacity: 4096,
             snapshot: None,
+            journal: None,
+            journal_fsync: Default::default(),
             snapshot_interval: Duration::from_secs(60),
             max_clients: 4096,
         }
@@ -70,6 +74,8 @@ pub async fn serve(cfg: Config, shutdown: impl Future<Output = ()>) -> io::Resul
     let mut expire = time::interval(Duration::from_millis(100));
     expire.set_missed_tick_behavior(time::MissedTickBehavior::Skip);
     let mut save = time::interval(cfg.snapshot_interval);
+    let mut sync = time::interval(Duration::from_secs(1));
+    sync.set_missed_tick_behavior(time::MissedTickBehavior::Skip);
     save.set_missed_tick_behavior(time::MissedTickBehavior::Skip);
     save.tick().await;
     tokio::pin!(shutdown);
@@ -82,6 +88,11 @@ pub async fn serve(cfg: Config, shutdown: impl Future<Output = ()>) -> io::Resul
                 for space in &mut engine.dbs {
                     space.expire_due(now, 128);
                 }
+                engine.commit_journal()?;
+                continue;
+            }
+            _ = sync.tick(), if cfg.journal.is_some() && cfg.journal_fsync == super::Fsync::Everysec => {
+                db.lock().sync_journal()?;
                 continue;
             }
             _ = save.tick(), if cfg.snapshot.is_some() => {
@@ -111,6 +122,7 @@ pub async fn serve(cfg: Config, shutdown: impl Future<Output = ()>) -> io::Resul
     if cfg.snapshot.is_some() {
         db.lock().save()?;
     }
+    db.lock().sync_journal()?;
     Ok(())
 }
 async fn write(stream: &mut TcpStream, b: &[u8]) -> io::Result<()> {
@@ -144,6 +156,7 @@ async fn connection(
     };
     let mut s = Session {
         id,
+        last_journal: 0,
         db: 0,
         name: None,
         format: if native {
@@ -192,8 +205,9 @@ async fn connection(
                         write(&mut stream, &output).await?;
                         output.clear();
                     }
+                    let deadline = wait.deadline;
                     let timer = async {
-                        match wait.deadline {
+                        match deadline {
                             Some(end) => time::sleep_until(end.into()).await,
                             None => std::future::pending().await,
                         }
@@ -202,14 +216,27 @@ async fn connection(
                     loop {
                         let mut buffer = (&mut input).limit(8192);
                         tokio::select! {
-                            result = &mut wait.response => {
-                                wire::encode(&result.map_err(io::Error::other)?, s.format, &mut output);
+                            result = async {
+                                match &mut wait.response {
+                                    Some(response) => response.await,
+                                    None => std::future::pending().await,
+                                }
+                            } => {
+                                let (reply, revision) = result.map_err(io::Error::other)?;
+                                s.last_journal = s.last_journal.max(revision);
+                                wire::encode(&reply, s.format, &mut output);
                                 break;
                             }
                             _ = &mut timer => {
                                 let mut engine = db.lock();
                                 engine.dbs[s.db].blocked.cancel(id);
-                                let reply = wait.response.try_recv().unwrap_or(wait.empty);
+                                let reply = if let Some(response) = &mut wait.response {
+                                    let (reply, revision) = response.try_recv().unwrap_or((wait.empty, 0));
+                                    s.last_journal = s.last_journal.max(revision);
+                                    reply
+                                } else {
+                                    engine.acknowledgements(s.last_journal)
+                                };
                                 wire::encode(&reply, s.format, &mut output);
                                 break;
                             }
