@@ -24,3 +24,22 @@ python3 benches/completion/group.py --server /path/to/rivet-server \
   --revision a94412802812d0ad92562f62f3d19a1f3d38e35b --profile /path/to/training.profdata \
   --server-cpu 4 --client-cpu 6 --output grouped.json
 ```
+
+## Adaptive ownership on the same socket
+
+Revision `85a972bf8390e89633d2d9379d840ce59582a416` starts each accepted TCP connection in the group. After four consecutive reads each contain at least four fully decoded commands, the same live connection future moves to Tokio's ordinary scheduler and the same TCP descriptor moves to its reactor. Twelve consecutive reads containing a single command return the session to the group. Reads containing incomplete commands leave the evidence unchanged. The decision uses decoded frames and does not depend on request byte length.
+
+The Linux verifier inspects the actual kernel epoll memberships before and after both moves. Eight individually acknowledged 128 KiB writes stayed in the group. A pipeline switched the established connection to the regular reactor, then scalar reads returned it to the group. The selected database, client ID and WATCH state survived both transitions. Concurrent progress, blocked delivery, backpressure, response order, half-close and shutdown passed in single- and multi-worker configurations. The library's 43 Linux tests passed along with real-server ACL, tenant, replication, tracking, TLS/mTLS rotation, live mTLS upgrade, transaction, journal and eviction suites.
+
+The same server executable (SHA-256 `797603586fc63adf8ede62101a689c1a4500693d476c380b574fab4b2d431d29`) ran both modes. The combined training profile had SHA-256 `326710ed9bf4f17f1b9db2f9da5cb32ee1be9c869d428e417cd859c15d2f1381`. The six alternating pairs per workload used the stock client and full keyspace readback with the same settings as above. Of 72 measurements, 41 met the 90% availability condition. All 1,622,016 verification reads passed. The different throughput medians and median paired changes reflect large variation within this run. [All raw samples](../results/completion-wsl-adaptive.json.gz)
+
+| Depth | Command | Tokio/s | Tokio p99 | Tokio instructions | Adaptive/s | Adaptive p99 | Adaptive instructions | Paired, all | Paired, available |
+|---:|---|---:|---:|---:|---:|---:|---:|---|---|
+| 1 | SET | 41,529 | 2.791 | 16,885 | 31,754 | 3.983 | 9,747 | -1.0% (3/6) | +2.3% (1/2) |
+| 1 | GET | 55,895 | 1.371 | 14,740 | 49,296 | 2.671 | 7,944 | +15.0% (3/6) | -18.3% (0/1) |
+| 16 | SET | 354,463 | 3.671 | 2,988 | 490,818 | 2.139 | 2,643 | +4.7% (3/6) | -8.0% (0/1) |
+| 16 | GET | 740,209 | 0.791 | 1,728 | 504,170 | 2.607 | 1,951 | -25.2% (2/6) | -24.1% (1/3) |
+| 64 | SET | 428,377 | 8.367 | 2,076 | 1,103,958 | 1.459 | 1,797 | +54.2% (4/6) | +101.6% (3/3) |
+| 64 | GET | 758,977 | 7.243 | 1,275 | 710,273 | 7.327 | 1,345 | -12.9% (3/6) | +12.4% (2/3) |
+
+An independent observation of the kernel epoll registrations during stock traffic counted eight grouped client sockets in all 109 P1 observations. At P16 and P64, all eight established sockets had moved to Tokio in all 76 and 79 observations respectively. A one-second idle interval produced zero process CPU ticks. The adaptive owner switch worked as designed. Gains varied by command and pipeline depth, and only one complete P1 GET pair met the availability threshold. These results leave the default scheduler unchanged.
