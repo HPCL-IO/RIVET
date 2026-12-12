@@ -13,6 +13,7 @@ mod hll;
 pub(super) mod json;
 mod lcs;
 pub(super) mod list;
+mod listpack;
 pub(super) mod pop;
 pub(super) mod rdb;
 mod sample;
@@ -40,7 +41,7 @@ pub(super) enum Object {
     Hash(HashFields),
     Set(Members),
     List(imbl::Vector<super::tier::Blob>),
-    Sorted(sorted::SortedSet),
+    Sorted(sorted::StoredSet),
     Stream(Box<stream::Stream>),
     HashWithExpiry(Box<field_expiry::FieldHash>),
     Json(json::Document),
@@ -60,7 +61,8 @@ impl Object {
             Self::Hash(h) => h.encoding(),
             Self::HashWithExpiry(h) => h.values.encoding(),
             Self::Set(s) => s.encoding(),
-            Self::List(_) | Self::Sorted(_) => "vector",
+            Self::List(_) => "vector",
+            Self::Sorted(set) => set.encoding(),
             Self::Stream(_) => "tree",
             Self::Crdt(_) => "crdt",
             Self::Custom(_) => "module",
@@ -109,6 +111,7 @@ impl Object {
     }
 }
 pub(super) struct Db {
+    pub(in crate::server) zset_limits: sorted::Limits,
     pub(super) tier: Option<Arc<super::tier::Tier>>,
     epoch: Bytes,
     feed: Option<cdc::History>,
@@ -241,6 +244,7 @@ impl Db {
     }
     pub fn new(capacity: usize, epoch: Bytes) -> Self {
         Self {
+            zset_limits: Default::default(),
             epoch,
             feed: None,
             private_floor: 0,
@@ -332,6 +336,9 @@ impl Db {
         until: Option<i64>,
         fields: Option<&[Bytes]>,
     ) {
+        if let Object::Sorted(z) = &mut v {
+            z.prepare(self.zset_limits);
+        }
         if let Some(tier) = &self.tier {
             match &mut v {
                 Object::String(b) => tier.spill(b),

@@ -29,6 +29,7 @@ fn charge(key: &Bytes, value: &Object) -> u64 {
         Object::String(bytes) => bytes.len() as u64 + 12,
         Object::List(items) => 12 + items.iter().map(|v| 8 + v.len() as u64).sum::<u64>(),
         Object::Custom(c) => 24 + c.name.len() as u64 + c.payload.len() as u64,
+        Object::Sorted(set) => set.memory(),
         Object::Json(doc) => doc.size() as u64,
         _ => bincode::serialized_size(value).unwrap_or(u64::MAX),
     };

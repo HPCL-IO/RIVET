@@ -8,7 +8,7 @@ use std::collections::HashMap;
 
 enum Source<'a> {
     Empty,
-    Sorted(&'a SortedSet),
+    Sorted(SortedSet),
     Set(&'a Members),
 }
 
@@ -86,7 +86,7 @@ impl Db {
                     match self.get(key) {
                         None => Source::Empty,
                         Some(Object::Set(s)) => Source::Set(s),
-                        Some(Object::Sorted(z)) => Source::Sorted(z),
+                        Some(Object::Sorted(z)) => Source::Sorted(z.expanded()),
                         _ => return Err(WRONG),
                     },
                     1.0,
@@ -117,8 +117,10 @@ impl Db {
                     return Err(SYNTAX);
                 };
             } else if cardinality && eq(option, b"LIMIT") {
-                limit = usize::try_from(integer(options.next().ok_or(SYNTAX)?)?)
-                    .map_err(|_| "ERR LIMIT can't be negative")?;
+                limit = integer(options.next().ok_or(SYNTAX)?)
+                    .ok()
+                    .and_then(|n| usize::try_from(n).ok())
+                    .ok_or("ERR LIMIT can't be negative")?;
             } else if !store && !cardinality && eq(option, b"WITHSCORES") {
                 scores = true;
             } else {

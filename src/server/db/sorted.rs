@@ -7,8 +7,10 @@ use std::ops::Range;
 
 mod combine;
 mod number;
+mod storage;
 use number::score;
 pub(super) use number::score as numeric_score;
+pub(in crate::server) use storage::{Limits, StoredSet};
 pub(super) mod random;
 mod ranges;
 #[cfg(test)]
@@ -104,17 +106,30 @@ impl Db {
     pub(super) fn sorted(&self, key: &Bytes) -> Result<SortedSet> {
         match self.get(key) {
             None => Ok(SortedSet::default()),
-            Some(Object::Sorted(z)) => Ok(z.clone()),
+            Some(Object::Sorted(z)) => Ok(z.expanded()),
             _ => Err(WRONG),
         }
+    }
+    fn sorted_object(&self, key: &Bytes, set: SortedSet, replace: bool, force: bool) -> Object {
+        let old = if replace { None } else { self.get(key) };
+        let indexed = force || matches!(old,Some(Object::Sorted(old)) if old.is_indexed());
+        let limits = if matches!(old, Some(Object::Sorted(_))) {
+            Limits {
+                entries: usize::MAX,
+                value: usize::MAX,
+            }
+        } else {
+            self.zset_limits
+        };
+        Object::Sorted(StoredSet::new(set, limits, indexed))
     }
     pub(super) fn store_sorted(&mut self, key: &Bytes, z: SortedSet, replace: bool) {
         if z.order.is_empty() {
             self.delete(key);
         } else if replace {
-            self.store(key, Object::Sorted(z), None);
+            self.store(key, self.sorted_object(key, z, true, false), None);
         } else {
-            self.update(key, Object::Sorted(z));
+            self.update(key, self.sorted_object(key, z, false, false));
         }
     }
     pub(super) fn take_sorted(
@@ -170,10 +185,55 @@ impl Db {
             _ => {}
         }
         let key = &a[0];
+        if matches!(op, Zcard | Zscore | Zmscore) {
+            let set = match self.get(key) {
+                Some(Object::Sorted(set)) => Some(set),
+                None => None,
+                _ => return Err(WRONG),
+            };
+            let score = |m: &Bytes| {
+                set.and_then(|z| z.score(m))
+                    .map(Reply::Double)
+                    .unwrap_or(Reply::Null)
+            };
+            return Ok(match op {
+                Zcard => Reply::Int(set.map_or(0, StoredSet::len) as i64),
+                Zscore => score(&a[1]),
+                _ => Reply::Array(a[1..].iter().map(score).collect()),
+            });
+        }
+        if matches!(op, Zpopmin | Zpopmax) {
+            let invalid = "ERR value is out of range, must be positive";
+            let requested = a
+                .get(1)
+                .map(|v| {
+                    integer(v)
+                        .ok()
+                        .and_then(|v| usize::try_from(v).ok())
+                        .ok_or(invalid)
+                })
+                .transpose()?
+                .unwrap_or(1);
+            let mut z = self.sorted(key)?;
+            let count = requested.min(z.order.len());
+            let reply = {
+                if count == 0 {
+                    return Ok(Reply::Array(vec![]));
+                }
+                let rows: Vec<_> = (0..count).map(|_| z.pop(op == Zpopmax).unwrap()).collect();
+                if a.len() == 2 {
+                    Reply::Scored(rows)
+                } else {
+                    let (member, score) = rows.into_iter().next().unwrap();
+                    Reply::Array(vec![Reply::Bulk(member), Reply::Double(score)])
+                }
+            };
+            self.store_sorted(key, z, false);
+            return Ok(reply);
+        }
         let mut z = self.sorted(key)?;
         let result = match op {
             Zadd | Zincrby => return self.zadd(op, a, z),
-            Zcard => return Ok(Reply::Int(z.order.len() as i64)),
             Zrandmember => return random::sample(&z, &a[1..]),
             Zscan => {
                 let pattern = super::scan_options(&a[1..])?;
@@ -182,28 +242,6 @@ impl Db {
                         .iter()
                         .filter(|(m, _)| super::glob(pattern, m))
                         .flat_map(|(m, s)| [m.clone(), crate::protocol::double_text(*s).into()]),
-                ));
-            }
-            Zscore => {
-                return Ok(z
-                    .scores
-                    .get(&a[1])
-                    .copied()
-                    .map(Reply::Double)
-                    .unwrap_or(Reply::Null));
-            }
-            Zmscore => {
-                return Ok(Reply::Array(
-                    a[1..]
-                        .iter()
-                        .map(|m| {
-                            z.scores
-                                .get(m)
-                                .copied()
-                                .map(Reply::Double)
-                                .unwrap_or(Reply::Null)
-                        })
-                        .collect(),
                 ));
             }
             Zrank | Zrevrank => {
@@ -235,22 +273,6 @@ impl Db {
                     return Ok(Reply::Int(0));
                 }
                 Reply::Int(removed as i64)
-            }
-            Zpopmin | Zpopmax => {
-                let count = a.get(1).map(|v| integer(v)).transpose()?.unwrap_or(1);
-                let count = usize::try_from(count)
-                    .map_err(|_| "ERR value is out of range, must be positive")?
-                    .min(z.order.len());
-                if count == 0 {
-                    return Ok(Reply::Array(vec![]));
-                }
-                let rows: Vec<_> = (0..count).map(|_| z.pop(op == Zpopmax).unwrap()).collect();
-                if a.len() == 2 {
-                    Reply::Scored(rows)
-                } else {
-                    let (member, score) = rows.into_iter().next().unwrap();
-                    Reply::Array(vec![Reply::Bulk(member), Reply::Double(score)])
-                }
             }
             _ => {
                 let range = ranges::selection(op, &a[1..], &z)?;
@@ -317,6 +339,7 @@ impl Db {
         if increment && a.len() - i != 2 {
             return Err("ERR INCR option supports a single increment-element pair");
         }
+        let mut promote = (a.len() - i) / 2 > self.zset_limits.entries;
         let mut additions = 0;
         let mut changes = 0;
         let mut value = None;
@@ -339,6 +362,12 @@ impl Db {
             value = Some(next);
             if old != value {
                 changes += 1;
+                if old.is_none()
+                    && (z.order.len() >= self.zset_limits.entries
+                        || member.len() > self.zset_limits.value)
+                {
+                    promote = true;
+                }
                 additions += i64::from(old.is_none());
                 z.put(member.clone(), next);
             }
@@ -346,10 +375,17 @@ impl Db {
         if changes > 0 {
             self.store_elements(
                 &a[0],
-                Object::Sorted(z),
+                self.sorted_object(&a[0], z, false, promote),
                 self.deadlines.get(&a[0]).copied(),
                 Some(&a[i..]),
             );
+        } else if promote
+            && matches!(self.get(&a[0]), Some(Object::Sorted(old)) if !old.is_indexed())
+        {
+            let object = self.sorted_object(&a[0], z, false, true);
+            self.capture_value(&a[0]);
+            self.resize_key(&a[0], Some(&object));
+            self.data.entries.get_mut(&a[0]).unwrap().value = object;
         }
         Ok(if increment {
             value.map(Reply::Double).unwrap_or(Reply::Null)

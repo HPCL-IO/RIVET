@@ -22,7 +22,7 @@ impl Object {
             Self::Hash(h) => names.extend(h.keys().cloned()),
             Self::HashWithExpiry(h) => names.extend(h.values.keys().cloned()),
             Self::Set(s) => names.extend(s.iter().cloned()),
-            Self::Sorted(z) => names.extend(z.scores.keys().cloned()),
+            Self::Sorted(z) => names.extend(z.members()),
             Self::List(l) => names.extend((0..l.len()).map(|i| Bytes::from(i.to_string()))),
             Self::Stream(s) => s.element_names(None, names),
             Self::Json(d) => d.element_names(names),
@@ -43,7 +43,7 @@ impl Object {
             }
             Self::Set(s) if s.contains(name) => Reply::Int(1),
             Self::Set(_) => return None,
-            Self::Sorted(z) => Reply::Double(*z.scores.get(name)?),
+            Self::Sorted(z) => Reply::Double(z.score(name)?),
             Self::List(l) => l.get(usize::try_from(integer(name).ok()?).ok()?)?.reply(),
             Self::Stream(s) => s.element(name)?,
             Self::Json(d) => d.element(name)?,
@@ -65,7 +65,7 @@ impl Object {
             }
             (Self::Set(a), Self::Set(b)) => a.ptr_eq(b),
             (Self::List(a), Self::List(b)) => a.ptr_eq(b),
-            (Self::Sorted(a), Self::Sorted(b)) => a.scores.ptr_eq(&b.scores),
+            (Self::Sorted(a), Self::Sorted(b)) => a.ptr_eq(b),
             _ => false,
         }
     }

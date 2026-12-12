@@ -15,7 +15,7 @@ mod encoding;
 mod hash_fields;
 mod json;
 mod module;
-mod packed;
+pub(in crate::server::db) mod packed;
 mod search;
 mod series;
 mod sketch;
@@ -89,6 +89,7 @@ fn encode(out: &mut impl Write, key: &Bytes, value: &Object, full: bool) -> io::
             Ok(())
         }
         Object::Sorted(set) => {
+            let set = set.expanded();
             write_len(out, set.order.len())?;
             for (member, score) in set.order.iter().rev() {
                 write_string(out, member)?;
@@ -189,7 +190,7 @@ impl<R: Read> Reader<R> {
                             };
                             sorted_insert(&mut set, member, score)?;
                         }
-                        Ok(Object::Sorted(set))
+                        Ok(Object::Sorted(set.into()))
                     }
                 }
             }

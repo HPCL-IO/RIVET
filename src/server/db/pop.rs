@@ -97,8 +97,9 @@ pub(in crate::server) fn request(op: Op, a: &[Bytes]) -> Result<PopRequest<'_>> 
             )
         }
         Lmpop | Blmpop | Zmpop | Bzmpop => {
-            let n = usize::try_from(integer(&args[0])?)
+            let n = integer(&args[0])
                 .ok()
+                .and_then(|n| usize::try_from(n).ok())
                 .filter(|n| *n > 0)
                 .ok_or("ERR numkeys should be greater than 0")?;
             if n >= args.len() - 1 {
@@ -108,10 +109,11 @@ pub(in crate::server) fn request(op: Op, a: &[Bytes]) -> Result<PopRequest<'_>> 
             let end = &args[1 + n];
             let count = match &args[2 + n..] {
                 [] => 1,
-                [c, value] if eq(c, b"COUNT") => usize::try_from(integer(value)?)
+                [c, value] if eq(c, b"COUNT") => integer(value)
                     .ok()
+                    .and_then(|n| usize::try_from(n).ok())
                     .filter(|n| *n > 0)
-                    .ok_or("ERR COUNT should be greater than 0")?,
+                    .ok_or("ERR count should be greater than 0")?,
                 _ => return Err(SYNTAX),
             };
             let take = if matches!(op, Zmpop | Bzmpop) {

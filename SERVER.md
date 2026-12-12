@@ -545,6 +545,12 @@ Create a namespace-local Secret with a `password` key, then apply a RivetCluster
 
 The StatefulSet reconciles image changes with rolling replacement. A primary replacement recovers its volume before accepting traffic. Deleting a RivetCluster removes its managed workloads and services and retains their PVCs. Set `spec.tls.secretName` to a Secret containing `tls.crt`, `tls.key` and `ca.crt` to encrypt listeners and replication. Include the primary service DNS name in the certificate. Set `spec.tls.requireClientCertificate` to require mutual TLS and issue a certificate suitable for both server and client authentication.
 
+## Compact sorted sets
+
+A small sorted set stores its members and scores in a single Redis listpack. Additions promote to an ordered index with a member lookup table when the new cardinality exceeds `zset-max-listpack-entries` (default 128) or a new member exceeds `zset-max-listpack-value` bytes (default 64). Setting the entry limit to zero selects the indexed representation for new sets. `CONFIG GET` and `CONFIG SET` also accept the Redis `zset-max-ziplist-entries` and `zset-max-ziplist-value` aliases. `CONFIG REWRITE` saves the canonical settings.
+
+`OBJECT ENCODING` reports `listpack` for packed data and the Redis compatibility name `skiplist` for the indexed representation. The indexed implementation combines a persistent rank-ordered vector with a member-to-score hash table. Removing members preserves the existing representation. Snapshots and replication transfer the ordered member/score sequence. The receiving server selects its representation using local thresholds.
+
 ## Document search
 
 Use `FT.CREATE` to index selected hash keys or JSON documents by prefix. A schema accepts `TEXT`, `TAG`, `NUMERIC` and `VECTOR FLAT` fields. JSON fields use JSONPath and can declare an alias with `AS`. Text indexes support weighting, English stemming, `NOSTEM` and custom stopwords. Tag fields support explicit separators and case sensitivity. Vectors accept FLOAT32 or FLOAT64, with squared L2, cosine or inner-product distance.

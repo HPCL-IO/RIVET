@@ -113,3 +113,32 @@ fn snapshot_rejects_duplicate_or_unordered_members() {
         assert!(SortedSet::try_from(Vector::from(rows)).is_err());
     }
 }
+
+#[test]
+fn compact_and_indexed_sets_keep_the_snapshot_row_sequence() {
+    let order: Vector<Row> = vec![
+        (Bytes::from_static(b"0"), f64::NEG_INFINITY),
+        (Bytes::from_static(b"01"), -0.0),
+        (Bytes::from_static(b"\x00\xff"), f64::from_bits(1)),
+        (Bytes::from_static(b"1"), f64::INFINITY),
+    ]
+    .into_iter()
+    .collect();
+    let original = bincode::serialize(&order).unwrap();
+    for entries in [0, 128] {
+        let mut set: StoredSet = bincode::deserialize(&original).unwrap();
+        set.prepare(Limits { entries, value: 64 });
+        let encoded = bincode::serialize(&set).unwrap();
+        assert_eq!(encoded, original);
+        assert_eq!(
+            set.score(&Bytes::from_static(b"01")).unwrap().to_bits(),
+            (-0.0f64).to_bits()
+        );
+        assert_eq!(
+            set.encoding(),
+            if entries == 0 { "skiplist" } else { "listpack" }
+        );
+        let old: Vector<Row> = bincode::deserialize(&encoded).unwrap();
+        assert_eq!(old, order);
+    }
+}
