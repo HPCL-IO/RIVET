@@ -105,9 +105,31 @@ commands!(
     Keys,
     Hmset,
     Getex,
-    Rvsnapshot
+    Rvsnapshot,
+    Lpush,
+    Rpush,
+    Lpushx,
+    Rpushx,
+    Lpop,
+    Rpop,
+    Lrange,
+    Llen,
+    Lindex,
+    Lset,
+    Ltrim,
+    Lrem,
+    Linsert,
+    Lpos,
+    Lmove,
+    Rpoplpush,
+    Blpop,
+    Brpop,
+    Blmove,
+    Brpoplpush,
+    Lmpop,
+    Blmpop
 );
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Request {
     pub op: Op,
     pub args: smallvec::SmallVec<[Bytes; 4]>,

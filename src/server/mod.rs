@@ -1,4 +1,6 @@
+mod blocking;
 mod db;
+mod info;
 mod persist;
 mod pubsub;
 mod scripts;
@@ -31,6 +33,9 @@ struct Engine {
     lastsave: i64,
     epoch: i64,
     started: Instant,
+    connections: usize,
+    total_connections: u64,
+    max_clients: usize,
 }
 impl Engine {
     fn new(cfg: &Config) -> std::io::Result<Self> {
@@ -58,6 +63,9 @@ impl Engine {
             lastsave: epoch / 1000,
             epoch,
             started: Instant::now(),
+            connections: 0,
+            total_connections: 0,
+            max_clients: cfg.max_clients,
         };
         if let Some(p) = &cfg.snapshot {
             persist::load(p, &mut e)?;
@@ -90,48 +98,42 @@ impl Engine {
         use Op::*;
         let a = &r.args;
         match r.op {
-            Ping if s.members.count() > 0 && s.format == Format::Resp2 => {
-                Reply::Array(
-                    vec![
-                        Reply::text("pong"), Reply::Bulk(a.first().cloned()
-                        .unwrap_or_default())
-                    ],
-                )
-            }
-            Ping => a.first().cloned().map(Reply::Bulk).unwrap_or(Reply::Simple("PONG")),
+            Ping if s.members.count() > 0 && s.format == Format::Resp2 => Reply::Array(vec![
+                Reply::text("pong"),
+                Reply::Bulk(a.first().cloned().unwrap_or_default()),
+            ]),
+            Ping => a
+                .first()
+                .cloned()
+                .map(Reply::Bulk)
+                .unwrap_or(Reply::Simple("PONG")),
             Echo => Reply::Bulk(a[0].clone()),
-            Time => {
-                Reply::Array(
-                    vec![
-                        Reply::Bulk((now / 1000).to_string().into()), Reply::Bulk(((now %
-                        1000) * 1000).to_string().into())
-                    ],
-                )
-            }
+            Time => Reply::Array(vec![
+                Reply::Bulk((now / 1000).to_string().into()),
+                Reply::Bulk(((now % 1000) * 1000).to_string().into()),
+            ]),
             Auth => {
                 if self.password.is_none() {
                     return Reply::error("ERR AUTH called without a configured password");
                 }
                 s.authenticate(&self.password, a)
             }
-            Client => {
-                match a.as_slice() {
-                    [cmd] if eq(cmd, b"ID") => Reply::Int(s.id as i64),
-                    [cmd] if eq(cmd, b"GETNAME") => {
-                        s.name.clone().map(Reply::Bulk).unwrap_or(Reply::Null)
-                    }
-                    [cmd, name] if eq(cmd, b"SETNAME") => {
-                        s.name = Some(name.clone());
-                        Reply::ok()
-                    }
-                    [cmd, field, _,
-                    ] if eq(cmd, b"SETINFO")
-                        && (eq(field, b"LIB-NAME") || eq(field, b"LIB-VER")) => {
-                        Reply::ok()
-                    }
-                    _ => Reply::error("ERR unknown CLIENT subcommand"),
+            Client => match a.as_slice() {
+                [cmd] if eq(cmd, b"ID") => Reply::Int(s.id as i64),
+                [cmd] if eq(cmd, b"GETNAME") => {
+                    s.name.clone().map(Reply::Bulk).unwrap_or(Reply::Null)
                 }
-            }
+                [cmd, name] if eq(cmd, b"SETNAME") => {
+                    s.name = Some(name.clone());
+                    Reply::ok()
+                }
+                [cmd, field, _]
+                    if eq(cmd, b"SETINFO") && (eq(field, b"LIB-NAME") || eq(field, b"LIB-VER")) =>
+                {
+                    Reply::ok()
+                }
+                _ => Reply::error("ERR unknown CLIENT subcommand"),
+            },
             Hello => {
                 let mut new = s.format;
                 if let Some(version) = a.first() {
@@ -169,90 +171,74 @@ impl Engine {
                 if s.format != Format::Native {
                     s.format = new;
                 }
-                Reply::Map(
-                    vec![
-                        (Reply::text("server"), Reply::text("rivet")),
-                        (Reply::text("version"), Reply::text(env!("CARGO_PKG_VERSION"))),
-                        (Reply::text("proto"), Reply::Int(if new == Format::Resp2 { 2 }
-                        else { 3 })), (Reply::text("id"), Reply::Int(s.id as i64)),
-                        (Reply::text("mode"), Reply::text("standalone")),
-                        (Reply::text("role"), Reply::text("master")),
-                        (Reply::text("modules"), Reply::Array(vec![]))
-                    ],
-                )
+                Reply::Map(vec![
+                    (Reply::text("server"), Reply::text("rivet")),
+                    (
+                        Reply::text("version"),
+                        Reply::text(env!("CARGO_PKG_VERSION")),
+                    ),
+                    (
+                        Reply::text("proto"),
+                        Reply::Int(if new == Format::Resp2 { 2 } else { 3 }),
+                    ),
+                    (Reply::text("id"), Reply::Int(s.id as i64)),
+                    (Reply::text("mode"), Reply::text("standalone")),
+                    (Reply::text("role"), Reply::text("master")),
+                    (Reply::text("modules"), Reply::Array(vec![])),
+                ])
             }
-            Select => {
-                match integer(&a[0]) {
-                    Ok(v) if (0..16).contains(&v) => {
-                        s.db = v as usize;
-                        Reply::ok()
-                    }
-                    _ => Reply::error("ERR DB index is out of range"),
+            Select => match integer(&a[0]) {
+                Ok(v) if (0..16).contains(&v) => {
+                    s.db = v as usize;
+                    Reply::ok()
                 }
-            }
+                _ => Reply::error("ERR DB index is out of range"),
+            },
             Publish => Reply::Int(self.hub.publish(&a[0], &a[1])),
             Pubsub => self.hub.info(a),
-            Info => {
-                Reply::Bulk(
-                    format!(
-                        "# Server\r\nrivet_version:{}\r\nredis_mode:standalone\r\nuptime_in_seconds:{}\r\n# Replication\r\nrole:master\r\nconnected_slaves:0\r\n",
-                        env!("CARGO_PKG_VERSION"), self.started.elapsed().as_secs()
-                    )
-                        .into(),
-                )
-            }
+            Info => self.info(a, now),
             Command => {
                 if a.is_empty() {
-                    return Reply::Array(
-                        Op::ALL.iter().copied().map(command_info).collect(),
-                    );
+                    return Reply::Array(Op::ALL.iter().copied().map(command_info).collect());
                 }
                 if eq(&a[0], b"COUNT") && a.len() == 1 {
                     return Reply::Int(Op::ALL.len() as i64);
                 }
                 if eq(&a[0], b"INFO") {
-                    return Reply::Array(
-                        if a.len() == 1 {
-                            Op::ALL.iter().copied().map(command_info).collect()
-                        } else {
-                            a[1..].iter().map(|v| command_info(Op::parse(v))).collect()
-                        },
-                    );
+                    return Reply::Array(if a.len() == 1 {
+                        Op::ALL.iter().copied().map(command_info).collect()
+                    } else {
+                        a[1..].iter().map(|v| command_info(Op::parse(v))).collect()
+                    });
                 }
                 Reply::error("ERR unsupported COMMAND subcommand")
             }
             Lastsave => Reply::Int(self.lastsave),
-            Save => {
-                self.save()
-                    .map(|_| Reply::ok())
-                    .unwrap_or_else(|e| Reply::Error(format!("ERR snapshot: {e}")))
-            }
-            Script => {
-                match a.as_slice() {
-                    [cmd, source] if eq(cmd, b"LOAD") => {
-                        self.cache_script(source)
-                            .map(Reply::Bulk)
-                            .unwrap_or_else(Reply::error)
-                    }
-                    [cmd, hashes @ ..] if eq(cmd, b"EXISTS") && !hashes.is_empty() => {
-                        Reply::Array(
-                            hashes
-                                .iter()
-                                .map(|h| Reply::Int(self.scripts.contains_key(h) as i64))
-                                .collect(),
-                        )
-                    }
-                    [cmd] if eq(cmd, b"FLUSH") => {
-                        self.scripts.clear();
-                        self.script_bytes = 0;
-                        Reply::ok()
-                    }
-                    _ => Reply::error(SYNTAX),
+            Save => self
+                .save()
+                .map(|_| Reply::ok())
+                .unwrap_or_else(|e| Reply::Error(format!("ERR snapshot: {e}"))),
+            Script => match a.as_slice() {
+                [cmd, source] if eq(cmd, b"LOAD") => self
+                    .cache_script(source)
+                    .map(Reply::Bulk)
+                    .unwrap_or_else(Reply::error),
+                [cmd, hashes @ ..] if eq(cmd, b"EXISTS") && !hashes.is_empty() => Reply::Array(
+                    hashes
+                        .iter()
+                        .map(|h| Reply::Int(self.scripts.contains_key(h) as i64))
+                        .collect(),
+                ),
+                [cmd] if eq(cmd, b"FLUSH") => {
+                    self.scripts.clear();
+                    self.script_bytes = 0;
+                    Reply::ok()
                 }
-            }
+                _ => Reply::error(SYNTAX),
+            },
             Eval | Evalsha => {
-                let Ok(n) = integer(&a[1])
-                    .and_then(|n| usize::try_from(n).map_err(|_| SYNTAX)) else {
+                let Ok(n) = integer(&a[1]).and_then(|n| usize::try_from(n).map_err(|_| SYNTAX))
+                else {
                     return Reply::error("ERR invalid number of keys");
                 };
                 if n > a.len() - 2 {
@@ -267,16 +253,16 @@ impl Engine {
                     match self.scripts.get(&a[0]) {
                         Some(src) => src.clone(),
                         None => {
-                            return Reply::error(
-                                "NOSCRIPT No matching script. Please use EVAL.",
-                            );
+                            return Reply::error("NOSCRIPT No matching script. Please use EVAL.");
                         }
                     }
                 };
                 scripts::run(&mut self.dbs[s.db], &src, &a[2..2 + n], &a[2 + n..], now)
                     .unwrap_or_else(|e| Reply::Error(format!("ERR script: {e}")))
             }
-            _ => self.dbs[s.db].run(r.op, a, now).unwrap_or_else(Reply::error),
+            _ => self.dbs[s.db]
+                .run(r.op, a, now)
+                .unwrap_or_else(Reply::error),
         }
     }
     fn dispatch(&mut self, s: &mut Session, r: Request) -> Vec<Reply> {
@@ -387,6 +373,30 @@ impl Engine {
         };
         vec![reply]
     }
+    fn execute(&mut self, s: &mut Session, r: Request) -> (Vec<Reply>, Option<blocking::Waiting>) {
+        let initial = s.db;
+        let op = r.op;
+        let pending = (db::list::blocking(op) && s.queue.is_none()).then(|| r.clone());
+        let replies = self.dispatch(s, r);
+        let now = self.now();
+        if op == Op::Exec {
+            for db in &mut self.dbs {
+                db.serve_blocked(now);
+            }
+        } else {
+            self.dbs[initial].serve_blocked(now);
+        }
+        if let Some(r) = pending
+            && matches!(replies.as_slice(), [Reply::Null | Reply::NullArray])
+            && let Ok(request) = db::list::list_request(op, &r.args)
+        {
+            return (
+                Vec::new(),
+                Some(self.dbs[initial].blocked.register(s.id, request)),
+            );
+        }
+        (replies, None)
+    }
     fn unwatch(&mut self, s: &mut Session) {
         for (i, k, token) in s.watches.drain(..) {
             drop(token);
@@ -432,7 +442,8 @@ fn bounds(op: Op) -> (usize, usize) {
     use Op::*;
     let any = usize::MAX;
     match op {
-        Ping | Info => (0, 1),
+        Ping => (0, 1),
+        Info => (0, any),
         Get | Getdel | Ttl | Pttl | Persist | Type | Hgetall | Hkeys | Hvals | Hlen | Smembers
         | Scard | Incr | Decr | Select | Echo | Strlen | Keys | Expiretime | Pexpiretime => (1, 1),
         Set => (2, any),
@@ -448,6 +459,15 @@ fn bounds(op: Op) -> (usize, usize) {
         | Pubsub | Scan => (1, any),
         Auth => (1, 2),
         Hello | Command | Unsubscribe | Punsubscribe => (0, any),
+        Lpush | Rpush | Lpushx | Rpushx | Blpop | Brpop | Lpos => (2, any),
+        Lpop | Rpop => (1, 2),
+        Lrange | Ltrim | Lrem | Lset | Brpoplpush => (3, 3),
+        Llen => (1, 1),
+        Lindex | Rpoplpush => (2, 2),
+        Linsert | Lmove => (4, 4),
+        Blmove => (5, 5),
+        Lmpop => (3, any),
+        Blmpop => (4, any),
         _ => (0, 0),
     }
 }

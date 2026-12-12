@@ -160,6 +160,11 @@ async fn connection(
         queued_bytes: 0,
         dirty: false,
     };
+    {
+        let mut engine = db.lock();
+        engine.connections += 1;
+        engine.total_connections += 1;
+    }
     let result = async {
         let mut input = BytesMut::with_capacity(8192);
         let mut output = Vec::with_capacity(8192);
@@ -178,9 +183,53 @@ async fn connection(
                         break;
                     }
                 };
-                let replies = db.lock().dispatch(&mut s, r);
+                let (replies, waiting) = db.lock().execute(&mut s, r);
                 for reply in replies {
                     wire::encode(&reply, s.format, &mut output);
+                }
+                if let Some(mut wait) = waiting {
+                    if !output.is_empty() {
+                        write(&mut stream, &output).await?;
+                        output.clear();
+                    }
+                    let timer = async {
+                        match wait.deadline {
+                            Some(end) => time::sleep_until(end.into()).await,
+                            None => std::future::pending().await,
+                        }
+                    };
+                    tokio::pin!(timer);
+                    loop {
+                        let mut buffer = (&mut input).limit(8192);
+                        tokio::select! {
+                            result = &mut wait.response => {
+                                wire::encode(&result.map_err(io::Error::other)?, s.format, &mut output);
+                                break;
+                            }
+                            _ = &mut timer => {
+                                let mut engine = db.lock();
+                                engine.dbs[s.db].blocked.cancel(id);
+                                let reply = wait.response.try_recv().unwrap_or(wait.empty);
+                                wire::encode(&reply, s.format, &mut output);
+                                break;
+                            }
+                            _ = stop.changed() => return Ok(()),
+                            _ = slow.changed() => return Ok(()),
+                            delivery = pushes.recv() => {
+                                if let Some(delivery) = delivery {
+                                    let mut bytes = Vec::new();
+                                    wire::encode(&delivery.value, s.format, &mut bytes);
+                                    write(&mut stream, &bytes).await?;
+                                }
+                            }
+                            n = stream.read_buf(&mut buffer) => {
+                                if n? == 0 { return Ok(()); }
+                                if input.len() > wire::MAX_FRAME {
+                                    return Err(io::Error::other("blocked connection input limit reached"));
+                                }
+                            }
+                        }
+                    }
                 }
                 if s.quit || output.len() >= 65536 {
                     break;
@@ -221,6 +270,8 @@ async fn connection(
     .await;
     {
         let mut db = db.lock();
+        db.connections -= 1;
+        db.dbs[s.db].blocked.cancel(id);
         db.unwatch(&mut s);
         db.hub.cleanup(&s.members, s.id);
     }

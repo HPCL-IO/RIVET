@@ -12,6 +12,7 @@ local v
 if t=='string' then v=redis.call('GET',k)
 elseif t=='hash' then v=redis.call('HGETALL',k)
 elseif t=='set' then v=redis.call('SMEMBERS',k)
+elseif t=='list' then v=redis.call('LRANGE',k,0,-1)
 else return {t} end
 return {t,redis.call('PEXPIRETIME',k),v}
 """
@@ -58,6 +59,9 @@ def copy(source, target):
                 tx.hset(key, mapping=value)
             elif kind == b"set":
                 tx.sadd(key, *value)
+            elif kind == b"list":
+                for start in range(0, len(value), 1024):
+                    tx.rpush(key, *value[start:start + 1024])
             if expires >= 0:
                 tx.pexpireat(key, expires)
             tx.execute()

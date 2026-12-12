@@ -35,7 +35,7 @@ Every RIVET table keeps its keys together with an ordered ring of recent changes
 <td width="50%" valign="top">
 
 **🔌 Works with Redis clients**<br>
-RESP2 and RESP3 on port 6379: strings, hashes, sets, TTLs, `WATCH`/`MULTI`/`EXEC`, Pub/Sub, Lua 5.1 and 16 logical databases. Checked with redis-py against Redis 7.2 and with LiveKit.
+RESP2 and RESP3 on port 6379 support strings, hashes, sets, lists, TTLs, `WATCH`/`MULTI`/`EXEC`, Pub/Sub, Lua 5.1 and 16 logical databases.
 
 </td>
 <td width="50%" valign="top">

@@ -1,0 +1,76 @@
+use super::{Engine, Reply, eq};
+use bytes::Bytes;
+use std::fmt::Write;
+
+impl Engine {
+    pub(super) fn info(&mut self, sections: &[Bytes], now: i64) -> Reply {
+        let all = sections.is_empty()
+            || sections.iter().any(|s| {
+                [b"ALL".as_slice(), b"DEFAULT", b"EVERYTHING"]
+                    .iter()
+                    .any(|name| eq(s, name))
+            });
+        let include = |name: &[u8]| all || sections.iter().any(|s| eq(s, name));
+        let mut out = String::new();
+        if include(b"server") {
+            write!(
+                out,
+                "# Server\r\nrivet_version:{}\r\nredis_mode:standalone\r\nuptime_in_seconds:{}\r\n",
+                env!("CARGO_PKG_VERSION"),
+                self.started.elapsed().as_secs()
+            )
+            .unwrap();
+        }
+        if include(b"clients") {
+            let blocked: usize = self.dbs.iter().map(|db| db.blocked.len()).sum();
+            write!(
+                out,
+                "# Clients\r\nconnected_clients:{}\r\nmaxclients:{}\r\nblocked_clients:{}\r\n",
+                self.connections, self.max_clients, blocked
+            )
+            .unwrap();
+        }
+        if include(b"stats") {
+            write!(
+                out,
+                "# Stats\r\ntotal_connections_received:{}\r\n",
+                self.total_connections
+            )
+            .unwrap();
+        }
+        if include(b"persistence") {
+            write!(
+                out,
+                "# Persistence\r\nrdb_last_save_time:{}\r\n",
+                self.lastsave
+            )
+            .unwrap();
+        }
+        if include(b"replication") {
+            out.push_str("# Replication\r\nrole:master\r\nconnected_slaves:0\r\n");
+        }
+        if include(b"keyspace") {
+            out.push_str("# Keyspace\r\n");
+            for (i, db) in self.dbs.iter_mut().enumerate() {
+                db.expire_due(now, usize::MAX);
+                if !db.data.entries.is_empty() {
+                    let ttl = db
+                        .deadlines
+                        .values()
+                        .map(|v| (*v - now) as u128)
+                        .sum::<u128>()
+                        .checked_div(db.deadlines.len() as u128)
+                        .unwrap_or(0);
+                    write!(
+                        out,
+                        "db{i}:keys={},expires={},avg_ttl={ttl}\r\n",
+                        db.data.entries.len(),
+                        db.deadlines.len()
+                    )
+                    .unwrap();
+                }
+            }
+        }
+        Reply::Bulk(out.into())
+    }
+}

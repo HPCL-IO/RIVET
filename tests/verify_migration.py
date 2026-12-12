@@ -6,7 +6,7 @@ import sys
 import tempfile
 
 import redis
-from verify_network import port, process, test_redis, wait_for
+from verify_network import port, process, test_lists, test_redis, wait_for
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 from migrate import copy
@@ -21,23 +21,26 @@ def main():
     rollback = redis.Redis(port=args.reference_port, db=14, protocol=2)
     assert not source.dbsize() and not rollback.dbsize(), "use new, empty test databases"
     test_redis(source, redis.Redis(port=args.reference_port, db=13, protocol=3))
+    test_lists(source, redis.Redis(port=args.reference_port, db=13, protocol=3))
     rp, np = port(), port()
     env = dict(os.environ, RIVET_REDIS_BIND=f"127.0.0.1:{rp}", RIVET_NATIVE_BIND=f"127.0.0.1:{np}")
     with tempfile.TemporaryDirectory() as tmp, process(args.server.resolve(), [], env, Path(tmp) / "server.log") as child:
         target = redis.Redis(port=rp, db=13, protocol=2)
         wait_for(target.ping, [child])
         source.set(b"absolute-ttl", b"survives", ex=120)
-        source.rpush(b"unsupported-list", b"item")
+        source.rpush(b"ordered", b"a", b"\x00\xff", b"a")
+        source.xadd(b"unsupported-stream", {b"k": b"v"})
         try:
             copy(source, target)
         except ValueError as error:
             assert "unsupported" in str(error) and not target.dbsize()
         else:
             raise AssertionError("incompatible types were silently skipped")
-        source.delete(b"unsupported-list")
+        source.delete(b"unsupported-stream")
         assert copy(source, target) > 0
         assert copy(source, target) == 0
         assert copy(target, rollback) > 0
+        assert rollback.lrange(b"ordered", 0, -1) == [b"a", b"\x00\xff", b"a"]
         assert source.pexpiretime("absolute-ttl") == target.pexpiretime("absolute-ttl") == rollback.pexpiretime("absolute-ttl")
         target.set("cas", "different")
         try:

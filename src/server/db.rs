@@ -1,4 +1,5 @@
 use super::wire::{Op, Reply};
+pub(super) mod list;
 use crate::State;
 use bytes::Bytes;
 use imbl::{HashMap as Fields, HashSet as Members};
@@ -14,6 +15,7 @@ pub(super) enum Object {
     String(Bytes),
     Hash(Fields<Bytes, Bytes>),
     Set(Members<Bytes>),
+    List(imbl::Vector<Bytes>),
 }
 impl Object {
     fn name(&self) -> &'static str {
@@ -21,6 +23,7 @@ impl Object {
             Self::String(_) => "string",
             Self::Hash(_) => "hash",
             Self::Set(_) => "set",
+            Self::List(_) => "list",
         }
     }
     fn reply(&self) -> Reply {
@@ -32,6 +35,7 @@ impl Object {
                     .collect(),
             ),
             Self::Set(s) => Reply::Set(s.iter().cloned().map(Reply::Bulk).collect()),
+            Self::List(items) => collection(items.iter().cloned()),
         }
     }
 }
@@ -41,6 +45,7 @@ pub(super) struct Db {
     pub deadlines: HashMap<Bytes, i64>,
     due: BTreeSet<(i64, Bytes)>,
     watches: HashMap<Bytes, Weak<AtomicBool>>,
+    pub(super) blocked: super::blocking::Blocked,
 }
 pub(super) const WRONG: &str = "WRONGTYPE Operation against a key holding the wrong kind of value";
 pub(super) const ARITY: &str = "ERR wrong number of arguments";
@@ -141,6 +146,7 @@ impl Db {
             deadlines: HashMap::new(),
             due: BTreeSet::new(),
             watches: HashMap::new(),
+            blocked: Default::default(),
         }
     }
     fn changed(&mut self, k: &Bytes) {
@@ -172,6 +178,9 @@ impl Db {
         }
     }
     pub fn store(&mut self, k: &Bytes, v: Object, until: Option<i64>) {
+        if matches!(v, Object::List(_)) {
+            self.blocked.mark_ready(k);
+        }
         self.set_deadline(k, until);
         self.changed(k);
         self.data.put(k.clone(), v);
@@ -408,6 +417,9 @@ impl Db {
             Hset | Hmset | Hsetnx | Hincrby | Hget | Hmget | Hdel | Hgetall | Hkeys | Hvals
             | Hlen | Hexists | Hscan => self.hash(op, a),
             Sadd | Srem | Smembers | Sismember | Scard | Sscan => self.set_members(op, a),
+            Lpush | Rpush | Lpushx | Rpushx | Lpop | Rpop | Lrange | Llen | Lindex | Lset
+            | Ltrim | Lrem | Linsert | Lpos | Lmove | Rpoplpush | Blpop | Brpop | Blmove
+            | Brpoplpush | Lmpop | Blmpop => self.list_command(op, a, now),
             Rvrev if a.is_empty() => Ok(Reply::Array(vec![
                 Reply::Bulk(self.epoch.clone()),
                 Reply::Int(self.data.revision as i64),

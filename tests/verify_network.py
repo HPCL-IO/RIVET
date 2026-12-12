@@ -12,6 +12,7 @@ import tempfile
 import time
 import urllib.request
 from contextlib import ExitStack, contextmanager
+from concurrent.futures import ThreadPoolExecutor
 
 import redis
 
@@ -119,6 +120,42 @@ redis.call('SET',KEYS[1],n,'PX',ttl); return 1"""
     assert not any(r.script_exists(sha))
 
 
+def test_lists(r, second):
+    key = b"list"
+    assert r.rpush(key, b"a", b"\xff", b"a") == 3
+    assert second.lrange(key, -100, -1) == [b"a", b"\xff", b"a"]
+    assert r.lpos(key, b"a", rank=-1, count=0) == [2, 0]
+    assert r.lrem(key, -1, b"a") == 1
+    assert r.lmove(key, key, "RIGHT", "LEFT") == b"\xff"
+    assert r.pexpire(key, 120000)
+    expiry = r.pexpiretime(key)
+    assert r.linsert(key, "AFTER", b"\xff", b"\x00") == 3
+    assert r.pexpiretime(key) == expiry
+    r.set("not-list", "value")
+    try:
+        r.lmove(key, "not-list", "LEFT", "RIGHT")
+    except redis.ResponseError as error:
+        assert "wrong kind" in str(error)
+    else:
+        raise AssertionError("move to a string succeeded")
+    assert r.lrange(key, 0, -1) == [b"\xff", b"\x00", b"a"]
+    assert r.execute_command("LMPOP", 2, "empty", key, "RIGHT", "COUNT", 2) == [key, [b"a", b"\x00"]]
+    assert r.rpop(key) == b"\xff" and not r.exists(key)
+    assert r.blpop("empty", timeout=0.01) is None
+    with r.pipeline() as tx:
+        assert tx.blpop("empty").rpush("empty", "txn").execute() == [None, 1]
+    assert r.lpop("empty") == b"txn"
+    with ThreadPoolExecutor(2) as pool:
+        first = pool.submit(second.blpop, ["one", "two"], 3)
+        wait_for(lambda: r.info("clients")["blocked_clients"] == 1)
+        next_client = pool.submit(second.blmove, "two", key, 3, "RIGHT", "LEFT")
+        wait_for(lambda: r.info("clients")["blocked_clients"] == 2)
+        assert r.eval("return redis.call('RPUSH',KEYS[1],'first','last')", 1, "two") == 2
+        assert list(first.result(3)) == [b"two", b"first"]
+        assert next_client.result(3) == b"last"
+    assert r.lrange(key, 0, -1) == [b"last"]
+
+
 def room_api(node, method, body, key, secret):
     def b64(data):
         return base64.urlsafe_b64encode(data).rstrip(b"=")
@@ -183,6 +220,8 @@ def verify(server, cli, livekit):
             else:
                 raise AssertionError("unauthenticated Redis command succeeded")
             test_redis(r, r3)
+            test_lists(r, r3)
+            assert native("LINDEX", "list", "-1") == b"last"
             assert native("SET", "shared", "native") == b"OK" and r.get("shared") == b"native"
             r3.set("shared", "resp3")
             assert native("GET", "shared") == b"resp3"
@@ -211,6 +250,7 @@ def verify(server, cli, livekit):
             assert r.get("shared") == b"resp3" and r.get("will-expire") is None
             assert r.hgetall("rooms") == {b"a": b"\x00", b"b": b"\xff"}
             assert r.smembers("nodes") == {b"x", b"y"}
+            assert r.lrange("list", 0, -1) == [b"last"]
             try:
                 r.execute_command("RVCHANGES", epoch, 0, 8)
             except redis.ResponseError as e:
