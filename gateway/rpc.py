@@ -114,7 +114,7 @@ def watch(request, ctx):
         with connect(request.database, auth(ctx)) as client:
             while ctx.is_active():
                 b = read_batch(client, request.pattern or b"*", epoch, revision)
-                if b.snapshot or b.revision != revision:
+                if b.snapshot or b.revision != revision or b.epoch != epoch:
                     out = types["ChangeBatch"](
                         snapshot=b.snapshot, epoch=b.epoch, revision=b.revision
                     )

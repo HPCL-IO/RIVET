@@ -16,7 +16,7 @@ import time
 from urllib.request import Request, urlopen
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "bindings" / "python"))
-from rivet import Client, Lagged
+from rivet import Client, Cursor, Lagged
 
 
 def encoded(value):
@@ -35,14 +35,14 @@ def wire_value(value):
     return value
 
 
-def connection(args):
-    sock = socket.create_connection((args.host, args.port), timeout=args.timeout)
+def connection(args, endpoint):
+    sock = socket.create_connection(endpoint, timeout=args.timeout)
     try:
         if args.tls:
             ctx = ssl.create_default_context(cafile=args.ca)
             if args.cert:
                 ctx.load_cert_chain(args.cert, args.key)
-            sock = ctx.wrap_socket(sock, server_hostname=args.host)
+            sock = ctx.wrap_socket(sock, server_hostname=endpoint[0])
         client = Client(sock)
         password = os.getenv("RIVET_CDC_PASSWORD")
         if password is not None:
@@ -177,14 +177,10 @@ def advance(args, db, client, send, identity):
         if record:
             _, epoch, previous = record
             try:
-                revision, rows = client.call(
-                    "RVCHANGES",
-                    epoch,
-                    str(previous),
-                    str(args.batch),
-                    "MATCH",
-                    args.pattern,
+                cursor, rows = read_source(
+                    client.changes, Cursor(epoch, previous), args.batch, args.pattern
                 )
+                epoch, revision = cursor.epoch, cursor.revision
             except Lagged:
                 if not args.resnapshot:
                     raise
@@ -193,7 +189,9 @@ def advance(args, db, client, send, identity):
                 for rev, key, value in rows:
                     emit(epoch, rev, "delete" if value is None else "put", key, value)
         if not record:
-            epoch, revision, values = client.call("RVSNAPSHOT", "MATCH", args.pattern)
+            epoch, revision, values = read_source(
+                client.call, "RVSNAPSHOT", "MATCH", args.pattern
+            )
             emit(epoch, revision, "snapshot_begin")
             for key, value in sorted(values.items()):
                 emit(epoch, revision, "snapshot_row", key, value)
@@ -209,6 +207,28 @@ def advance(args, db, client, send, identity):
         raise
 
 
+def digest(parts):
+    return hashlib.sha256(json.dumps(parts).encode()).hexdigest()
+
+
+def endpoint(value):
+    host, separator, port = value.rpartition(":")
+    if not separator or not host or not port.isdecimal() or not 0 < int(port) <= 65535:
+        raise argparse.ArgumentTypeError("expected host:port")
+    return host.strip("[]"), int(port)
+
+
+class SourceUnavailable(ConnectionError):
+    pass
+
+
+def read_source(fn, *args):
+    try:
+        return fn(*args)
+    except (OSError, EOFError) as error:
+        raise SourceUnavailable("source connection closed") from error
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("sink", choices=["webhook", "postgres", "kafka", "nats"])
@@ -216,6 +236,9 @@ def main():
     p.add_argument("--source", required=True)
     p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--port", type=int, default=6380)
+    p.add_argument(
+        "--alternate", action="append", default=[], type=endpoint, metavar="HOST:PORT"
+    )
     p.add_argument("--db", type=int, choices=range(16), default=0)
     p.add_argument("--user", default="default")
     p.add_argument("--pattern", default="*")
@@ -238,20 +261,9 @@ def main():
         p.error(
             "set RIVET_CDC_TARGET to the destination URL or Kafka bootstrap servers"
         )
-    identity = hashlib.sha256(
-        json.dumps(
-            [
-                args.sink,
-                args.source,
-                args.host,
-                args.port,
-                args.db,
-                args.pattern,
-                args.topic,
-                os.environ["RIVET_CDC_TARGET"],
-            ]
-        ).encode()
-    ).hexdigest()
+    endpoints = list(dict.fromkeys([(args.host, args.port), *args.alternate]))
+    tail = [args.db, args.pattern, args.topic, os.environ["RIVET_CDC_TARGET"]]
+    identity = digest(["rivet-cdc-2", args.sink, args.source, *tail])
     with ExitStack() as stack:
         db = sqlite3.connect(
             args.checkpoint, timeout=args.timeout, isolation_level=None
@@ -260,14 +272,37 @@ def main():
         db.execute(
             "CREATE TABLE IF NOT EXISTS checkpoint(slot INTEGER PRIMARY KEY CHECK(slot=1), identity TEXT, epoch BLOB, revision INTEGER)"
         )
-        client = stack.enter_context(connection(args))
+        for host, port in endpoints:
+            legacy = digest([args.sink, args.source, host, port, *tail])
+            db.execute(
+                "UPDATE checkpoint SET identity=? WHERE slot=1 AND identity=?",
+                (identity, legacy),
+            )
         send = sink(args, stack)
         while True:
-            changed = advance(args, db, client, send, identity)
+            for address in endpoints:
+                try:
+                    client = connection(args, address)
+                except (OSError, EOFError):
+                    continue
+                with client:
+                    while True:
+                        try:
+                            if (
+                                len(endpoints) > 1
+                                and read_source(client.call, "ROLE")[0] != b"master"
+                            ):
+                                break
+                            changed = advance(args, db, client, send, identity)
+                        except SourceUnavailable:
+                            break
+                        if args.once:
+                            return
+                        if not changed:
+                            time.sleep(args.poll)
             if args.once:
-                break
-            if not changed:
-                time.sleep(args.poll)
+                raise ConnectionError("no available source")
+            time.sleep(args.poll)
 
 
 if __name__ == "__main__":

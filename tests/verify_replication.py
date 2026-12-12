@@ -98,12 +98,18 @@ def verify(server, root):
                 else:
                     raise AssertionError("scoped principal could control global replication")
             assert restricted.wait(0, 100) == 0
+        initial = p.execute_command("RVREV")
+        with p.pipeline() as tx:
+            tx.set("twice", "first").set("twice", "second").delete("twice").execute()
+        beginning = p.execute_command("RVCHANGES", *initial, 3)
+        assert [row[1:] for row in beginning] == [[b"twice", b"first"], [b"twice", b"second"], [b"twice", None]]
         p.set("persistent", b"\xff\x00")
         large = secrets.token_bytes(1024 * 1024)
         p.set("large", large)
         deadline = int(time.time()*1000) + 300000
         p.pexpireat("large", deadline)
         p.select(3)
+        third = p.execute_command("RVREV")
         p.hset("hash", mapping={"a": "one", "b": "two"})
         p.execute_command("HPEXPIREAT", "hash", deadline, "FIELDS", 1, "a")
         p.select(0)
@@ -124,12 +130,15 @@ def verify(server, root):
             assert r.get("tenant-only") is None
         tail_port, tail, _ = node(stack, "cascade", replica_port, journal=False)
         wait_for(lambda: info(p)["connected_slaves"] == 1 and info(r)["connected_slaves"] == 1, seconds=30)
+        for db in (r, tail):
+            assert db.execute_command("RVCHANGES", *initial, 3) == beginning
         assert r.get("persistent") == tail.get("persistent") == b"\xff\x00"
         assert r.get("large") == large and r.pexpiretime("large") == deadline
         assert r.xrange("stream") == p.xrange("stream")
         assert r.execute_command("JSON.GET", "document", "$.version") == b"[1]"
         assert r.execute_command("FCALL_RO", "lookup", 1, "persistent") == b"\xff\x00"
         r.select(3)
+        assert r.execute_command("RVCHANGES", *third, 1)[0][1] == b"hash"
         assert r.hgetall("hash") == {b"a": b"one", b"b": b"two"}
         assert r.execute_command("HPEXPIRETIME", "hash", "FIELDS", 1, "a") == [deadline]
         r.select(0)
@@ -159,8 +168,17 @@ def verify(server, root):
         p.set("large", large[::-1])
         p.execute_command("JSON.NUMINCRBY", "document", "$.version", 2)
         p.delete("persistent")
+        private_start = p.execute_command("RVREV")
         p.eval("redis.set_repl(redis.REPL_AOF); redis.call('SET','only-log','local'); redis.set_repl(redis.REPL_REPLICA); return redis.call('SET','replicated','yes')", 0)
         wait_for(lambda: tail.get("replicated") == b"yes", seconds=15)
+        for receiver in (r, tail):
+            try:
+                receiver.execute_command("RVCHANGES", *private_start, 10)
+            except redis.ResponseError as error:
+                assert "LAGGED" in str(error)
+            else:
+                raise AssertionError("replica accepted an interval containing private data")
+            assert receiver.execute_command("RVCHANGES", private_start[0], private_start[1]+1, 10)[0][1:] == [b"replicated", b"yes"]
         assert r.get("only-log") is None and p.get("only-log") == b"local"
         assert not tail.exists("persistent")
         assert tail.get("large") == large[::-1]
@@ -177,12 +195,15 @@ def verify(server, root):
         assert r.get("history") == tail.get("history") == b"8205"
         assert info(r)["rivet_full_syncs"] == first + 1
         assert p.role()[0] == b"master" and r.role()[0] == b"slave"
+        per_db = p.execute_command("RVREV")
         start = p.execute_command("RVREPL", "JOURNAL")
         with p.pipeline() as transaction:
             transaction.set("handover", "common")
             transaction.pexpireat("handover", deadline)
             transaction.set("order", "committed")
             transaction.execute()
+        db_cut = p.execute_command("RVREV")
+        db_rows = p.execute_command("RVCHANGES", *per_db, 16)
         old_history, fork = p.execute_command("RVREPLREV")
         assert fork == start[1] + 1
         assert tail.execute_command("RVWAITREV", old_history, fork, 5000) == 1
@@ -194,6 +215,7 @@ def verify(server, root):
         wait_for(lambda: info(r)["master_link_status"] == "down")
         p.set("orphaned", "old primary only")
         orphan = p.execute_command("RVREPLREV")
+        db_orphan = p.execute_command("RVREV")
         full_copies = info(tail)["rivet_full_syncs"]
         assert r.execute_command("REPLICAOF", "NO", "ONE")
         wait_for(lambda: info(p)["connected_slaves"] == 0)
@@ -204,6 +226,22 @@ def verify(server, root):
         assert r.get("orphaned") is None
         assert r.execute_command("RVWAITREV", old_history, fork, 100) == 1
         for node in (r, tail):
+            assert node.execute_command("RVCHANGES", *per_db, 16) == db_rows
+            assert node.execute_command("RVCHANGES", *per_db, 16, "MATCH", "unmatched:*") == [db_cut[1], []]
+            try:
+                node.execute_command("RVCHANGES", *db_cut, 16)
+            except redis.ResponseError as e:
+                handoff, epoch_after, cursor_after = str(e).split()
+                assert handoff == "HISTORY" and int(cursor_after) == db_cut[1]
+            else:
+                raise AssertionError("missing database handoff")
+            assert node.execute_command("RVCHANGES", epoch_after, cursor_after, 16) == [[db_orphan[1], b"promoted", b"yes"]]
+            try:
+                node.execute_command("RVCHANGES", *db_orphan, 16)
+            except redis.ResponseError as e:
+                assert "LAGGED" in str(e)
+            else:
+                raise AssertionError("accepted divergent database cursor")
             carried = node.execute_command("RVREPL", "JOURNAL", *start)
             assert carried == [now[0], fork, common[2]]
             fresh = node.execute_command("RVREPL", "JOURNAL", *carried[:2])

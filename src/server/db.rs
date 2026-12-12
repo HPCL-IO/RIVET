@@ -1,5 +1,6 @@
 use super::wire::{Op, Reply};
 mod bitmap;
+pub(in crate::server) mod cdc;
 mod compact;
 mod crdt;
 use compact::{HashFields, Members};
@@ -100,6 +101,8 @@ impl Object {
 }
 pub(super) struct Db {
     epoch: Bytes,
+    feed: Option<cdc::History>,
+    pub(in crate::server) private_floor: u64,
     pub(super) heat: HashMap<Bytes, super::memory::Access>,
     pub(super) sequence: u64,
     pub(super) observing: bool,
@@ -228,6 +231,8 @@ impl Db {
     pub fn new(capacity: usize, epoch: Bytes) -> Self {
         Self {
             epoch,
+            feed: None,
+            private_floor: 0,
             data: State {
                 entries: Fields::new(),
                 events: VecDeque::new(),
@@ -340,6 +345,7 @@ impl Db {
                 },
             );
         }
+        self.feed_update(k, Some(&v));
         let revision = self.data.append(k.clone(), Some(v.clone()));
         self.data
             .entries
@@ -378,6 +384,7 @@ impl Db {
         if self.transaction.is_none() {
             self.heat.remove(k);
         }
+        self.feed_update(k, None);
         self.data.append(k.clone(), None);
         self.set_deadline(k, None);
         self.changed(k);
@@ -760,15 +767,16 @@ impl Db {
                 self.sorted_command(op, a, now)
             }
             Bzpopmin | Bzpopmax | Zmpop | Bzmpop => self.list_command(op, a, now),
-            Rvrev if a.is_empty() => Ok(Reply::Array(vec![
-                Reply::Bulk(self.epoch.clone()),
-                Reply::Int(self.data.revision as i64),
-            ])),
+            Rvrev if a.is_empty() => {
+                let (epoch, rev) = self.feed_cursor();
+                Ok(Reply::Array(vec![epoch, rev]))
+            }
             Rvsnapshot if a.is_empty() || a.len() == 2 && eq(&a[0], b"MATCH") => {
                 self.expire_due(now, usize::MAX);
+                let (epoch, rev) = self.feed_cursor();
                 Ok(Reply::Array(vec![
-                    Reply::Bulk(self.epoch.clone()),
-                    Reply::Int(self.data.revision as i64),
+                    epoch,
+                    rev,
                     Reply::Map(
                         self.data
                             .entries
@@ -779,48 +787,7 @@ impl Db {
                     ),
                 ]))
             }
-            Rvchanges if a.len() == 3 || a.len() == 5 && eq(&a[3], b"MATCH") => {
-                if a[0] != self.epoch {
-                    return Err("LAGGED table epoch changed");
-                }
-                let a = &a[1..];
-                let seen = u64::try_from(integer(&a[0])?).map_err(|_| INTEGER)?;
-                let limit = usize::try_from(integer(&a[1])?)
-                    .map_err(|_| INTEGER)?
-                    .min(4096);
-                let oldest = self.data.revision - self.data.events.len() as u64;
-                if seen < oldest || seen > self.data.revision {
-                    return Ok(Reply::Error(format!(
-                        "LAGGED earliest_cursor {oldest} latest {}",
-                        self.data.revision
-                    )));
-                }
-                let mut cursor = seen;
-                let mut rows = Vec::new();
-                for c in self
-                    .data
-                    .events
-                    .range((seen - oldest) as usize..)
-                    .take(limit)
-                {
-                    cursor = c.revision;
-                    if a.get(3).is_none_or(|pat| glob(pat, &c.key)) {
-                        rows.push(Reply::Array(vec![
-                            Reply::Int(c.revision as i64),
-                            Reply::Bulk(c.key.clone()),
-                            c.value.as_ref().map(Object::reply).unwrap_or(Reply::Null),
-                        ]));
-                    }
-                }
-                if a.len() == 4 {
-                    Ok(Reply::Array(vec![
-                        Reply::Int(cursor as i64),
-                        Reply::Array(rows),
-                    ]))
-                } else {
-                    Ok(Reply::Array(rows))
-                }
-            }
+            Rvchanges if a.len() == 3 || a.len() == 5 && eq(&a[3], b"MATCH") => self.change_page(a),
             Keys if a.len() == 1 => {
                 self.expire_due(now, usize::MAX);
                 Ok(collection(

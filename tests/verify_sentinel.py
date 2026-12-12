@@ -59,11 +59,13 @@ def verify(runtime, image, reference, root):
             wait_for(lambda: len(sentinel.sentinel_slaves("cluster")) == 2 and
                      len(sentinel.sentinel_sentinels("cluster")) == 2, seconds=55)
             primary = clients[6379]
+            baseline = primary.execute_command("RVREV")
             prior = primary.execute_command("RVREPL", "JOURNAL")
             primary.set("acknowledged", "present")
             assert primary.wait(2, 4000) == 2
             assert primary.execute_command("WAITAOF", 1, 2, 6000) == [1, 2]
             checkpoints = primary.execute_command("RVREPL", "JOURNAL", *prior)
+            old_events = primary.execute_command("RVCHANGES", *baseline, 10)
             cli("kill", nodes[6379])
             def leader():
                 addr = sentinel.sentinel_get_master_addr_by_name("cluster")
@@ -77,7 +79,19 @@ def verify(runtime, image, reference, root):
             carried = promoted.execute_command("RVREPL", "JOURNAL", *prior)
             assert carried[0] != prior[0] and carried[1:] == checkpoints[1:]
             assert promoted.execute_command("RVWAITREV", *checkpoints[:2], 500) == 1
+            assert promoted.execute_command("RVCHANGES", *baseline, 10) == old_events
+            old_end = old_events[-1][0]
+            try:
+                promoted.execute_command("RVCHANGES", baseline[0], old_end, 10)
+            except redis.ResponseError as e:
+                kind, db_epoch, db_revision = str(e).split()
+                assert kind == "HISTORY" and int(db_revision) == old_end
+            else:
+                raise AssertionError("missing database cursor handoff")
             promoted.set("after-failover", "yes")
+            assert promoted.execute_command("RVCHANGES", db_epoch, old_end, 10) == [
+                [old_end + 1, b"after-failover", b"yes"]
+            ]
             first = promoted.execute_command("RVREPL", "JOURNAL", *carried[:2])
             assert first[1] == carried[1] + 1
             assert first[2][2] == [[0, b"after-failover", b"string", b"yes", None]]

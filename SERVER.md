@@ -172,7 +172,7 @@ Set `RIVET_JOURNAL` to an append-only file for crash recovery. A new journal tak
 | `everysec` (default) | The server appends before replying and syncs pending writes about once a second. |
 | `no` | The server appends before replying. The operating system schedules writeback. |
 
-`WAITAOF 1 0 0` explicitly syncs previous local writes. The response reports the local and replica counts. Replica acknowledgements are zero on a standalone instance. A positive replica target waits until the requested number of directly attached replicas have synced the calling connection’s write revision to their own journals, or until the timeout expires. Zero milliseconds specifies an indefinite wait. Inside a transaction the command returns the current acknowledgement counts immediately. Graceful shutdown syncs the journal in every mode. Select a fast local disk because journal writes and syncs run under the engine lock.
+`WAITAOF 1 0 0` explicitly syncs previous local writes. The response reports the local and replica counts. Replica acknowledgements are zero on a standalone instance. A positive replica target waits until the requested number of directly attached replicas have synced the calling connectionÃ¢â‚¬â„¢s write revision to their own journals, or until the timeout expires. Zero milliseconds specifies an indefinite wait. Inside a transaction the command returns the current acknowledgement counts immediately. Graceful shutdown syncs the journal in every mode. Select a fast local disk because journal writes and syncs run under the engine lock.
 
 `INFO persistence` reports `rivet_journal_revision` and `rivet_journal_synced_revision`. Journal revisions are global across all logical databases and advance once per committed batch. Revision zero is the initial state. Journal history is retained until the operator archives it. Record the revision at a recovery point and use the offline command on a stopped instance or a consistent copy:
 
@@ -196,11 +196,11 @@ Regions can accept independent register, counter and set updates with native CRD
 
 `RVREPL JOURNAL` starts a subscription at the current committed revision and returns `[history, revision]`. Pass both values to `RVREPL JOURNAL history revision` for the next transaction. Each reply contains `[next_history, next_revision, record]`. A null record means caught up. A record contains its original history, revision and a list of `[database, key, type, value, expiration_ms]` postimages. Deletions have a null type, value and expiration. Library metadata is private. A transaction affecting only metadata still advances the cursor. A subscriber stores the returned cursor after processing every effect in the record. The record identity stays stable if a delivery is retried against a promoted node.
 
-A promoted replica starts a new history at its last applied revision. A subscriber can reconnect using the previous history and any retained cursor at or before that fork. The new primary rejects cursors from an unreplicated suffix with `LAGGED`, even after its own revision has passed the same number. The ring retains up to 8,192 transactions and 32 MiB. Up to 32 previous histories identify shared prefixes across successive promotions. A full copy starts a fresh local ring, and process startup assigns a fresh history. This endpoint requires the same full-keyspace replication ACL as `RVREPL PULL`. `RVCHANGES` retains its database-local mutation cursors.
+A promoted replica starts a new history at its last applied revision. A subscriber can reconnect using the previous history and any retained cursor at or before that fork. The new primary rejects cursors from an unreplicated suffix with `LAGGED`, even after its own revision has passed the same number. The ring retains up to 8,192 transactions and 32 MiB. Up to 32 previous histories identify shared prefixes across successive promotions. A full copy starts a fresh local ring, and process startup assigns a fresh history. This endpoint requires the same full-keyspace replication ACL as `RVREPL PULL`. Database-local change cursors follow the replicated history described below.
 
 Rust applications with the `server` feature can keep an in-process replica with `server::EmbeddedReplica`. Start it with a `ReplicaConfig` containing the upstream host and port, then call `wait_ready(timeout)`. `get(database, key)` and `read(database, op, args)` use the local copy. `state()` reports connectivity and the last applied upstream cursor. `wait_revision(&cursor, timeout)` waits for a particular primary write. After a disconnect, local reads continue at the last applied position. Use `follow(host, port)` to select a promoted node and resume from the current local cursor. The replica opens an outbound connection and does not participate in the server's replica acknowledgement counts.
 
-`ROLE` and `INFO REPLICATION` report link state, offsets and direct replicas. `WAIT n milliseconds` waits for direct replicas to apply the requesting connection’s previous writes. `WAITAOF local n milliseconds` additionally checks each replica’s journal sync position. Both return the counts reached before timeout. To read a write from a replica, obtain `[history, revision]` with `RVREPLREV` on the primary, then issue `RVWAITREV history revision milliseconds` on the replica. A reply of 1 confirms that the revision is visible. A timeout returns 0. The originating history travels through cascades.
+`ROLE` and `INFO REPLICATION` report link state, offsets and direct replicas. `WAIT n milliseconds` waits for direct replicas to apply the requesting connectionÃ¢â‚¬â„¢s previous writes. `WAITAOF local n milliseconds` additionally checks each replicaÃ¢â‚¬â„¢s journal sync position. Both return the counts reached before timeout. To read a write from a replica, obtain `[history, revision]` with `RVREPLREV` on the primary, then issue `RVWAITREV history revision milliseconds` on the replica. A reply of 1 confirms that the revision is visible. A timeout returns 0. The originating history travels through cascades.
 
 Standard Redis Sentinel discovers replicas from INFO and promotes and reparents them through SLAVEOF, the REPLICAOF alias. Run `tests/verify_sentinel.py --rivet-image <image>` to exercise automatic failover with three independent Sentinels and three RIVET nodes. Delivery acknowledgements describe replication progress. A write can still be lost when a different replica wins an asynchronous failover.
 
@@ -260,7 +260,7 @@ RVT/1 opens with four bytes `52 56 54 01`. Each request contains a one-byte opco
 | 5, 7, 8 | Array, set or push, with a u32 element count and recursively encoded items |
 | 6 | Map, with a u32 pair count followed by key/value replies |
 
-For a consistent view and subsequent changes, call RVSNAPSHOT once. It returns `[epoch, revision, values]`. RVREV returns `[epoch, revision]` without copying the database. RVCHANGES accepts `epoch revision limit` and returns ordered `[revision, key, value]` rows. A null value marks deletion. Advance to the last revision consumed. On LAGGED, acquire a fresh snapshot. Epochs distinguish server restarts and logical databases. Cursors describe data values. Use PTTL or PEXPIRETIME when an application also needs the expiration deadline.
+For a consistent view and subsequent changes, call RVSNAPSHOT once. It returns `[epoch, revision, values]`. RVREV returns `[epoch, revision]` without copying the database. RVCHANGES accepts `epoch revision limit` and returns ordered `[revision, key, value]` rows. A null value marks deletion. Advance to the last revision consumed. On LAGGED, acquire a fresh snapshot. Epochs distinguish logical databases and changes of primary. A replica serves the source database's retained operations, including intermediate values written inside a committed transaction. After promotion a prior epoch serves its remaining common rows. At the fork, the server returns `HISTORY next-epoch revision`. Retry with that epoch and the same revision. The Python, Go, Node and Java cursor helpers follow this response automatically. A cursor from a divergent suffix, a retention gap or an interval excluded from replication returns `LAGGED`. A process restart starts a new epoch. Cursors describe data values. Use PTTL or PEXPIRETIME when an application also needs the expiration deadline.
 
 Python, Go, Node.js and Java clients provide snapshot and change-feed calls on the native port. Their APIs, binary types and connection examples are in [Language bindings](bindings/README.md).
 
@@ -380,10 +380,10 @@ Release measurements on Windows x64, Intel Core i9-10900KF, loopback TCP, with s
 
 | Operation | Pipeline depth | RESP2 ops/s | RVT/1 ops/s | RESP2 p99 per batch | RVT/1 p99 per batch |
 |---|---:|---:|---:|---:|---:|
-| SET | 1 | 36,803 | 37,343 | 68.1 µs | 77.8 µs |
-| GET | 1 | 36,922 | 37,819 | 63.3 µs | 59.8 µs |
-| SET | 64 | 882,609 | 995,367 | 124.9 µs | 119.8 µs |
-| GET | 64 | 1,209,547 | 1,396,497 | 106.6 µs | 101.2 µs |
+| SET | 1 | 36,803 | 37,343 | 68.1 Ã‚Âµs | 77.8 Ã‚Âµs |
+| GET | 1 | 36,922 | 37,819 | 63.3 Ã‚Âµs | 59.8 Ã‚Âµs |
+| SET | 64 | 882,609 | 995,367 | 124.9 Ã‚Âµs | 119.8 Ã‚Âµs |
+| GET | 64 | 1,209,547 | 1,396,497 | 106.6 Ã‚Âµs | 101.2 Ã‚Âµs |
 
 Both listeners used the same RIVET release engine. Redis 7.2.11 served as the independent reference for compatibility and bidirectional migration.
 ### Standalone server comparison
@@ -406,7 +406,7 @@ Run `python tools/compare_servers.py --rivet-image <image> --valkey-image <image
 
 For replayable messages, publish using `XADD news * message payload` and read with `XREAD BLOCK 5000 STREAMS news last-delivered-id`. Each subscriber persists its last processed ID and can resume after disconnect or server restart. Enable the journal and select the fsync policy required by the publisher. Entries remain available until explicitly deleted or trimmed.
 
-`RVSNAPSHOT MATCH pattern` returns a filtered snapshot and an atomic starting cursor. Poll with `RVCHANGES epoch cursor scan-limit MATCH pattern`. The reply contains the next cursor and the matching changes. Advance to that cursor even for an empty batch. After `LAGGED`, take a fresh filtered snapshot.
+`RVSNAPSHOT MATCH pattern` returns a filtered snapshot and an atomic starting cursor. Poll with `RVCHANGES epoch cursor scan-limit MATCH pattern`. The reply contains the next cursor and the matching changes. Advance to that cursor even for an empty batch. After `LAGGED`, take a fresh filtered snapshot. A connector checkpoint is tied to its logical `--source`, database, filter and sink. For automatic reconnection, pass a native `--alternate host:port` for each failover candidate. The connector selects a writable primary and preserves event IDs across the transition.
 
 
 ### Memory limits and key activity

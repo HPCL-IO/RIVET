@@ -126,9 +126,20 @@ public final class Client implements Closeable {
     }
 
     public Batch changes(Cursor cursor, int limit) throws IOException {
-        List<?> items = (List<?>) call(66, cursor.epoch(),
-            Long.toString(cursor.revision()).getBytes(StandardCharsets.US_ASCII),
-            Integer.toString(limit).getBytes(StandardCharsets.US_ASCII));
+        List<?> items = null;
+        String position = Long.toString(cursor.revision());
+        for (int attempt = 0; attempt < 33; attempt++) {
+            try {
+                items = (List<?>) call(66, cursor.epoch(), position.getBytes(StandardCharsets.US_ASCII),
+                    Integer.toString(limit).getBytes(StandardCharsets.US_ASCII));
+                break;
+            } catch (ServerError e) {
+                String[] fields = e.getMessage().split(" ");
+                if (fields.length != 3 || !fields[0].equals("HISTORY") || !fields[2].equals(position)) throw e;
+                cursor = new Cursor(fields[1].getBytes(StandardCharsets.US_ASCII), cursor.revision());
+            }
+        }
+        if (items == null) throw new IOException("too many database promotions");
         List<Change> rows = new ArrayList<>();
         long revision = cursor.revision();
         for (Object item : items) {

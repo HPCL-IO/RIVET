@@ -119,7 +119,27 @@ class Client:
         epoch, revision, values = self.call(82)
         return Cursor(epoch, revision), values
 
-    def changes(self, cursor, limit=256):
-        rows = self.call(66, cursor.epoch, str(cursor.revision), str(limit))
-        next_cursor = Cursor(cursor.epoch, rows[-1][0]) if rows else cursor
-        return next_cursor, rows
+    def changes(self, cursor, limit=256, pattern=None):
+        args = () if pattern is None else ("MATCH", pattern)
+        for _ in range(33):
+            try:
+                response = self.call(
+                    66, cursor.epoch, str(cursor.revision), str(limit), *args
+                )
+            except ServerError as error:
+                parts = str(error).split()
+                if (
+                    len(parts) != 3
+                    or parts[0] != "HISTORY"
+                    or parts[2] != str(cursor.revision)
+                ):
+                    raise
+                cursor = Cursor(parts[1].encode("ascii"), cursor.revision)
+                continue
+            if pattern is None:
+                rows = response
+                revision = rows[-1][0] if rows else cursor.revision
+            else:
+                revision, rows = response
+            return Cursor(cursor.epoch, revision), rows
+        raise Lagged("LAGGED too many database promotions")

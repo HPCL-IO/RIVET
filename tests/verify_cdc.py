@@ -123,7 +123,7 @@ def destination(kind, stack, images, runtime):
             ]
 
         return url, lambda: loop.run(read())
-    from confluent_kafka import Consumer
+    from confluent_kafka import Consumer, TopicPartition
     from confluent_kafka.admin import AdminClient, NewTopic
 
     target = f"127.0.0.1:{hp}"
@@ -157,7 +157,8 @@ def destination(kind, stack, images, runtime):
             consumer.subscribe(["rivet.changes"])
             records = []
             end = time.monotonic() + 30
-            while len(records) < 5 and time.monotonic() < end:
+            low, high = consumer.get_watermark_offsets(TopicPartition("rivet.changes", 0), timeout=10)
+            while len(records) < high - low and time.monotonic() < end:
                 row = consumer.poll(1)
                 if row is not None:
                     assert not row.error(), row.error()
@@ -208,6 +209,30 @@ def verify(args):
         r.delete("data:a")
         subprocess.run(cmd, env=env, check=True, timeout=45)
         subprocess.run(cmd, env=env, check=True, timeout=45)
+        ports = {rp, np}
+        while len(ports) < 4:
+            ports.add(port())
+        backup_redis, backup_native = sorted(ports - {rp, np})
+        backup_env = dict(
+            env,
+            RIVET_REDIS_BIND=f"127.0.0.1:{backup_redis}",
+            RIVET_NATIVE_BIND=f"127.0.0.1:{backup_native}",
+            RIVET_REPLICAOF=f"127.0.0.1:{rp}",
+        )
+        replica = stack.enter_context(
+            process(args.server, [], backup_env, root / "replica.log")
+        )
+        backup = stack.enter_context(redis.Redis(port=backup_redis, protocol=2))
+        wait_for(lambda: backup.get("data:b") == b"\x00", [replica])
+        r.set("data:retained", "before promotion")
+        assert r.wait(1, 5000) == 1
+        child.kill()
+        child.wait(5)
+        backup.execute_command("REPLICAOF", "NO", "ONE")
+        backup.set("data:promoted", "after promotion")
+        cmd.extend(["--alternate", f"127.0.0.1:{backup_native}"])
+        for _ in range(3):
+            subprocess.run(cmd, env=env, check=True, timeout=45)
         records = read()
         assert [e["kind"] for e in records] == [
             "snapshot_begin",
@@ -215,12 +240,16 @@ def verify(args):
             "snapshot_end",
             "put",
             "delete",
+            "put",
+            "put",
         ], records
         assert records[1]["value"] == {"map": [["ZmllbGQ=", {"bytes": "/w=="}]]}
         assert records[3]["value"] == {"bytes": "AA=="}
-        assert len({e["id"] for e in records}) == 5
+        assert records[5]["epoch"] == records[4]["epoch"] != records[6]["epoch"]
+        assert records[6]["revision"] == records[5]["revision"] + 1
+        assert len({e["id"] for e in records}) == 7
         print(
-            f"{args.sink}: snapshot, binary values, filtered writes, deletion and checkpoint restart passed"
+            f"{args.sink}: snapshot, binary values, filtered writes, deletion, restart and source failover passed"
         )
 
 

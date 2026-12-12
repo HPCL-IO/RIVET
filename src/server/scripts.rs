@@ -298,6 +298,7 @@ impl Vm {
                                 execution.before_write()?;
                             }
                             let mut db = db.borrow_mut();
+                            let before = db.feed_position();
                             let excluded = if propagation.get() & 1 == 0 {
                                 db.journal_keys.take()
                             } else {
@@ -323,6 +324,9 @@ impl Vm {
                             };
                             if excluded.is_some() {
                                 db.journal_keys = excluded;
+                            }
+                            if propagation.get() & 2 == 0 && db.feed_position() != before {
+                                db.private_floor = db.feed_position();
                             }
                             if excluded_replica.is_some() {
                                 db.replica_keys = excluded_replica;
