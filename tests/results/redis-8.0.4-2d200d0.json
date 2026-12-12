@@ -1,0 +1,1779 @@
+{
+  "redis_release": "8.0.4",
+  "upstream": "0ebb3381cd146c45f4ea14d5999d257a1649221d",
+  "rivet_revision": "2d200d0",
+  "mode": "external, fresh server per unit, 120-second unit timeout",
+  "unit_count": 93,
+  "baseline_passes": 2288,
+  "matching_passes": 582,
+  "units": {
+    "integration/aof": {
+      "redis": {
+        "exit": 0,
+        "ok": 0,
+        "err": 0,
+        "skip": 0,
+        "ignore": 1,
+        "exception": null
+      },
+      "rivet": {
+        "exit": 0,
+        "ok": 0,
+        "err": 0,
+        "skip": 0,
+        "ignore": 1,
+        "exception": null
+      },
+      "matching_passes": 0
+    },
+    "integration/aof-multi-part": {
+      "redis": {
+        "exit": 0,
+        "ok": 0,
+        "err": 0,
+        "skip": 0,
+        "ignore": 1,
+        "exception": null
+      },
+      "rivet": {
+        "exit": 0,
+        "ok": 0,
+        "err": 0,
+        "skip": 0,
+        "ignore": 1,
+        "exception": null
+      },
+      "matching_passes": 0
+    },
+    "integration/aof-race": {
+      "redis": {
+        "exit": 0,
+        "ok": 0,
+        "err": 0,
+        "skip": 0,
+        "ignore": 1,
+        "exception": null
+      },
+      "rivet": {
+        "exit": 0,
+        "ok": 0,
+        "err": 0,
+        "skip": 0,
+        "ignore": 1,
+        "exception": null
+      },
+      "matching_passes": 0
+    },
+    "integration/block-repl": {
+      "redis": {
+        "exit": 0,
+        "ok": 0,
+        "err": 0,
+        "skip": 0,
+        "ignore": 1,
+        "exception": null
+      },
+      "rivet": {
+        "exit": 0,
+        "ok": 0,
+        "err": 0,
+        "skip": 0,
+        "ignore": 1,
+        "exception": null
+      },
+      "matching_passes": 0
+    },
+    "integration/convert-ziplist-hash-on-load": {
+      "redis": {
+        "exit": 0,
+        "ok": 0,
+        "err": 0,
+        "skip": 0,
+        "ignore": 1,
+        "exception": null
+      },
+      "rivet": {
+        "exit": 0,
+        "ok": 0,
+        "err": 0,
+        "skip": 0,
+        "ignore": 1,
+        "exception": null
+      },
+      "matching_passes": 0
+    },
+    "integration/convert-ziplist-zset-on-load": {
+      "redis": {
+        "exit": 0,
+        "ok": 0,
+        "err": 0,
+        "skip": 0,
+        "ignore": 1,
+        "exception": null
+      },
+      "rivet": {
+        "exit": 0,
+        "ok": 0,
+        "err": 0,
+        "skip": 0,
+        "ignore": 1,
+        "exception": null
+      },
+      "matching_passes": 0
+    },
+    "integration/convert-zipmap-hash-on-load": {
+      "redis": {
+        "exit": 0,
+        "ok": 0,
+        "err": 0,
+        "skip": 0,
+        "ignore": 1,
+        "exception": null
+      },
+      "rivet": {
+        "exit": 0,
+        "ok": 0,
+        "err": 0,
+        "skip": 0,
+        "ignore": 1,
+        "exception": null
+      },
+      "matching_passes": 0
+    },
+    "integration/dismiss-mem": {
+      "redis": {
+        "exit": 0,
+        "ok": 0,
+        "err": 0,
+        "skip": 0,
+        "ignore": 1,
+        "exception": null
+      },
+      "rivet": {
+        "exit": 0,
+        "ok": 0,
+        "err": 0,
+        "skip": 0,
+        "ignore": 1,
+        "exception": null
+      },
+      "matching_passes": 0
+    },
+    "integration/failover": {
+      "redis": {
+        "exit": 0,
+        "ok": 0,
+        "err": 0,
+        "skip": 0,
+        "ignore": 1,
+        "exception": null
+      },
+      "rivet": {
+        "exit": 0,
+        "ok": 0,
+        "err": 0,
+        "skip": 0,
+        "ignore": 1,
+        "exception": null
+      },
+      "matching_passes": 0
+    },
+    "integration/logging": {
+      "redis": {
+        "exit": 0,
+        "ok": 0,
+        "err": 0,
+        "skip": 0,
+        "ignore": 1,
+        "exception": null
+      },
+      "rivet": {
+        "exit": 0,
+        "ok": 0,
+        "err": 0,
+        "skip": 0,
+        "ignore": 1,
+        "exception": null
+      },
+      "matching_passes": 0
+    },
+    "integration/psync2": {
+      "redis": {
+        "exit": 0,
+        "ok": 0,
+        "err": 0,
+        "skip": 0,
+        "ignore": 1,
+        "exception": null
+      },
+      "rivet": {
+        "exit": 0,
+        "ok": 0,
+        "err": 0,
+        "skip": 0,
+        "ignore": 1,
+        "exception": null
+      },
+      "matching_passes": 0
+    },
+    "integration/psync2-master-restart": {
+      "redis": {
+        "exit": 0,
+        "ok": 0,
+        "err": 0,
+        "skip": 0,
+        "ignore": 1,
+        "exception": null
+      },
+      "rivet": {
+        "exit": 0,
+        "ok": 0,
+        "err": 0,
+        "skip": 0,
+        "ignore": 1,
+        "exception": null
+      },
+      "matching_passes": 0
+    },
+    "integration/psync2-pingoff": {
+      "redis": {
+        "exit": 0,
+        "ok": 0,
+        "err": 0,
+        "skip": 0,
+        "ignore": 3,
+        "exception": null
+      },
+      "rivet": {
+        "exit": 0,
+        "ok": 0,
+        "err": 0,
+        "skip": 0,
+        "ignore": 3,
+        "exception": null
+      },
+      "matching_passes": 0
+    },
+    "integration/psync2-reg": {
+      "redis": {
+        "exit": 0,
+        "ok": 0,
+        "err": 0,
+        "skip": 0,
+        "ignore": 1,
+        "exception": null
+      },
+      "rivet": {
+        "exit": 0,
+        "ok": 0,
+        "err": 0,
+        "skip": 0,
+        "ignore": 1,
+        "exception": null
+      },
+      "matching_passes": 0
+    },
+    "integration/rdb": {
+      "redis": {
+        "exit": 0,
+        "ok": 0,
+        "err": 0,
+        "skip": 0,
+        "ignore": 1,
+        "exception": null
+      },
+      "rivet": {
+        "exit": 0,
+        "ok": 0,
+        "err": 0,
+        "skip": 0,
+        "ignore": 1,
+        "exception": null
+      },
+      "matching_passes": 0
+    },
+    "integration/redis-benchmark": {
+      "redis": {
+        "exit": 0,
+        "ok": 0,
+        "err": 0,
+        "skip": 0,
+        "ignore": 1,
+        "exception": null
+      },
+      "rivet": {
+        "exit": 0,
+        "ok": 0,
+        "err": 0,
+        "skip": 0,
+        "ignore": 1,
+        "exception": null
+      },
+      "matching_passes": 0
+    },
+    "integration/redis-cli": {
+      "redis": {
+        "exit": 0,
+        "ok": 51,
+        "err": 0,
+        "skip": 0,
+        "ignore": 1,
+        "exception": null
+      },
+      "rivet": {
+        "exit": 1,
+        "ok": 41,
+        "err": 1,
+        "skip": 0,
+        "ignore": 0,
+        "exception": "Executing test client: ERR value is not an integer or out of range."
+      },
+      "matching_passes": 41
+    },
+    "integration/replication": {
+      "redis": {
+        "exit": 0,
+        "ok": 0,
+        "err": 0,
+        "skip": 0,
+        "ignore": 29,
+        "exception": null
+      },
+      "rivet": {
+        "exit": 0,
+        "ok": 0,
+        "err": 0,
+        "skip": 0,
+        "ignore": 29,
+        "exception": null
+      },
+      "matching_passes": 0
+    },
+    "integration/replication-2": {
+      "redis": {
+        "exit": 0,
+        "ok": 0,
+        "err": 0,
+        "skip": 0,
+        "ignore": 1,
+        "exception": null
+      },
+      "rivet": {
+        "exit": 0,
+        "ok": 0,
+        "err": 0,
+        "skip": 0,
+        "ignore": 1,
+        "exception": null
+      },
+      "matching_passes": 0
+    },
+    "integration/replication-3": {
+      "redis": {
+        "exit": 0,
+        "ok": 0,
+        "err": 0,
+        "skip": 0,
+        "ignore": 1,
+        "exception": null
+      },
+      "rivet": {
+        "exit": 0,
+        "ok": 0,
+        "err": 0,
+        "skip": 0,
+        "ignore": 1,
+        "exception": null
+      },
+      "matching_passes": 0
+    },
+    "integration/replication-4": {
+      "redis": {
+        "exit": 0,
+        "ok": 0,
+        "err": 0,
+        "skip": 0,
+        "ignore": 5,
+        "exception": null
+      },
+      "rivet": {
+        "exit": 0,
+        "ok": 0,
+        "err": 0,
+        "skip": 0,
+        "ignore": 5,
+        "exception": null
+      },
+      "matching_passes": 0
+    },
+    "integration/replication-buffer": {
+      "redis": {
+        "exit": 0,
+        "ok": 4,
+        "err": 0,
+        "skip": 0,
+        "ignore": 8,
+        "exception": null
+      },
+      "rivet": {
+        "exit": 0,
+        "ok": 4,
+        "err": 0,
+        "skip": 0,
+        "ignore": 8,
+        "exception": null
+      },
+      "matching_passes": 4
+    },
+    "integration/replication-psync": {
+      "redis": {
+        "exit": 0,
+        "ok": 0,
+        "err": 0,
+        "skip": 0,
+        "ignore": 1,
+        "exception": null
+      },
+      "rivet": {
+        "exit": 0,
+        "ok": 0,
+        "err": 0,
+        "skip": 0,
+        "ignore": 1,
+        "exception": null
+      },
+      "matching_passes": 0
+    },
+    "integration/replication-rdbchannel": {
+      "redis": {
+        "exit": 0,
+        "ok": 0,
+        "err": 0,
+        "skip": 0,
+        "ignore": 11,
+        "exception": null
+      },
+      "rivet": {
+        "exit": 0,
+        "ok": 0,
+        "err": 0,
+        "skip": 0,
+        "ignore": 11,
+        "exception": null
+      },
+      "matching_passes": 0
+    },
+    "integration/shutdown": {
+      "redis": {
+        "exit": 0,
+        "ok": 0,
+        "err": 0,
+        "skip": 0,
+        "ignore": 5,
+        "exception": null
+      },
+      "rivet": {
+        "exit": 0,
+        "ok": 0,
+        "err": 0,
+        "skip": 0,
+        "ignore": 5,
+        "exception": null
+      },
+      "matching_passes": 0
+    },
+    "unit/acl": {
+      "redis": {
+        "exit": 0,
+        "ok": 0,
+        "err": 0,
+        "skip": 0,
+        "ignore": 8,
+        "exception": null
+      },
+      "rivet": {
+        "exit": 0,
+        "ok": 0,
+        "err": 0,
+        "skip": 0,
+        "ignore": 8,
+        "exception": null
+      },
+      "matching_passes": 0
+    },
+    "unit/acl-v2": {
+      "redis": {
+        "exit": 0,
+        "ok": 0,
+        "err": 0,
+        "skip": 0,
+        "ignore": 2,
+        "exception": null
+      },
+      "rivet": {
+        "exit": 0,
+        "ok": 0,
+        "err": 0,
+        "skip": 0,
+        "ignore": 2,
+        "exception": null
+      },
+      "matching_passes": 0
+    },
+    "unit/aofrw": {
+      "redis": {
+        "exit": 0,
+        "ok": 0,
+        "err": 0,
+        "skip": 0,
+        "ignore": 2,
+        "exception": null
+      },
+      "rivet": {
+        "exit": 0,
+        "ok": 0,
+        "err": 0,
+        "skip": 0,
+        "ignore": 2,
+        "exception": null
+      },
+      "matching_passes": 0
+    },
+    "unit/auth": {
+      "redis": {
+        "exit": 0,
+        "ok": 0,
+        "err": 0,
+        "skip": 0,
+        "ignore": 3,
+        "exception": null
+      },
+      "rivet": {
+        "exit": 0,
+        "ok": 0,
+        "err": 0,
+        "skip": 0,
+        "ignore": 3,
+        "exception": null
+      },
+      "matching_passes": 0
+    },
+    "unit/bitfield": {
+      "redis": {
+        "exit": 0,
+        "ok": 18,
+        "err": 0,
+        "skip": 0,
+        "ignore": 1,
+        "exception": null
+      },
+      "rivet": {
+        "exit": 0,
+        "ok": 18,
+        "err": 0,
+        "skip": 0,
+        "ignore": 1,
+        "exception": null
+      },
+      "matching_passes": 18
+    },
+    "unit/bitops": {
+      "redis": {
+        "exit": 0,
+        "ok": 49,
+        "err": 0,
+        "skip": 0,
+        "ignore": 2,
+        "exception": null
+      },
+      "rivet": {
+        "exit": 0,
+        "ok": 49,
+        "err": 0,
+        "skip": 0,
+        "ignore": 2,
+        "exception": null
+      },
+      "matching_passes": 49
+    },
+    "unit/client-eviction": {
+      "redis": {
+        "exit": 0,
+        "ok": 0,
+        "err": 0,
+        "skip": 0,
+        "ignore": 1,
+        "exception": null
+      },
+      "rivet": {
+        "exit": 0,
+        "ok": 0,
+        "err": 0,
+        "skip": 0,
+        "ignore": 1,
+        "exception": null
+      },
+      "matching_passes": 0
+    },
+    "unit/cluster/announced-endpoints": {
+      "redis": {
+        "exit": 0,
+        "ok": 0,
+        "err": 0,
+        "skip": 0,
+        "ignore": 1,
+        "exception": null
+      },
+      "rivet": {
+        "exit": 0,
+        "ok": 0,
+        "err": 0,
+        "skip": 0,
+        "ignore": 1,
+        "exception": null
+      },
+      "matching_passes": 0
+    },
+    "unit/cluster/cli": {
+      "redis": {
+        "exit": 0,
+        "ok": 0,
+        "err": 0,
+        "skip": 0,
+        "ignore": 1,
+        "exception": null
+      },
+      "rivet": {
+        "exit": 0,
+        "ok": 0,
+        "err": 0,
+        "skip": 0,
+        "ignore": 1,
+        "exception": null
+      },
+      "matching_passes": 0
+    },
+    "unit/cluster/cluster-response-tls": {
+      "redis": {
+        "exit": 0,
+        "ok": 0,
+        "err": 0,
+        "skip": 0,
+        "ignore": 0,
+        "exception": null
+      },
+      "rivet": {
+        "exit": 0,
+        "ok": 0,
+        "err": 0,
+        "skip": 0,
+        "ignore": 0,
+        "exception": null
+      },
+      "matching_passes": 0
+    },
+    "unit/cluster/failure-marking": {
+      "redis": {
+        "exit": 0,
+        "ok": 0,
+        "err": 0,
+        "skip": 0,
+        "ignore": 2,
+        "exception": null
+      },
+      "rivet": {
+        "exit": 0,
+        "ok": 0,
+        "err": 0,
+        "skip": 0,
+        "ignore": 2,
+        "exception": null
+      },
+      "matching_passes": 0
+    },
+    "unit/cluster/hostnames": {
+      "redis": {
+        "exit": 0,
+        "ok": 0,
+        "err": 0,
+        "skip": 0,
+        "ignore": 1,
+        "exception": null
+      },
+      "rivet": {
+        "exit": 0,
+        "ok": 0,
+        "err": 0,
+        "skip": 0,
+        "ignore": 1,
+        "exception": null
+      },
+      "matching_passes": 0
+    },
+    "unit/cluster/human-announced-nodename": {
+      "redis": {
+        "exit": 0,
+        "ok": 0,
+        "err": 0,
+        "skip": 0,
+        "ignore": 1,
+        "exception": null
+      },
+      "rivet": {
+        "exit": 0,
+        "ok": 0,
+        "err": 0,
+        "skip": 0,
+        "ignore": 1,
+        "exception": null
+      },
+      "matching_passes": 0
+    },
+    "unit/cluster/internal-secret": {
+      "redis": {
+        "exit": 0,
+        "ok": 0,
+        "err": 0,
+        "skip": 0,
+        "ignore": 1,
+        "exception": null
+      },
+      "rivet": {
+        "exit": 0,
+        "ok": 0,
+        "err": 0,
+        "skip": 0,
+        "ignore": 1,
+        "exception": null
+      },
+      "matching_passes": 0
+    },
+    "unit/cluster/links": {
+      "redis": {
+        "exit": 0,
+        "ok": 0,
+        "err": 0,
+        "skip": 0,
+        "ignore": 2,
+        "exception": null
+      },
+      "rivet": {
+        "exit": 0,
+        "ok": 0,
+        "err": 0,
+        "skip": 0,
+        "ignore": 2,
+        "exception": null
+      },
+      "matching_passes": 0
+    },
+    "unit/cluster/misc": {
+      "redis": {
+        "exit": 0,
+        "ok": 0,
+        "err": 0,
+        "skip": 0,
+        "ignore": 1,
+        "exception": null
+      },
+      "rivet": {
+        "exit": 0,
+        "ok": 0,
+        "err": 0,
+        "skip": 0,
+        "ignore": 1,
+        "exception": null
+      },
+      "matching_passes": 0
+    },
+    "unit/cluster/multi-slot-operations": {
+      "redis": {
+        "exit": 0,
+        "ok": 0,
+        "err": 0,
+        "skip": 0,
+        "ignore": 2,
+        "exception": null
+      },
+      "rivet": {
+        "exit": 0,
+        "ok": 0,
+        "err": 0,
+        "skip": 0,
+        "ignore": 2,
+        "exception": null
+      },
+      "matching_passes": 0
+    },
+    "unit/cluster/scripting": {
+      "redis": {
+        "exit": 0,
+        "ok": 0,
+        "err": 0,
+        "skip": 0,
+        "ignore": 1,
+        "exception": null
+      },
+      "rivet": {
+        "exit": 0,
+        "ok": 0,
+        "err": 0,
+        "skip": 0,
+        "ignore": 1,
+        "exception": null
+      },
+      "matching_passes": 0
+    },
+    "unit/cluster/sharded-pubsub": {
+      "redis": {
+        "exit": 0,
+        "ok": 0,
+        "err": 0,
+        "skip": 0,
+        "ignore": 1,
+        "exception": null
+      },
+      "rivet": {
+        "exit": 0,
+        "ok": 0,
+        "err": 0,
+        "skip": 0,
+        "ignore": 1,
+        "exception": null
+      },
+      "matching_passes": 0
+    },
+    "unit/cluster/slot-ownership": {
+      "redis": {
+        "exit": 0,
+        "ok": 0,
+        "err": 0,
+        "skip": 0,
+        "ignore": 1,
+        "exception": null
+      },
+      "rivet": {
+        "exit": 0,
+        "ok": 0,
+        "err": 0,
+        "skip": 0,
+        "ignore": 1,
+        "exception": null
+      },
+      "matching_passes": 0
+    },
+    "unit/dump": {
+      "redis": {
+        "exit": 0,
+        "ok": 13,
+        "err": 0,
+        "skip": 0,
+        "ignore": 14,
+        "exception": null
+      },
+      "rivet": {
+        "exit": 1,
+        "ok": 4,
+        "err": 0,
+        "skip": 0,
+        "ignore": 0,
+        "exception": "Executing test client: ERR unknown command."
+      },
+      "matching_passes": 4
+    },
+    "unit/expire": {
+      "redis": {
+        "exit": 0,
+        "ok": 67,
+        "err": 0,
+        "skip": 0,
+        "ignore": 3,
+        "exception": null
+      },
+      "rivet": {
+        "exit": 1,
+        "ok": 23,
+        "err": 0,
+        "skip": 0,
+        "ignore": 0,
+        "exception": "Executing test client: ERR unknown command."
+      },
+      "matching_passes": 23
+    },
+    "unit/functions": {
+      "redis": {
+        "exit": 0,
+        "ok": 96,
+        "err": 0,
+        "skip": 0,
+        "ignore": 3,
+        "exception": null
+      },
+      "rivet": {
+        "exit": 1,
+        "ok": 13,
+        "err": 4,
+        "skip": 0,
+        "ignore": 0,
+        "exception": "Executing test client: ERR unknown command."
+      },
+      "matching_passes": 13
+    },
+    "unit/geo": {
+      "redis": {
+        "exit": 0,
+        "ok": 64,
+        "err": 0,
+        "skip": 0,
+        "ignore": 0,
+        "exception": null
+      },
+      "rivet": {
+        "exit": 1,
+        "ok": 60,
+        "err": 1,
+        "skip": 0,
+        "ignore": 0,
+        "exception": "Executing test client: error writing \"sock5fd191cb0400\": broken pipe."
+      },
+      "matching_passes": 60
+    },
+    "unit/hyperloglog": {
+      "redis": {
+        "exit": 0,
+        "ok": 28,
+        "err": 0,
+        "skip": 0,
+        "ignore": 0,
+        "exception": null
+      },
+      "rivet": {
+        "exit": 1,
+        "ok": 6,
+        "err": 1,
+        "skip": 0,
+        "ignore": 0,
+        "exception": "Executing test client: ERR unsupported or immutable configuration parameter."
+      },
+      "matching_passes": 6
+    },
+    "unit/info": {
+      "redis": {
+        "exit": 0,
+        "ok": 0,
+        "err": 0,
+        "skip": 0,
+        "ignore": 2,
+        "exception": null
+      },
+      "rivet": {
+        "exit": 0,
+        "ok": 0,
+        "err": 0,
+        "skip": 0,
+        "ignore": 2,
+        "exception": null
+      },
+      "matching_passes": 0
+    },
+    "unit/info-command": {
+      "redis": {
+        "exit": 0,
+        "ok": 3,
+        "err": 0,
+        "skip": 0,
+        "ignore": 0,
+        "exception": null
+      },
+      "rivet": {
+        "exit": 1,
+        "ok": 0,
+        "err": 3,
+        "skip": 0,
+        "ignore": 0,
+        "exception": null
+      },
+      "matching_passes": 0
+    },
+    "unit/info-keysizes": {
+      "redis": {
+        "exit": 0,
+        "ok": 17,
+        "err": 0,
+        "skip": 0,
+        "ignore": 2,
+        "exception": null
+      },
+      "rivet": {
+        "exit": 1,
+        "ok": 0,
+        "err": 7,
+        "skip": 0,
+        "ignore": 0,
+        "exception": "Executing test client: ERR unsupported or immutable configuration parameter."
+      },
+      "matching_passes": 0
+    },
+    "unit/introspection": {
+      "redis": {
+        "exit": 0,
+        "ok": 39,
+        "err": 0,
+        "skip": 0,
+        "ignore": 17,
+        "exception": null
+      },
+      "rivet": {
+        "exit": 1,
+        "ok": 2,
+        "err": 3,
+        "skip": 0,
+        "ignore": 0,
+        "exception": "Executing test client: ERR unknown command."
+      },
+      "matching_passes": 2
+    },
+    "unit/introspection-2": {
+      "redis": {
+        "exit": 0,
+        "ok": 49,
+        "err": 0,
+        "skip": 0,
+        "ignore": 0,
+        "exception": null
+      },
+      "rivet": {
+        "exit": 1,
+        "ok": 1,
+        "err": 1,
+        "skip": 0,
+        "ignore": 0,
+        "exception": "Executing test client: ERR unknown command."
+      },
+      "matching_passes": 1
+    },
+    "unit/keyspace": {
+      "redis": {
+        "exit": 0,
+        "ok": 59,
+        "err": 0,
+        "skip": 0,
+        "ignore": 0,
+        "exception": null
+      },
+      "rivet": {
+        "exit": 1,
+        "ok": 8,
+        "err": 0,
+        "skip": 0,
+        "ignore": 0,
+        "exception": "Executing test client: ERR unknown command."
+      },
+      "matching_passes": 8
+    },
+    "unit/latency-monitor": {
+      "redis": {
+        "exit": 0,
+        "ok": 16,
+        "err": 0,
+        "skip": 0,
+        "ignore": 0,
+        "exception": null
+      },
+      "rivet": {
+        "exit": 1,
+        "ok": 6,
+        "err": 0,
+        "skip": 0,
+        "ignore": 0,
+        "exception": "Executing test client: ERR unknown command."
+      },
+      "matching_passes": 6
+    },
+    "unit/lazyfree": {
+      "redis": {
+        "exit": 0,
+        "ok": 9,
+        "err": 0,
+        "skip": 0,
+        "ignore": 1,
+        "exception": null
+      },
+      "rivet": {
+        "exit": 1,
+        "ok": 0,
+        "err": 0,
+        "skip": 0,
+        "ignore": 0,
+        "exception": "Executing test client: error writing \"sock6311170d99c0\": broken pipe."
+      },
+      "matching_passes": 0
+    },
+    "unit/limits": {
+      "redis": {
+        "exit": 0,
+        "ok": 0,
+        "err": 0,
+        "skip": 0,
+        "ignore": 1,
+        "exception": null
+      },
+      "rivet": {
+        "exit": 0,
+        "ok": 0,
+        "err": 0,
+        "skip": 0,
+        "ignore": 1,
+        "exception": null
+      },
+      "matching_passes": 0
+    },
+    "unit/maxmemory": {
+      "redis": {
+        "exit": 0,
+        "ok": 0,
+        "err": 0,
+        "skip": 0,
+        "ignore": 9,
+        "exception": null
+      },
+      "rivet": {
+        "exit": 0,
+        "ok": 0,
+        "err": 0,
+        "skip": 0,
+        "ignore": 9,
+        "exception": null
+      },
+      "matching_passes": 0
+    },
+    "unit/memefficiency": {
+      "redis": {
+        "exit": 0,
+        "ok": 0,
+        "err": 0,
+        "skip": 0,
+        "ignore": 3,
+        "exception": null
+      },
+      "rivet": {
+        "exit": 0,
+        "ok": 0,
+        "err": 0,
+        "skip": 0,
+        "ignore": 3,
+        "exception": null
+      },
+      "matching_passes": 0
+    },
+    "unit/multi": {
+      "redis": {
+        "exit": 0,
+        "ok": 60,
+        "err": 0,
+        "skip": 0,
+        "ignore": 3,
+        "exception": null
+      },
+      "rivet": {
+        "exit": 1,
+        "ok": 11,
+        "err": 1,
+        "skip": 0,
+        "ignore": 0,
+        "exception": "Executing test client: ERR unknown command."
+      },
+      "matching_passes": 11
+    },
+    "unit/networking": {
+      "redis": {
+        "exit": 0,
+        "ok": 0,
+        "err": 0,
+        "skip": 0,
+        "ignore": 4,
+        "exception": null
+      },
+      "rivet": {
+        "exit": 0,
+        "ok": 0,
+        "err": 0,
+        "skip": 0,
+        "ignore": 4,
+        "exception": null
+      },
+      "matching_passes": 0
+    },
+    "unit/obuf-limits": {
+      "redis": {
+        "exit": 0,
+        "ok": 0,
+        "err": 0,
+        "skip": 0,
+        "ignore": 1,
+        "exception": null
+      },
+      "rivet": {
+        "exit": 0,
+        "ok": 0,
+        "err": 0,
+        "skip": 0,
+        "ignore": 1,
+        "exception": null
+      },
+      "matching_passes": 0
+    },
+    "unit/oom-score-adj": {
+      "redis": {
+        "exit": 0,
+        "ok": 0,
+        "err": 0,
+        "skip": 0,
+        "ignore": 1,
+        "exception": null
+      },
+      "rivet": {
+        "exit": 0,
+        "ok": 0,
+        "err": 0,
+        "skip": 0,
+        "ignore": 1,
+        "exception": null
+      },
+      "matching_passes": 0
+    },
+    "unit/other": {
+      "redis": {
+        "exit": 0,
+        "ok": 25,
+        "err": 0,
+        "skip": 0,
+        "ignore": 6,
+        "exception": null
+      },
+      "rivet": {
+        "exit": 1,
+        "ok": 0,
+        "err": 0,
+        "skip": 0,
+        "ignore": 0,
+        "exception": "Executing test client: ERR wrong number of arguments for 'object' command."
+      },
+      "matching_passes": 0
+    },
+    "unit/pause": {
+      "redis": {
+        "exit": 0,
+        "ok": 18,
+        "err": 0,
+        "skip": 0,
+        "ignore": 1,
+        "exception": null
+      },
+      "rivet": {
+        "exit": 124,
+        "ok": 1,
+        "err": 1,
+        "skip": 0,
+        "ignore": 0,
+        "exception": null
+      },
+      "matching_passes": 1
+    },
+    "unit/printver": {
+      "redis": {
+        "exit": 0,
+        "ok": 0,
+        "err": 0,
+        "skip": 0,
+        "ignore": 0,
+        "exception": null
+      },
+      "rivet": {
+        "exit": 1,
+        "ok": 0,
+        "err": 0,
+        "skip": 0,
+        "ignore": 0,
+        "exception": "Executing test client: can't read \"version\": no such variable."
+      },
+      "matching_passes": 0
+    },
+    "unit/protocol": {
+      "redis": {
+        "exit": 0,
+        "ok": 27,
+        "err": 0,
+        "skip": 0,
+        "ignore": 0,
+        "exception": null
+      },
+      "rivet": {
+        "exit": 1,
+        "ok": 1,
+        "err": 0,
+        "skip": 0,
+        "ignore": 0,
+        "exception": "Executing test client: ERR Protocol error."
+      },
+      "matching_passes": 1
+    },
+    "unit/pubsub": {
+      "redis": {
+        "exit": 0,
+        "ok": 36,
+        "err": 0,
+        "skip": 0,
+        "ignore": 0,
+        "exception": null
+      },
+      "rivet": {
+        "exit": 1,
+        "ok": 10,
+        "err": 0,
+        "skip": 0,
+        "ignore": 0,
+        "exception": "Executing test client: ERR unknown CLIENT subcommand or invalid arguments."
+      },
+      "matching_passes": 10
+    },
+    "unit/pubsubshard": {
+      "redis": {
+        "exit": 0,
+        "ok": 0,
+        "err": 0,
+        "skip": 0,
+        "ignore": 2,
+        "exception": null
+      },
+      "rivet": {
+        "exit": 0,
+        "ok": 0,
+        "err": 0,
+        "skip": 0,
+        "ignore": 2,
+        "exception": null
+      },
+      "matching_passes": 0
+    },
+    "unit/querybuf": {
+      "redis": {
+        "exit": 0,
+        "ok": 4,
+        "err": 0,
+        "skip": 0,
+        "ignore": 0,
+        "exception": null
+      },
+      "rivet": {
+        "exit": 1,
+        "ok": 0,
+        "err": 0,
+        "skip": 0,
+        "ignore": 0,
+        "exception": "Executing test client: ERR unsupported or immutable configuration parameter."
+      },
+      "matching_passes": 0
+    },
+    "unit/quit": {
+      "redis": {
+        "exit": 0,
+        "ok": 3,
+        "err": 0,
+        "skip": 0,
+        "ignore": 0,
+        "exception": null
+      },
+      "rivet": {
+        "exit": 0,
+        "ok": 3,
+        "err": 0,
+        "skip": 0,
+        "ignore": 0,
+        "exception": null
+      },
+      "matching_passes": 3
+    },
+    "unit/replybufsize": {
+      "redis": {
+        "exit": 0,
+        "ok": 1,
+        "err": 0,
+        "skip": 0,
+        "ignore": 0,
+        "exception": null
+      },
+      "rivet": {
+        "exit": 1,
+        "ok": 0,
+        "err": 0,
+        "skip": 0,
+        "ignore": 0,
+        "exception": "Executing test client: ERR unknown command."
+      },
+      "matching_passes": 0
+    },
+    "unit/scan": {
+      "redis": {
+        "exit": 0,
+        "ok": 25,
+        "err": 0,
+        "skip": 0,
+        "ignore": 1,
+        "exception": null
+      },
+      "rivet": {
+        "exit": 1,
+        "ok": 4,
+        "err": 0,
+        "skip": 0,
+        "ignore": 0,
+        "exception": "Executing test client: ERR unknown command."
+      },
+      "matching_passes": 4
+    },
+    "unit/scripting": {
+      "redis": {
+        "exit": 0,
+        "ok": 307,
+        "err": 0,
+        "skip": 0,
+        "ignore": 22,
+        "exception": null
+      },
+      "rivet": {
+        "exit": 1,
+        "ok": 21,
+        "err": 0,
+        "skip": 0,
+        "ignore": 0,
+        "exception": "Executing test client: ERR wrong number of arguments for 'fcall' command."
+      },
+      "matching_passes": 21
+    },
+    "unit/shutdown": {
+      "redis": {
+        "exit": 0,
+        "ok": 0,
+        "err": 0,
+        "skip": 0,
+        "ignore": 4,
+        "exception": null
+      },
+      "rivet": {
+        "exit": 0,
+        "ok": 0,
+        "err": 0,
+        "skip": 0,
+        "ignore": 4,
+        "exception": null
+      },
+      "matching_passes": 0
+    },
+    "unit/slowlog": {
+      "redis": {
+        "exit": 0,
+        "ok": 18,
+        "err": 0,
+        "skip": 0,
+        "ignore": 0,
+        "exception": null
+      },
+      "rivet": {
+        "exit": 1,
+        "ok": 1,
+        "err": 0,
+        "skip": 0,
+        "ignore": 0,
+        "exception": "Executing test client: ERR unknown command."
+      },
+      "matching_passes": 1
+    },
+    "unit/sort": {
+      "redis": {
+        "exit": 0,
+        "ok": 54,
+        "err": 0,
+        "skip": 0,
+        "ignore": 1,
+        "exception": null
+      },
+      "rivet": {
+        "exit": 1,
+        "ok": 0,
+        "err": 0,
+        "skip": 0,
+        "ignore": 0,
+        "exception": "Executing test client: ERR unsupported or immutable configuration parameter."
+      },
+      "matching_passes": 0
+    },
+    "unit/tls": {
+      "redis": {
+        "exit": 0,
+        "ok": 0,
+        "err": 0,
+        "skip": 0,
+        "ignore": 0,
+        "exception": null
+      },
+      "rivet": {
+        "exit": 0,
+        "ok": 0,
+        "err": 0,
+        "skip": 0,
+        "ignore": 0,
+        "exception": null
+      },
+      "matching_passes": 0
+    },
+    "unit/tracking": {
+      "redis": {
+        "exit": 0,
+        "ok": 58,
+        "err": 0,
+        "skip": 0,
+        "ignore": 0,
+        "exception": null
+      },
+      "rivet": {
+        "exit": 1,
+        "ok": 5,
+        "err": 0,
+        "skip": 0,
+        "ignore": 0,
+        "exception": null
+      },
+      "matching_passes": 5
+    },
+    "unit/type/hash": {
+      "redis": {
+        "exit": 0,
+        "ok": 81,
+        "err": 0,
+        "skip": 0,
+        "ignore": 0,
+        "exception": null
+      },
+      "rivet": {
+        "exit": 1,
+        "ok": 0,
+        "err": 0,
+        "skip": 0,
+        "ignore": 0,
+        "exception": "Executing test client: ERR unsupported or immutable configuration parameter."
+      },
+      "matching_passes": 0
+    },
+    "unit/type/hash-field-expire": {
+      "redis": {
+        "exit": 0,
+        "ok": 0,
+        "err": 0,
+        "skip": 0,
+        "ignore": 3,
+        "exception": null
+      },
+      "rivet": {
+        "exit": 0,
+        "ok": 0,
+        "err": 0,
+        "skip": 0,
+        "ignore": 3,
+        "exception": null
+      },
+      "matching_passes": 0
+    },
+    "unit/type/incr": {
+      "redis": {
+        "exit": 0,
+        "ok": 33,
+        "err": 0,
+        "skip": 0,
+        "ignore": 0,
+        "exception": null
+      },
+      "rivet": {
+        "exit": 1,
+        "ok": 14,
+        "err": 0,
+        "skip": 0,
+        "ignore": 0,
+        "exception": "Executing test client: ERR syntax error."
+      },
+      "matching_passes": 14
+    },
+    "unit/type/list": {
+      "redis": {
+        "exit": 0,
+        "ok": 286,
+        "err": 0,
+        "skip": 0,
+        "ignore": 9,
+        "exception": null
+      },
+      "rivet": {
+        "exit": 1,
+        "ok": 0,
+        "err": 0,
+        "skip": 0,
+        "ignore": 0,
+        "exception": "Executing test client: ERR unsupported or immutable configuration parameter."
+      },
+      "matching_passes": 0
+    },
+    "unit/type/list-2": {
+      "redis": {
+        "exit": 0,
+        "ok": 2,
+        "err": 0,
+        "skip": 0,
+        "ignore": 0,
+        "exception": null
+      },
+      "rivet": {
+        "exit": 1,
+        "ok": 0,
+        "err": 0,
+        "skip": 0,
+        "ignore": 0,
+        "exception": "Executing test client: ERR unsupported or immutable configuration parameter."
+      },
+      "matching_passes": 0
+    },
+    "unit/type/list-3": {
+      "redis": {
+        "exit": 0,
+        "ok": 11,
+        "err": 0,
+        "skip": 0,
+        "ignore": 0,
+        "exception": null
+      },
+      "rivet": {
+        "exit": 1,
+        "ok": 0,
+        "err": 0,
+        "skip": 0,
+        "ignore": 0,
+        "exception": "Executing test client: ERR unsupported or immutable configuration parameter."
+      },
+      "matching_passes": 0
+    },
+    "unit/type/set": {
+      "redis": {
+        "exit": 1,
+        "ok": 107,
+        "err": 0,
+        "skip": 0,
+        "ignore": 0,
+        "exception": "Executing test client: key \"pid\" not known in dictionary."
+      },
+      "rivet": {
+        "exit": 1,
+        "ok": 0,
+        "err": 0,
+        "skip": 0,
+        "ignore": 0,
+        "exception": "Executing test client: ERR unsupported or immutable configuration parameter."
+      },
+      "matching_passes": 0
+    },
+    "unit/type/stream": {
+      "redis": {
+        "exit": 0,
+        "ok": 82,
+        "err": 0,
+        "skip": 0,
+        "ignore": 0,
+        "exception": null
+      },
+      "rivet": {
+        "exit": 1,
+        "ok": 12,
+        "err": 0,
+        "skip": 0,
+        "ignore": 0,
+        "exception": "Executing test client: ERR unsupported or immutable configuration parameter."
+      },
+      "matching_passes": 12
+    },
+    "unit/type/stream-cgroups": {
+      "redis": {
+        "exit": 0,
+        "ok": 62,
+        "err": 0,
+        "skip": 0,
+        "ignore": 4,
+        "exception": null
+      },
+      "rivet": {
+        "exit": 1,
+        "ok": 23,
+        "err": 2,
+        "skip": 0,
+        "ignore": 2,
+        "exception": "Executing test client: WRONGTYPE Operation against a key holding the wrong kind of value."
+      },
+      "matching_passes": 23
+    },
+    "unit/type/string": {
+      "redis": {
+        "exit": 0,
+        "ok": 82,
+        "err": 0,
+        "skip": 0,
+        "ignore": 0,
+        "exception": null
+      },
+      "rivet": {
+        "exit": 1,
+        "ok": 19,
+        "err": 1,
+        "skip": 0,
+        "ignore": 0,
+        "exception": "Executing test client: ERR unsupported or immutable configuration parameter."
+      },
+      "matching_passes": 19
+    },
+    "unit/type/zset": {
+      "redis": {
+        "exit": 0,
+        "ok": 324,
+        "err": 0,
+        "skip": 0,
+        "ignore": 0,
+        "exception": null
+      },
+      "rivet": {
+        "exit": 1,
+        "ok": 222,
+        "err": 0,
+        "skip": 0,
+        "ignore": 0,
+        "exception": "Executing test client: ERR unsupported or immutable configuration parameter."
+      },
+      "matching_passes": 222
+    },
+    "unit/wait": {
+      "redis": {
+        "exit": 0,
+        "ok": 0,
+        "err": 0,
+        "skip": 0,
+        "ignore": 3,
+        "exception": null
+      },
+      "rivet": {
+        "exit": 0,
+        "ok": 0,
+        "err": 0,
+        "skip": 0,
+        "ignore": 3,
+        "exception": null
+      },
+      "matching_passes": 0
+    }
+  },
+  "rivet_server_sha256": "8cf78ee1a9be8ea66930c1bf2a257a39c864c54b00008e4fb8467f71ee6dd03b"
+}

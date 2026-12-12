@@ -2,7 +2,7 @@
 
 ## Official Redis functional tests
 
-On optimized revision `9429519`, the stock Redis 8.0.4 Tcl runner produced **582 matches out of 2,288 reference passes (25.44%)** in 93 units. The same runner, fixture selection and 120-second timeout were used for both candidates. [Optimized per-unit results](tests/results/redis-8.0.4-9429519.json)
+The shipping RC2 Linux executable at `2d200d0` produced **582 matches out of 2,288 reference passes (25.44%)** in 93 units of the stock Redis 8.0.4 Tcl runner. The per-unit report includes the SHA-256 of the tested binary. The earlier optimized build at `9429519` returned the same counts using the same fixtures and 120-second unit timeout. [RC2 per-unit results](tests/results/redis-8.0.4-2d200d0.json) · [Earlier optimized build](tests/results/redis-8.0.4-9429519.json)
 
 The Redis 8.0.4 Tcl runner recorded **581 matching passes out of 2,287 reference passes (25.40%)** on RIVET revision `9a6b625`. The run included 93 of the 96 units in the upstream default suite. Each unit ran against a fresh stock Redis process and a fresh RIVET process. The comparison counted passing assertions with the same test name in the same unit on both servers. An early fixture failure on RIVET contributed zero for subsequent reference passes. [Per-unit results](tests/results/redis-8.0.4-9a6b625.json)
 
