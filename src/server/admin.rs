@@ -27,6 +27,7 @@ struct Settings {
     latency_ms: u64,
     latency_tracking: bool,
     notifications: String,
+    list: super::db::list::Limits,
     zset: super::db::sorted::Limits,
 }
 impl Default for Settings {
@@ -41,6 +42,7 @@ impl Default for Settings {
             latency_ms: 0,
             latency_tracking: true,
             notifications: String::new(),
+            list: Default::default(),
             zset: Default::default(),
         }
     }
@@ -95,6 +97,14 @@ impl Settings {
             return Ok(());
         }
         let val = integer(raw)?;
+        if eq(name, b"list-max-listpack-size") || eq(name, b"list-max-ziplist-size") {
+            self.list.fill = i32::try_from(val).map_err(|_| SYNTAX)?;
+            return Ok(());
+        }
+        if eq(name, b"list-compress-depth") {
+            self.list.depth = u32::try_from(val).map_err(|_| SYNTAX)?;
+            return Ok(());
+        }
         if eq(name, b"zset-max-listpack-entries") || eq(name, b"zset-max-ziplist-entries") {
             self.zset.entries = usize::try_from(val).map_err(|_| SYNTAX)?;
         } else if eq(name, b"zset-max-listpack-value") || eq(name, b"zset-max-ziplist-value") {
@@ -110,7 +120,7 @@ impl Settings {
         }
         Ok(())
     }
-    fn values(&self) -> [(&'static str, String); 10] {
+    fn values(&self) -> [(&'static str, String); 12] {
         [
             (
                 "save",
@@ -125,6 +135,8 @@ impl Settings {
                 if self.latency_tracking { "yes" } else { "no" }.to_owned(),
             ),
             ("notify-keyspace-events", self.notifications.clone()),
+            ("list-max-listpack-size", self.list.fill.to_string()),
+            ("list-compress-depth", self.list.depth.to_string()),
             ("zset-max-listpack-entries", self.zset.entries.to_string()),
             ("zset-max-listpack-value", self.zset.value.to_string()),
             ("maxmemory", self.memory.to_string()),
@@ -682,6 +694,8 @@ impl Engine {
     }
     pub(super) fn apply_zset_limits(&mut self) {
         for db in &mut self.dbs {
+            db.list_limits.fill = self.admin.settings.list.fill;
+            db.list_limits.depth = self.admin.settings.list.depth;
             db.zset_limits = self.admin.settings.zset;
         }
     }
@@ -696,6 +710,10 @@ impl Engine {
                     (
                         "zset-max-ziplist-value",
                         self.admin.settings.zset.value.to_string(),
+                    ),
+                    (
+                        "list-max-ziplist-size",
+                        self.admin.settings.list.fill.to_string(),
                     ),
                     ("databases", "16".into()),
                     ("port", self.admin.port.to_string()),

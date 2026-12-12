@@ -342,6 +342,7 @@ impl Local {
         }
         let now = home.now();
         let mut scratch = Db::new(home.dbs[0].data.capacity, self.state.epoch.clone());
+        scratch.list_limits = home.dbs[0].list_limits;
         scratch.zset_limits = home.dbs[0].zset_limits;
         if engines.iter().any(|e| {
             commands

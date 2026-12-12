@@ -21,6 +21,43 @@ const ERROR: &str = "ERR SSD tier read failed";
 pub(super) enum Blob {
     Heap(Bytes),
     Disk(Arc<Record>),
+    Runs(Arc<Runs>),
+}
+
+// Interior list values only. Encoded bytes never cross the storage boundary.
+pub(super) struct Runs {
+    len: usize,
+    data: Box<[u8]>,
+}
+
+impl Runs {
+    fn new(input: &[u8]) -> Option<Self> {
+        if input.len() < 64 {
+            return None;
+        }
+        let mut data = Vec::new();
+        let mut rest = input;
+        while let Some(&byte) = rest.first() {
+            let len = rest.iter().take(255).take_while(|&&b| b == byte).count();
+            data.extend_from_slice(&[len as u8, byte]);
+            if data.len() + 32 >= input.len() {
+                return None;
+            }
+            rest = &rest[len..];
+        }
+        Some(Self {
+            len: input.len(),
+            data: data.into_boxed_slice(),
+        })
+    }
+
+    fn bytes(&self) -> Bytes {
+        let mut bytes = Vec::with_capacity(self.len);
+        for pair in self.data.chunks_exact(2) {
+            bytes.resize(bytes.len() + usize::from(pair[0]), pair[1]);
+        }
+        bytes.into()
+    }
 }
 
 impl From<Bytes> for Blob {
@@ -29,8 +66,24 @@ impl From<Bytes> for Blob {
     }
 }
 impl Blob {
+    pub fn compress(&mut self) {
+        if let Self::Heap(bytes) = self
+            && let Some(runs) = Runs::new(bytes)
+        {
+            *self = Self::Runs(Arc::new(runs));
+        }
+    }
+    pub fn expand(&mut self) {
+        if let Self::Runs(runs) = self {
+            *self = Self::Heap(runs.bytes());
+        }
+    }
     pub fn same(&self, other: &Self) -> bool {
         match (self, other) {
+            (Self::Runs(a), Self::Runs(b)) => Arc::ptr_eq(a, b) || a.data == b.data,
+            (Self::Runs(a), b) | (b, Self::Runs(a)) => {
+                a.len == b.len() && Self::Heap(a.bytes()).same(b)
+            }
             (Self::Disk(a), Self::Disk(b)) => {
                 Arc::ptr_eq(a, b) || a.len == b.len && a.hash == b.hash
             }
@@ -50,11 +103,13 @@ impl Blob {
         match self {
             Self::Heap(v) => v.len(),
             Self::Disk(r) => r.len,
+            Self::Runs(r) => r.len,
         }
     }
     fn materialize(&self, cache: bool) -> io::Result<Bytes> {
         match self {
             Self::Heap(v) => Ok(v.clone()),
+            Self::Runs(r) => Ok(r.bytes()),
             Self::Disk(r) => r.read(cache).inspect_err(|_| {
                 r.tier.read_errors.fetch_add(1, Relaxed);
             }),

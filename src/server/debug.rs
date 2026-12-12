@@ -12,6 +12,17 @@ impl Engine {
             return Err("ERR DEBUG command not allowed");
         }
         match args {
+            [cmd, raw] if eq(cmd, b"QUICKLIST-PACKED-THRESHOLD") => {
+                let amount = raw
+                    .strip_suffix(b"b")
+                    .or_else(|| raw.strip_suffix(b"B"))
+                    .unwrap_or(raw);
+                let limit = u32::try_from(super::integer(amount)?).map_err(|_| SYNTAX)?;
+                for db in &mut self.dbs {
+                    db.list_limits.plain = limit;
+                }
+                Ok(Reply::ok())
+            }
             [cmd, state] if eq(cmd, b"SET-ACTIVE-EXPIRE") => {
                 self.active_expire = match state.as_ref() {
                     b"0" => false,

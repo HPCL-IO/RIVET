@@ -1,3 +1,5 @@
+mod storage;
+pub(in crate::server) use storage::{Limits, Stored};
 use super::pop::{Take, blocking, request};
 use super::{
     ARITY, Db, INTEGER, Object, Op, Reply, Result, SYNTAX, WRONG, collection, eq, integer, optional,
@@ -61,7 +63,7 @@ fn pop_many(list: &mut Vector<Blob>, end: End, count: usize) -> Result<Reply> {
 impl Db {
     fn list(&self, key: &Bytes) -> Result<Vector<Blob>> {
         match self.get(key) {
-            Some(Object::List(list)) => Ok((**list).clone()),
+            Some(Object::List(list)) => Ok((***list).clone()),
             None => Ok(Vector::new()),
             _ => Err(WRONG),
         }

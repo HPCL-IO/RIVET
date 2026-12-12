@@ -45,7 +45,7 @@ pub(super) enum Object {
     String(super::tier::Blob),
     Hash(HashFields),
     Set(Members),
-    List(Arc<imbl::Vector<super::tier::Blob>>),
+    List(Arc<list::Stored>),
     Sorted(sorted::StoredSet),
     Stream(Box<stream::Stream>),
     HashWithExpiry(Box<field_expiry::FieldHash>),
@@ -79,7 +79,7 @@ impl Object {
         1
     }
     pub(super) fn list(value: imbl::Vector<super::tier::Blob>) -> Self {
-        Self::List(Arc::new(value))
+        Self::List(Arc::new(value.into()))
     }
     pub(super) fn string(value: Bytes) -> Self {
         Self::String(value.into())
@@ -96,7 +96,7 @@ impl Object {
             Self::Hash(h) => h.encoding(),
             Self::HashWithExpiry(h) => h.values.encoding(),
             Self::Set(s) => s.encoding(),
-            Self::List(_) => "vector",
+            Self::List(list) => list.encoding(),
             Self::Sorted(set) => set.encoding(),
             Self::Stream(_) => "tree",
             Self::Crdt(_) => "crdt",
@@ -160,6 +160,7 @@ impl StringPair for &[Bytes; 2] {
 }
 
 pub(super) struct Db {
+    pub(in crate::server) list_limits: list::Limits,
     pub(in crate::server) zset_limits: sorted::Limits,
     pub(super) tier: Option<Arc<super::tier::Tier>>,
     epoch: Bytes,
@@ -292,6 +293,7 @@ impl Db {
     }
     pub fn new(capacity: usize, epoch: Bytes) -> Self {
         Self {
+            list_limits: Default::default(),
             zset_limits: Default::default(),
             epoch,
             feed: None,
@@ -417,6 +419,13 @@ impl Db {
                 }
                 _ => {}
             }
+        }
+        if let Object::List(items) = &mut v {
+            let previous = match self.get(k) {
+                Some(Object::List(old)) => Some(old.as_ref()),
+                _ => None,
+            };
+            Arc::make_mut(items).prepare(self.list_limits, previous);
         }
         let hash = self.data.entries.hash(k);
         self.prepare_change(k, hash, Some(&v), until, fields);

@@ -45,6 +45,10 @@ impl Builder {
     }
 
     pub(super) fn string(&mut self, data: &[u8]) -> io::Result<()> {
+        self.string_range(data).map(drop)
+    }
+
+    pub(super) fn string_range(&mut self, data: &[u8]) -> io::Result<std::ops::Range<usize>> {
         let start = self.bytes.len();
         match data.len() {
             n @ 0..64 => self.bytes.push(128 | n as u8),
@@ -57,9 +61,10 @@ impl Builder {
                     .extend_from_slice(&u32::try_from(n).map_err(io::Error::other)?.to_le_bytes());
             }
         }
+        let offset = self.bytes.len();
         self.bytes.extend_from_slice(data);
         self.back(start);
-        Ok(())
+        Ok(offset..offset + data.len())
     }
     pub(super) fn finish(mut self) -> io::Result<Vec<u8>> {
         self.bytes.push(255);
