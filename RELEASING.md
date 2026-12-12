@@ -4,7 +4,7 @@ Build Windows and Linux from the same committed revision. Use the Rust version i
 
 ## Windows x64
 
-Run from the repository root in PowerShell with the x64 MSVC toolchain. The following flags map the Rust and native dependency build paths to stable names and omit the linker host directory from PE debug records.
+Run from the repository root in PowerShell 7 with the x64 MSVC toolchain. The following flags map the Rust and native dependency build paths to stable names and omit the linker host directory from PE debug records.
 
 ```powershell
 $source = (Get-Location).Path
