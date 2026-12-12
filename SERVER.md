@@ -264,10 +264,10 @@ Release measurements on Windows x64, Intel Core i9-10900KF, loopback TCP, with s
 
 | Operation | Pipeline depth | RESP2 ops/s | RVT/1 ops/s | RESP2 p99 per batch | RVT/1 p99 per batch |
 |---|---:|---:|---:|---:|---:|
-| SET | 1 | 36,803 | 37,343 | 68.1 Ãƒâ€šÃ‚Âµs | 77.8 Ãƒâ€šÃ‚Âµs |
-| GET | 1 | 36,922 | 37,819 | 63.3 Ãƒâ€šÃ‚Âµs | 59.8 Ãƒâ€šÃ‚Âµs |
-| SET | 64 | 882,609 | 995,367 | 124.9 Ãƒâ€šÃ‚Âµs | 119.8 Ãƒâ€šÃ‚Âµs |
-| GET | 64 | 1,209,547 | 1,396,497 | 106.6 Ãƒâ€šÃ‚Âµs | 101.2 Ãƒâ€šÃ‚Âµs |
+| SET | 1 | 36,803 | 37,343 | 68.1 ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Âµs | 77.8 ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Âµs |
+| GET | 1 | 36,922 | 37,819 | 63.3 ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Âµs | 59.8 ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Âµs |
+| SET | 64 | 882,609 | 995,367 | 124.9 ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Âµs | 119.8 ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Âµs |
+| GET | 64 | 1,209,547 | 1,396,497 | 106.6 ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Âµs | 101.2 ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Âµs |
 
 Both listeners used the same RIVET release engine. Redis 7.2.11 served as the independent reference for compatibility and bidirectional migration.
 ### Standalone server comparison
@@ -300,3 +300,17 @@ Configure `maxmemory` in bytes and `maxmemory-policy` with CONFIG SET. A zero bu
 Supported policies are `noeviction`, `allkeys-lru`, `allkeys-lfu`, `allkeys-random`, `volatile-lru`, `volatile-lfu`, `volatile-random` and `volatile-ttl`. The server ranks all eligible keys when it needs space. A command's changed keys are protected. An allocation that cannot fit returns OOM and restores its writes and candidate evictions. LFU uses unsampled reference counts for the running process. Activity counters restart with the process.
 
 Use `OBJECT FREQ key`, `OBJECT IDLETIME key`, `OBJECT ENCODING key`, `RVHOTKEYS count` and `RVBIGKEYS count` to inspect key activity and size. The last two return key/value pairs in descending rank.
+### Change-data capture
+
+`tools/cdc.py` sends a consistent filtered snapshot followed by committed key revisions. It writes its cursor to SQLite only after the destination acknowledges the batch. Every event has a stable ID. A delivery repeated after a failure has the same ID. Consumers apply a snapshot between its begin and end records as a replacement of the selected key range. A gap stops the worker. Use `--resnapshot` to accept a new snapshot after retention loss or an epoch change. Each checkpoint belongs to one source, filter and destination.
+
+Set `RIVET_CDC_TARGET` to the destination and run `python tools/cdc.py webhook --source cache-west --checkpoint west.sqlite --pattern 'cache:*'`. Use `--host`, `--port` and `--db` to select the RIVET source. Set `RIVET_CDC_PASSWORD` and pass `--user` for authentication. TLS connections accept `--tls`, `--ca`, `--cert` and `--key`. Run the worker under a service supervisor for automatic restart.
+
+| Destination | Destination confirmation | Python dependency |
+|---|---|---|
+| webhook | HTTP 2xx. The request carries an Idempotency-Key header. An optional bearer token comes from RIVET_CDC_BEARER. | Standard library |
+| postgres | The insertion into rivet_changes commits. A primary key deduplicates retried event IDs. | psycopg[binary] |
+| kafka | All in-sync replicas acknowledge an idempotent producer. Events from the same source use the same partition key. Set --topic and optionally RIVET_CDC_KAFKA_CONFIG for client authentication. | confluent-kafka |
+| nats | JetStream acknowledges each message with its event ID in Nats-Msg-Id. Create a stream covering --topic before starting. | nats-py |
+
+Changes contain binary-safe post-images or deletion records. Resume depends on the source ring capacity and polling rate. With an independent durable sink, previously delivered events survive source-ring rollover. Run `python tests/verify_cdc.py --server <binary> --sink <destination>` to exercise each sink on loopback.
