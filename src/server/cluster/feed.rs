@@ -11,15 +11,15 @@ const MAX_BYTES: usize = 32 << 20;
 const MAX_BATCHES: usize = 8192;
 
 fn store(db: &mut Db, key: Bytes, value: Bytes) {
-    db.store(&key, Object::String(value), None);
+    db.store(&key, Object::string(value), None);
 }
 
-fn value<'a>(db: &'a Db, key: &[u8]) -> io::Result<Option<&'a Bytes>> {
+fn value(db: &Db, key: &[u8]) -> io::Result<Option<Bytes>> {
     db.data
         .entries
         .get(key)
         .map(|e| match &e.value {
-            Object::String(bytes) => Ok(bytes),
+            Object::String(bytes) => bytes.read().map_err(io::Error::other),
             _ => Err(io::Error::other("invalid cluster feed metadata type")),
         })
         .transpose()
@@ -77,15 +77,15 @@ pub(super) fn restore(nodes: &[Node]) -> io::Result<(Bytes, u64)> {
         if let Some(id) = value(db, EPOCH)? {
             if id.len() != 32
                 || !id.iter().all(u8::is_ascii_hexdigit)
-                || epoch.as_ref().is_some_and(|old| old != id)
+                || epoch.as_ref().is_some_and(|old| old != &id)
             {
                 return Err(io::Error::other("cluster shard history epoch mismatch"));
             }
-            epoch = Some(id.clone());
+            epoch = Some(id);
         }
         let mut history = History::default();
         if let Some(raw) = value(db, FLOOR)? {
-            history.dropped = number(raw)?;
+            history.dropped = number(&raw)?;
         }
         let mut batches = Vec::new();
         for (key, entry) in &db.data.entries {
@@ -96,12 +96,13 @@ pub(super) fn restore(nodes: &[Node]) -> io::Result<(Bytes, u64)> {
             let Object::String(bytes) = &entry.value else {
                 return Err(io::Error::other("invalid cluster batch"));
             };
+            let bytes = bytes.read().map_err(io::Error::other)?;
             if rev <= history.dropped || !used.insert(rev) {
                 return Err(io::Error::other("inconsistent cluster revision"));
             }
-            decode(bytes)?;
+            decode(&bytes)?;
             history.bytes += bytes.len();
-            batches.push((rev, bytes.clone()));
+            batches.push((rev, bytes));
         }
         if history.bytes > MAX_BYTES || batches.len() > MAX_BATCHES {
             return Err(io::Error::other("cluster history exceeds retention limit"));
