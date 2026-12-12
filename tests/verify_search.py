@@ -73,7 +73,16 @@ def compare(client, ref, prefix):
             assert x == y, (args, x, y)
             count += 1
 
+        def ready(endpoint):
+            info = endpoint("FT.INFO", index)
+            if not isinstance(info, dict):
+                info = dict(zip(info[::2], info[1::2], strict=True))
+            return int(info[b"indexing"]) == 0 and int(info[b"num_docs"]) == 0
+
         same("FT.CREATE", index, *spec)
+        # Keep initial scans of the shared Redis keyspace separate from
+        # insertions. A concurrent scan can affect document frequencies.
+        wait_for(lambda: ready(a) and ready(b))
         for i in range(24):
             same(
                 "HSET",
@@ -204,6 +213,7 @@ def compare(client, ref, prefix):
             "tags",
             "TAG",
         )
+        wait_for(lambda: ready(a) and ready(b))
         for i in range(5):
             same(
                 "JSON.SET",
