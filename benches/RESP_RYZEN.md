@@ -1,0 +1,74 @@
+# Ryzen 9 7945HX standalone RESP benchmarks
+
+The success criterion was set before testing any candidate. In each of the six combinations of command and pipeline depth, a candidate must reach at least 120% of the highest competing median requests per second, on the same resources. The latency and sample ranges are reported separately.
+
+## Host and workload
+
+The benchmark ran on a 16-core, 32-thread AMD Ryzen 9 7945HX with 63.2 GiB of system RAM, Windows 11 Pro build 26300, the Turbo power plan, and Ubuntu 22.04.3 under WSL2. Linux reported kernel 6.18.58.1-microsoft-standard-WSL2. Each fresh server was pinned to logical CPU 4. The one-thread client was pinned to CPU 6. The guest reports distinct core IDs 2 and 3 and SMT sibling pairs 4–5 and 6–7. Hyper-V schedules the guest processors on the shared machine.
+
+Every server had an 8 GiB virtual address-space ceiling and ran in a private working directory with loopback-only ports. RIVET used its default Tokio TCP backend and in-memory state. Redis and Valkey disabled snapshots and AOF. Dragonfly used one proactor, epoll and a 256 MiB data budget. Every workload used eight connections. The large keyspace and values at P1 test a different workload from P16 and P64.
+
+The driver rotated the server order, warmed each keyspace with SET, and checked that at least 99% of keys existed before starting separate SET and GET invocations. Requests/s, p99 and CPU values below are medians of the runs. CPU percentages use the measured process user and kernel seconds divided by elapsed time. At depth one, p99 describes individual round trips. Redis Benchmark attributes the time to the first readable reply of a pipelined batch to all replies in that batch. [Driver](../tools/compare_linux_processes.py) · [Redis Benchmark timing](PROFILING.md#throughput-and-latency)
+
+## RC2 baseline at depth 16
+
+Each of 5 rounds used 1,000,000 requests per command per server, 1,024 keys, 64-byte values and 100,000 warm-up writes. [Individual samples](results/ryzen-7945hx/baseline-single-p16.json)
+
+| Server | SET/s [min–max] | SET p99 (ms) | SET CPU server/client | GET/s [min–max] | GET p99 (ms) | GET CPU server/client |
+|---|---:|---:|---:|---:|---:|---:|
+| RIVET RC2 | 473,261 [464,468–484,731] | 0.455 | 74% / 54% | 565,931 [550,964–581,734] | 0.375 | 63% / 54% |
+| Redis 8.10.5 | 478,698 [469,484–491,159] | 0.463 | 65% / 50% | 517,598 [491,884–544,366] | 0.463 | 49% / 46% |
+| Valkey 9.0.1 | 471,921 [463,177–495,050] | 0.471 | 67% / 49% | 493,340 [470,588–503,271] | 0.479 | 50% / 44% |
+| Dragonfly 1.34.1 | 350,631 [348,068–370,233] | 0.791 | 77% / 37% | 364,034 [361,664–406,009] | 0.719 | 71% / 35% |
+
+For SET, Redis 8.10.5 set the peer reference at 478,698/s. RC2 reached 98.9% of that rate and the 120% threshold is 574,438/s. For GET, Redis 8.10.5 set the peer reference at 517,598/s. RC2 reached 109.3% of that rate and the 120% threshold is 621,118/s.
+
+## RC2 baseline at depth 1
+
+Each of 3 rounds used 200,000 requests per command per server, 65,536 keys, 256-byte values and 786,432 warm-up writes. [Individual samples](results/ryzen-7945hx/baseline-single-p1.json)
+
+| Server | SET/s [min–max] | SET p99 (ms) | SET CPU server/client | GET/s [min–max] | GET p99 (ms) | GET CPU server/client |
+|---|---:|---:|---:|---:|---:|---:|
+| RIVET RC2 | 38,760 [37,453–40,104] | 0.343 | 49% / 52% | 37,030 [36,331–38,380] | 0.367 | 46% / 50% |
+| Redis 8.10.5 | 37,573 [37,078–38,073] | 0.367 | 43% / 48% | 33,693 [33,659–38,895] | 0.391 | 39% / 45% |
+| Valkey 9.0.1 | 35,304 [35,261–35,900] | 0.391 | 40% / 46% | 34,704 [33,789–35,461] | 0.391 | 40% / 46% |
+| Dragonfly 1.34.1 | 37,693 [37,411–37,929] | 0.343 | 51% / 50% | 37,425 [36,778–40,112] | 0.359 | 51% / 50% |
+
+For SET, Dragonfly 1.34.1 set the peer reference at 37,693/s. RC2 reached 102.8% of that rate and the 120% threshold is 45,232/s. For GET, Dragonfly 1.34.1 set the peer reference at 37,425/s. RC2 reached 98.9% of that rate and the 120% threshold is 44,910/s.
+
+## RC2 baseline at depth 64
+
+Each of 3 rounds used 500,000 requests per command per server, 1,024 keys, 64-byte values and 100,000 warm-up writes. [Individual samples](results/ryzen-7945hx/baseline-single-p64.json)
+
+| Server | SET/s [min–max] | SET p99 (ms) | SET CPU server/client | GET/s [min–max] | GET p99 (ms) | GET CPU server/client |
+|---|---:|---:|---:|---:|---:|---:|
+| RIVET RC2 | 1,086,956 [1,063,898–1,089,394] | 0.815 | 92% / 58% | 1,250,080 [1,176,470–1,269,036] | 0.671 | 80% / 63% |
+| Redis 8.10.5 | 1,237,703 [1,237,703–1,282,133] | 0.759 | 83% / 46% | 1,315,874 [1,282,126–1,329,808] | 0.647 | 73% / 58% |
+| Valkey 9.0.1 | 1,184,910 [1,152,148–1,210,731] | 0.823 | 84% / 44% | 1,256,354 [1,184,853–1,298,784] | 0.743 | 77% / 57% |
+| Dragonfly 1.34.1 | 615,046 [608,311–668,492] | 1.519 | 83% / 21% | 846,078 [819,715–860,630] | 1.159 | 93% / 42% |
+
+For SET, Redis 8.10.5 set the peer reference at 1,237,703/s. RC2 reached 87.8% of that rate and the 120% threshold is 1,485,243/s. For GET, Redis 8.10.5 set the peer reference at 1,315,874/s. RC2 reached 95.0% of that rate and the 120% threshold is 1,579,048/s.
+
+## Release binaries
+
+The RC2 executable came from the distributed static Linux archive. The Redis server and client and the Dragonfly server came from their release images, with each image's own dynamic loader and libraries. Redis reports jemalloc 5.3.0. The Valkey 9.0.1 source release was compiled on the benchmark machine with GCC 11.4.0 and the default optimized settings, including -O3 and link-time optimization. Valkey reports jemalloc 5.3.0. The raw data records every executable digest.
+
+| Component | SHA-256 |
+|---|---|
+| RIVET RC2 | 8cf78ee1a9be8ea66930c1bf2a257a39c864c54b00008e4fb8467f71ee6dd03b |
+| Redis 8.10.5 | 8bb38368206b9df093fd7ca60c374520e20295e467a91770e767c3995fdd3ade |
+| Valkey 9.0.1 | d35625b8f256e4000f291d9d7cf536f7651086d1c6ef11c3013571dadd7d9466 |
+| Dragonfly 1.34.1 | c9840878dce84a84db686b305247ab65860be104ebae19cc070ba0bfcce63d03 |
+| Redis Benchmark 8.10.5 | cd39e34d2a2536cb936ae238bad64bec63de99644ce44290b41ebf273abc083d |
+
+Redis image manifest 3a29772e64ac98933105f5b3f1f4cdab33be5b071c8c776531ff51ea4b36b293. Dragonfly image manifest 91eb68dcd088338c27c22a534bad9002f258c413401acf8f35d4afff197bc5e8. The Valkey source tarball from the 9.0.1 tag had SHA-256 9cfbc5f32a2a6058ee0f8c532b9c4d24167cc49d719f091dd75f1bb8353a1fc5.
+
+## Reproduction
+
+Put each peer executable in its own directory under bin. When a peer needs a bundled loader, put ld-linux-x86-64.so.2 and its shared libraries under lib in the same directory. The driver expects the Redis tools in redis/bin and Dragonfly in dragonfly/bin. Choose the optimized Valkey directory with --valkey-package. Put the archived RIVET server in the runtime root. Run the following from the project root for a five-round P16 comparison.
+
+~~~sh
+python3 tools/compare_linux_processes.py --runtime /tmp/resp-runtime --rivet RC2=rivet-rc2 \
+  --valkey-package valkey-optimized --server-cpus 4 --client-cpus 6 --threads 1 \
+  --connections 8 --pipeline 16 --keys 1024 --value-bytes 64 --requests 1000000 --rounds 5 --out p16.json
+~~~
