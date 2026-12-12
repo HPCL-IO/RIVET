@@ -203,7 +203,9 @@ def verify(exe):
                 assert token == new0[0]
                 assert rows == [(new0[1], 1, (new0, new2)[i % 2][2]) for i in range(count)]
                 reads[-1] = item(1, keys[2], expected=key2)
-                assert native.request(coordinated(count, *reads))[1] == (count - 1, 3)
+                assert native.request(coordinated(count, *reads))[1] == (0, 1)
+                stale = coordinated(count, *reads, epoch=new0[0])
+                assert native.request(stale)[1] == (count - 1, 3)
         assert clients[0].execute_command("RVCLUSTER", "CURSOR") == new0[:2]
         for client in clients:
             client.execute_command(
