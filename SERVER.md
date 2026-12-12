@@ -20,6 +20,8 @@ On PowerShell use `.\rivet-server.exe` and `.\rivet-cli.exe`. Build from source 
 | RIVET_NATIVE_BIND | 127.0.0.1:6380 | RVT/1 socket address |
 | RIVET_PASSWORD_FILE | unset | Path to a shared password file. Trailing line breaks are removed. Takes precedence over RIVET_PASSWORD. |
 | RIVET_PASSWORD | unset | Shared default-user password, also supported by the native CLI |
+| RIVET_ACL_FILE | unset | Existing Redis-style user rules file. It supplies the default and named accounts when configured. |
+| RIVET_AUDIT_LOG | unset | Append-only JSON Lines file for administrator requests and permission denials on those operations. |
 | RIVET_RING_CAPACITY | 4096 | Retained mutations per logical database |
 | RIVET_MAX_CLIENTS | 4096 | Concurrent connections across both ports |
 | RIVET_SNAPSHOT | unset | File for data, types and absolute TTLs. Its parent directory must exist and be writable. |
@@ -29,6 +31,22 @@ On PowerShell use `.\rivet-server.exe` and `.\rivet-cli.exe`. Build from source 
 | RIVET_TLS_CLIENT_CA | unset | PEM trust anchors for mandatory client certificate authentication |
 
 To serve other machines, bind the listeners to a private interface and set a password. Enable TLS for encrypted connections across the network.
+
+### Users, permissions and auditing
+
+Use `AUTH username password` or `HELLO 3 AUTH username password` to authenticate. The default user takes its password from `RIVET_PASSWORD_FILE` or `RIVET_PASSWORD` unless an ACL file supplies its rules. Public listeners require a protected or disabled default user at startup.
+
+An ACL file begins each user declaration with `user <username>`. Put a SHA-256 password digest after `#`. For example, the following declaration grants the inventory account read access to matching keys and publish access to matching channels. Replace `<sha256>` with its 64 hexadecimal digits.
+
+~~~text
+user inventory on #<sha256> +get +mget +ping +publish ~stock:* &updates:*
+~~~
+
+Include a `default` account in the file. Apply live changes with `ACL SETUSER` and persist them with `ACL SAVE`. `ACL LOAD` validates the entire file before activating it. `ACL LIST` and `ACL GETUSER` show password digests. Use `ACL USERS`, `ACL WHOAMI`, `ACL GENPASS`, `ACL CAT`, `ACL DRYRUN` and `ACL DELUSER` to inspect and manage users.
+
+Command rules accept categories such as `+@read`, explicit commands, and subcommands such as `+client|id`. Prefix a key pattern with `%R~` or `%W~` for read or write access. Each parenthesized selector can specify an independent combination of commands, keys and channels. Pattern subscriptions require an explicitly permitted pattern or `&*`. Whole-database scans and change feeds require access to the whole keyspace. Transactions recheck queued commands before execution. Scripts and function callbacks use the caller's permissions for each data command.
+
+`ACL LOG` retains the 128 latest permission denials and authentication failures. `ACL LOG RESET` clears them. `RIVET_AUDIT_LOG` records admission decisions for administrator requests with a timestamp, user, client address, client ID and command name. The recorded fields omit arguments and credentials. A log write failure rejects the administrator request.
 
 ### TLS and client certificates
 
@@ -240,6 +258,7 @@ python tests/verify_streams.py --server target/release/rivet-server --reference-
 python tests/verify_field_expiry.py --server target/release/rivet-server --reference-port 16379
 python tests/verify_functions.py --server target/release/rivet-server --disposable-redis-port 16379
 python tests/verify_elements.py --server target/release/rivet-server --cli target/release/rivet-cli
+python tests/verify_acl.py --server target/release/rivet-server --disposable-redis-port 16379
 ~~~
 
 The migration test requires a **disposable** Redis 7+ on loopback, with empty databases 13 and 14. The network test runs two LiveKit nodes, a RIVET instance and clients on temporary local ports, and verifies the room lifecycle through both nodes.

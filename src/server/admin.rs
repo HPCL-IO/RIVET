@@ -151,7 +151,7 @@ impl Admin {
         })
     }
     pub fn begin(&mut self, s: &Session, r: &Request, now: i64) -> Option<Sample> {
-        if !s.authed || matches!(r.op, Op::Auth | Op::Hello) {
+        if !s.authed || matches!(r.op, Op::Auth | Op::Hello | Op::Acl) {
             return None;
         }
         self.commands = self.commands.saturating_add(1);

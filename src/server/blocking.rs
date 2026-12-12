@@ -54,6 +54,9 @@ impl Blocked {
     pub fn has_ready(&self) -> bool {
         !self.ready.is_empty()
     }
+    pub fn contains(&self, id: u64) -> bool {
+        self.clients.contains_key(&id)
+    }
     pub fn len(&self) -> usize {
         self.clients.len()
     }

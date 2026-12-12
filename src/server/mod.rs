@@ -1,3 +1,4 @@
+mod acl;
 mod admin;
 mod blocking;
 mod db;
@@ -44,7 +45,7 @@ struct Engine {
     scripts: HashMap<Bytes, Bytes>,
     script_bytes: usize,
     hub: Hub,
-    password: Option<Bytes>,
+    acl: Arc<acl::Registry>,
     snapshot: Option<PathBuf>,
     snapshot_lock: Option<std::fs::File>,
     snapshot_job: Option<persist::SnapshotJob>,
@@ -64,6 +65,22 @@ struct Engine {
 }
 impl Engine {
     fn new(cfg: &Config) -> std::io::Result<Self> {
+        for path in [&cfg.acl_file, &cfg.audit_log].into_iter().flatten() {
+            for other in [
+                &cfg.snapshot,
+                &cfg.journal,
+                &cfg.config_file,
+                &cfg.storage_key_file,
+            ]
+            .into_iter()
+            .flatten()
+            {
+                persist::separate(path, other)?;
+            }
+        }
+        if let (Some(acl), Some(audit)) = (&cfg.acl_file, &cfg.audit_log) {
+            persist::separate(acl, audit)?;
+        }
         if let Some(path) = &cfg.config_file {
             for other in [&cfg.snapshot, &cfg.journal].into_iter().flatten() {
                 persist::separate(path, other)?;
@@ -106,7 +123,7 @@ impl Engine {
             scripts: HashMap::new(),
             script_bytes: 0,
             hub: Hub::default(),
-            password: cfg.password.clone(),
+            acl: Arc::new(acl::Registry::new(cfg)?),
             snapshot: cfg.snapshot.clone(),
             snapshot_lock: cfg.snapshot.as_deref().map(persist::lock).transpose()?,
             snapshot_job: None,
@@ -194,12 +211,8 @@ impl Engine {
                 Reply::Bulk((now / 1000).to_string().into()),
                 Reply::Bulk(((now % 1000) * 1000).to_string().into()),
             ]),
-            Auth => {
-                if self.password.is_none() {
-                    return Reply::error("ERR AUTH called without a configured password");
-                }
-                s.authenticate(&self.password, a)
-            }
+            Auth => self.authenticate(s, a),
+            Acl => self.acl_command(s, a).unwrap_or_else(Reply::Error),
             Config => self.config_command(a).unwrap_or_else(Reply::error),
             Slowlog => self.admin.slowlog(a).unwrap_or_else(Reply::error),
             Latency => self.admin.latency(a).unwrap_or_else(Reply::error),
@@ -258,7 +271,7 @@ impl Engine {
                     }
                 }
                 if let Some(auth) = auth
-                    && let e @ Reply::Error(_) = s.authenticate(&self.password, auth)
+                    && let e @ Reply::Error(_) = self.authenticate(s, auth)
                 {
                     return e;
                 }
@@ -380,6 +393,9 @@ impl Engine {
                 let make_call = |db| scripts::Call {
                     db,
                     running: &self.running,
+                    acl: self.acl.clone(),
+                    user: s.user.clone(),
+                    addr: s.addr,
                     op: r.op,
                     argv: a,
                     nkeys: n,
@@ -408,6 +424,9 @@ impl Engine {
                 let call = scripts::Call {
                     db: &mut self.dbs[s.db],
                     running: &self.running,
+                    acl: self.acl.clone(),
+                    user: s.user.clone(),
+                    addr: s.addr,
                     op: r.op,
                     argv: a,
                     nkeys: n,
@@ -489,6 +508,17 @@ impl Engine {
                 self.unwatch(s);
                 if s.dirty {
                     Reply::error("EXECABORT Transaction discarded because of previous errors.")
+                } else if let Some(err) = commands.iter().find_map(|r| {
+                    self.acl
+                        .check(&s.user, r.op, &r.args, "multi", s.addr)
+                        .err()
+                }) {
+                    Reply::Error(format!("EXECABORT {err}"))
+                } else if let Some(err) = commands
+                    .iter()
+                    .find_map(|r| self.acl.audit(s, r.op, &r.args, "requested").err())
+                {
+                    Reply::Error(format!("MISCONF administrator audit log: {err}"))
                 } else if invalid {
                     Reply::NullArray
                 } else if s.rollback {
@@ -510,6 +540,7 @@ impl Engine {
                         | Psubscribe
                         | Unsubscribe
                         | Punsubscribe
+                        | Acl
                         | Hello
                         | Auth
                         | Unwatch
@@ -557,6 +588,30 @@ impl Engine {
         let pending = ((db::pop::blocking(op) || matches!(op, Op::Xread | Op::Xreadgroup))
             && s.queue.is_none())
         .then(|| r.clone());
+        if s.authed && !matches!(op, Op::Auth | Op::Hello | Op::Quit) {
+            let context = if s.queue.is_some() {
+                "multi"
+            } else {
+                "toplevel"
+            };
+            if let Err(error) = self.acl.check(&s.user, op, &r.args, context, s.addr) {
+                if s.queue.is_some() {
+                    s.dirty = true;
+                }
+                let _ = self.acl.audit(s, op, &r.args, "denied");
+                return (vec![Reply::Error(error)], None);
+            }
+            if s.queue.is_none()
+                && let Err(e) = self.acl.audit(s, op, &r.args, "requested")
+            {
+                return (
+                    vec![Reply::Error(format!(
+                        "MISCONF administrator audit log: {e}"
+                    ))],
+                    None,
+                );
+            }
+        }
         let observed = self.admin.begin(s, &r, self.now());
         let replies = self.dispatch(s, r);
         self.admin.finish(observed);
@@ -656,6 +711,7 @@ struct Session {
     format: Format,
     name: Option<Bytes>,
     authed: bool,
+    user: Bytes,
     quit: bool,
     members: Membership,
     peer: Peer,
@@ -664,26 +720,6 @@ struct Session {
     queued_bytes: usize,
     dirty: bool,
     rollback: bool,
-}
-impl Session {
-    fn authenticate(&mut self, expected: &Option<Bytes>, a: &[Bytes]) -> Reply {
-        let (user, pwd) = match a {
-            [p] => (b"default".as_slice(), p),
-            [u, p] => (u.as_ref(), p),
-            _ => return Reply::error(ARITY),
-        };
-        let ok = user == b"default"
-            && expected.as_ref().is_none_or(|e| {
-                e.len() == pwd.len()
-                    && e.iter().zip(pwd).fold(0u8, |diff, (&a, &b)| diff | (a ^ b)) == 0
-            });
-        if ok {
-            self.authed = true;
-            Reply::ok()
-        } else {
-            Reply::error("WRONGPASS invalid username-password pair")
-        }
-    }
 }
 fn bounds(op: Op) -> (usize, usize) {
     use Op::*;
@@ -716,7 +752,7 @@ fn bounds(op: Op) -> (usize, usize) {
         Rvhotkeys | Rvbigkeys => (1, 1),
         Dump => (1, 1),
         Restore => (3, any),
-        Function => (1, any),
+        Function | Acl => (1, any),
         Fcall | FcallRo | EvalRo | EvalshaRo => (2, any),
         Bgsave => (0, 1),
         Get | Getdel | Ttl | Pttl | Persist | Type | Hgetall | Hkeys | Hvals | Hlen | Smembers

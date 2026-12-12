@@ -1,0 +1,148 @@
+use super::metadata;
+use crate::server::{db::integer, wire::Op};
+use bytes::Bytes;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(in crate::server) enum Access {
+    Read,
+    Write,
+    Both,
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum Begin {
+    Index(usize),
+    Keyword(&'static [u8], isize),
+}
+#[derive(Clone, Copy)]
+pub(super) enum Find {
+    Range(isize, usize, usize),
+    Count(usize, usize, usize),
+}
+
+#[derive(Default)]
+pub(in crate::server) struct Targets<'a> {
+    pub keys: Vec<(&'a Bytes, Access)>,
+    pub all_read: bool,
+    pub all_write: bool,
+}
+
+fn start(args: &[Bytes], begin: Begin) -> Option<usize> {
+    match begin {
+        Begin::Index(i) => i.checked_sub(1),
+        Begin::Keyword(name, from) => {
+            if from > 0 {
+                let i = from as usize - 1;
+                let offset = args
+                    .get(i..)?
+                    .iter()
+                    .position(|a| a.eq_ignore_ascii_case(name))?;
+                Some(i + offset + 1)
+            } else {
+                let end = args.len().checked_add_signed(from)?.checked_add(1)?;
+                Some(
+                    args[..end]
+                        .iter()
+                        .rposition(|a| a.eq_ignore_ascii_case(name))?
+                        + 1,
+                )
+            }
+        }
+    }
+}
+
+pub(in crate::server) fn targets<'a>(
+    op: Op,
+    command: &str,
+    args: &'a [Bytes],
+) -> Result<Targets<'a>, ()> {
+    let mut out = Targets {
+        all_read: matches!(command, "rvhotkeys" | "rvbigkeys"),
+        ..Default::default()
+    };
+    match op {
+        Op::Keys
+        | Op::Scan
+        | Op::Dbsize
+        | Op::Rvchanges
+        | Op::Rvsnapshot
+        | Op::Rvbackup
+        | Op::Monitor => out.all_read = true,
+        Op::Flushdb | Op::Flushall => out.all_write = true,
+        Op::Rvcas => {
+            let n = args
+                .get(1)
+                .and_then(|a| integer(a).ok())
+                .and_then(|v| usize::try_from(v).ok())
+                .ok_or(())?;
+            let end = n.checked_mul(2).and_then(|v| v.checked_add(2)).ok_or(())?;
+            for pair in args.get(2..end).ok_or(())?.chunks_exact(2) {
+                out.keys.push((&pair[0], Access::Read));
+            }
+            return Ok(out);
+        }
+        _ => {}
+    }
+    for &(begin, find, mut access) in metadata::specs(command) {
+        let Some(first) = start(args, begin) else {
+            continue;
+        };
+        match op {
+            Op::Set if !args.iter().skip(2).any(|a| a.eq_ignore_ascii_case(b"GET")) => {
+                access = Access::Write
+            }
+            Op::EvalRo | Op::EvalshaRo | Op::FcallRo => access = Access::Read,
+            _ => {}
+        }
+        let (from, to, step) = match find {
+            Find::Range(last, step, limit) => {
+                let to = if last >= 0 {
+                    first
+                        .checked_add(last as usize)
+                        .and_then(|v| v.checked_add(1))
+                        .ok_or(())?
+                } else if let Some(count) = args.len().saturating_sub(first).checked_div(limit) {
+                    first + count
+                } else {
+                    args.len().checked_add_signed(last + 1).ok_or(())?
+                };
+                (first, to, step)
+            }
+            Find::Count(index, offset, step) => {
+                let n = args
+                    .get(first + index)
+                    .and_then(|a| integer(a).ok())
+                    .and_then(|v| usize::try_from(v).ok())
+                    .ok_or(())?;
+                let from = first + offset;
+                let to = n
+                    .checked_mul(step)
+                    .and_then(|v| from.checked_add(v))
+                    .ok_or(())?;
+                (from, to, step)
+            }
+        };
+        for key in args.get(from..to).ok_or(())?.iter().step_by(step) {
+            out.keys.push((key, access));
+        }
+    }
+    if matches!(command, "sort" | "sort_ro") {
+        let mut opts = args.iter().skip(1);
+        while let Some(opt) = opts.next() {
+            if opt.eq_ignore_ascii_case(b"BY") || opt.eq_ignore_ascii_case(b"GET") {
+                let val = opts.next().ok_or(())?;
+                if !(opt.eq_ignore_ascii_case(b"BY") && val.eq_ignore_ascii_case(b"nosort")
+                    || opt.eq_ignore_ascii_case(b"GET") && val.as_ref() == b"#")
+                {
+                    out.all_read = true;
+                }
+            } else if opt.eq_ignore_ascii_case(b"STORE") {
+                out.keys.push((opts.next().ok_or(())?, Access::Write));
+            } else if opt.eq_ignore_ascii_case(b"LIMIT") {
+                opts.next().ok_or(())?;
+                opts.next().ok_or(())?;
+            }
+        }
+    }
+    Ok(out)
+}

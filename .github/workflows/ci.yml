@@ -37,7 +37,7 @@ jobs:
         run: |
           cargo build --locked --features server,client --bins
           python3 tests/verify_tls.py --server target/debug/rivet-server --cli target/debug/rivet-cli
-      - name: Function libraries and recovery
+      - name: Function libraries, ACLs and recovery
         if: runner.os == 'Linux'
         run: |
           python3 -m venv "$RUNNER_TEMP/rivet-functions"
@@ -45,6 +45,7 @@ jobs:
           docker run -d --name rivet-functions-reference -p 127.0.0.1:16379:6379 redis:8.0.4
           trap 'docker rm -f rivet-functions-reference' EXIT
           "$RUNNER_TEMP/rivet-functions/bin/python" tests/verify_functions.py --server target/debug/rivet-server --disposable-redis-port 16379
+          "$RUNNER_TEMP/rivet-functions/bin/python" tests/verify_acl.py --server target/debug/rivet-server --disposable-redis-port 16379
       - name: Embedded C ABI
         if: runner.os == 'Linux'
         run: |
