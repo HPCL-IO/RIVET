@@ -32,6 +32,10 @@ The repeated run on revision `e579006` measured the following median requests pe
 | Valkey 9.0.1 | 340,136 | 462,963 |
 | Dragonfly 1.34.1 | 134,409 | 213,220 |
 
+## Forkless snapshot memory
+
+On Linux, an encrypted background snapshot captured 128 MiB of string payloads while clients continued to write. The server RSS before the save was 233,356 KiB. The process high-water mark after the save was 233,560 KiB, an increase of 204 KiB. Restoring the file recovered the pre-write values in both databases. The measurement covers the specified workload and its small set of concurrent changes. Run `tests/verify_background_save.py --server <binary> --rss-report memory.json` on Linux to repeat it. [Memory measurement](tests/results/encrypted-snapshot-188ef4c.json)
+
 ## Independent integration checks
 
 The following tests start processes on private endpoints. Tests with a reference port or external service need disposable data. The scripts accept `--help`.

@@ -1,0 +1,11 @@
+{
+  "payload_bytes": 134217728,
+  "rss_before_kib": 233356,
+  "peak_before_kib": 233356,
+  "peak_after_kib": 233560,
+  "rss_after_kib": 233560,
+  "encrypted": true,
+  "server_revision": "188ef4c",
+  "test_revision": "ae96b4a",
+  "system": "Linux x86-64, Podman on WSL2"
+}
