@@ -63,6 +63,8 @@ fn local_reads_remain_available_after_disconnect() {
     .unwrap();
     let timeout = Duration::from_secs(10);
     assert!(replica.wait_ready(timeout).unwrap());
+    assert!(replica.follow("invalid host", 0).is_err());
+    replica.follow("127.0.0.1", redis.port()).unwrap();
     assert_eq!(
         replica.get(0, "k").unwrap(),
         Some(Bytes::from_static(b"initial"))

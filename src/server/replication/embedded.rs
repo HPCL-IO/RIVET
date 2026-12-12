@@ -81,6 +81,14 @@ impl EmbeddedReplica {
         })
     }
 
+    pub fn follow(&self, host: impl Into<Bytes>, port: u16) -> io::Result<()> {
+        let mut engine = self.db.lock();
+        match engine.replicaof(&[host.into(), port.to_string().into()]) {
+            Reply::Error(error) => Err(io::Error::new(io::ErrorKind::InvalidInput, error)),
+            _ => Ok(()),
+        }
+    }
+
     pub fn state(&self) -> ReplicaState {
         let db = self.db.lock();
         let link = db.replication.upstream.as_ref().unwrap();

@@ -10,7 +10,7 @@ pub(super) fn encode(out: &mut impl Write, hash: &FieldHash) -> io::Result<()> {
     let first = hash.deadlines.values().min().copied().unwrap_or(0);
     out.write_all(&first.to_le_bytes())?;
     write_len(out, hash.values.len())?;
-    for (field, value) in &hash.values {
+    for (field, value) in hash.values.iter() {
         let relative = hash.deadlines.get(field).map_or(0, |at| at - first + 1);
         write_len(out, relative.try_into().map_err(invalid)?)?;
         write_string(out, field)?;

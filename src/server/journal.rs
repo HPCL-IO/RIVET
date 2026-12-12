@@ -85,6 +85,7 @@ impl Engine {
 
     pub(super) fn commit_journal(&mut self) -> io::Result<Option<u64>> {
         self.journal_ok()?;
+        self.capture_triggers()?;
         let now = self.now();
         let committed = if let Some(log) = self.journal.as_mut() {
             match log.append(&mut self.dbs, now) {
@@ -96,6 +97,8 @@ impl Engine {
         };
         self.replication.record(&mut self.dbs);
         self.replication.wake();
+        self.publish_invalidations(self.tracking_writer);
+        self.publish_key_events();
         Ok(committed)
     }
 

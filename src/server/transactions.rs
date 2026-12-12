@@ -9,7 +9,21 @@ pub(super) fn data_command(op: Op) -> bool {
     super::read_only(op)
         || matches!(
             op,
-            Jsonset
+            Tscreate
+                | Bfreserve
+                | Bfadd
+                | Bfmadd
+                | Bfinsert
+                | Bfloadchunk
+                | Tsalter
+                | Tsadd
+                | Tsmadd
+                | Tsincrby
+                | Tsdecrby
+                | Tsdel
+                | Tscreaterule
+                | Tsdeleterule
+                | Jsonset
                 | Jsonmset
                 | Jsonmerge
                 | Jsondel
@@ -107,6 +121,8 @@ pub(super) fn data_command(op: Op) -> bool {
                 | Georadius
                 | Georadiusbymember
                 | Eval
+                | Rvext
+                | Rvwcall
                 | Fcall
                 | FcallRo
                 | EvalRo

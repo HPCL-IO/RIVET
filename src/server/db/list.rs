@@ -85,31 +85,55 @@ impl Db {
         if list.is_empty() {
             return Ok(None);
         }
+        let prior = self.notice_cause;
+        let pop = |end: &End| {
+            super::super::notifications::Cause::Command(if matches!(end, End::Left) {
+                Op::Lpop
+            } else {
+                Op::Rpop
+            })
+        };
+        let push = |end: &End| {
+            super::super::notifications::Cause::Command(if matches!(end, End::Left) {
+                Op::Lpush
+            } else {
+                Op::Rpush
+            })
+        };
         let reply = match take {
             Take::Sorted { .. } | Take::Streams(_) => unreachable!(),
             Take::Single(end) => {
+                self.notice_cause = pop(end);
                 Reply::Array(vec![Reply::Bulk(key.clone()), optional(end.pop(&mut list))])
             }
-            Take::Multiple(end, count) => Reply::Array(vec![
-                Reply::Bulk(key.clone()),
-                pop_many(&mut list, *end, *count),
-            ]),
+            Take::Multiple(end, count) => {
+                self.notice_cause = pop(end);
+                Reply::Array(vec![
+                    Reply::Bulk(key.clone()),
+                    pop_many(&mut list, *end, *count),
+                ])
+            }
             Take::Move { target, from, to } => {
                 let value = from.pop(&mut list).unwrap();
                 if target == key {
                     to.push(&mut list, value.clone());
+                    self.notice_cause = pop(from);
                 } else {
                     self.expire_key(target, now);
                     let mut dest = self.list(target)?;
                     to.push(&mut dest, value.clone());
-                    self.store_list(key, list);
+                    self.notice_cause = push(to);
                     self.store_list(target, dest);
+                    self.notice_cause = pop(from);
+                    self.store_list(key, list);
+                    self.notice_cause = prior;
                     return Ok(Some(Reply::Bulk(value)));
                 }
                 Reply::Bulk(value)
             }
         };
         self.store_list(key, list);
+        self.notice_cause = prior;
         Ok(Some(reply))
     }
 

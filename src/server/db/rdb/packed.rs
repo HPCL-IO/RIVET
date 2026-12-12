@@ -1,5 +1,5 @@
 use super::{
-    Fields, Members, Object, Reader, SortedSet, Vector, decimal_score, invalid, sorted_insert,
+    HashFields, Members, Object, Reader, SortedSet, Vector, decimal_score, invalid, sorted_insert,
 };
 use bytes::Bytes;
 use std::io::{self, Read};
@@ -180,7 +180,7 @@ impl<R: Read> Reader<R> {
         if kind == 9 {
             let mut p = Packed { bytes: raw, pos: 0 };
             let count = p.byte()?;
-            let mut hash = Fields::new();
+            let mut hash = HashFields::new();
             while p.bytes.get(p.pos) != Some(&255) {
                 self.charge(64)?;
                 let n = p.map_len()?;
@@ -236,7 +236,7 @@ impl<R: Read> Reader<R> {
             10 => Ok(Object::List(items.into_iter().collect())),
             20 => {
                 let n = items.len();
-                let set: Members<_> = items.into_iter().collect();
+                let set: Members = items.into_iter().collect();
                 if set.len() != n {
                     return Err(invalid("duplicate packed set member"));
                 }
@@ -245,7 +245,7 @@ impl<R: Read> Reader<R> {
             12 | 13 | 16 | 17 if items.len().is_multiple_of(2) => {
                 let mut pairs = items.into_iter();
                 if matches!(kind, 13 | 16) {
-                    let mut hash = Fields::new();
+                    let mut hash = HashFields::new();
                     while let Some(field) = pairs.next() {
                         if hash.insert(field, pairs.next().unwrap()).is_some() {
                             return Err(invalid("duplicate packed hash field"));

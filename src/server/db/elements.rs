@@ -18,7 +18,7 @@ struct ElementChange {
 impl Object {
     fn element_names(&self, names: &mut BTreeSet<Bytes>) {
         match self {
-            Self::String(_) => {}
+            Self::String(_) | Self::Custom(_) => {}
             Self::Hash(h) => names.extend(h.keys().cloned()),
             Self::HashWithExpiry(h) => names.extend(h.values.keys().cloned()),
             Self::Set(s) => names.extend(s.iter().cloned()),
@@ -26,11 +26,13 @@ impl Object {
             Self::List(l) => names.extend((0..l.len()).map(|i| Bytes::from(i.to_string()))),
             Self::Stream(s) => s.element_names(None, names),
             Self::Json(d) => d.element_names(names),
+            Self::Series(s) => names.extend(s.samples.keys().map(|n| Bytes::from(n.to_string()))),
+            Self::Sketch(_) => {}
         }
     }
     fn element(&self, name: &Bytes) -> Option<(Reply, i64)> {
         let value = match self {
-            Self::String(_) => return None,
+            Self::String(_) | Self::Custom(_) => return None,
             Self::Hash(h) => Reply::Bulk(h.get(name)?.clone()),
             Self::HashWithExpiry(h) => {
                 return Some((
@@ -46,6 +48,8 @@ impl Object {
             }
             Self::Stream(s) => s.element(name)?,
             Self::Json(d) => d.element(name)?,
+            Self::Series(s) => Reply::Double(*s.samples.get(&integer(name).ok()?)?),
+            Self::Sketch(_) => return None,
         };
         Some((value, -1))
     }
@@ -53,6 +57,7 @@ impl Object {
         match (self, other) {
             (Self::String(_), Self::String(_)) => true,
             (Self::Json(a), Self::Json(b)) => Arc::ptr_eq(&a.0, &b.0),
+            (Self::Series(a), Self::Series(b)) => a.samples.ptr_eq(&b.samples),
             (Self::Hash(a), Self::Hash(b)) => a.ptr_eq(b),
             (Self::HashWithExpiry(a), Self::HashWithExpiry(b)) => {
                 a.values.ptr_eq(&b.values) && a.deadlines.ptr_eq(&b.deadlines)
@@ -102,6 +107,13 @@ impl Db {
             candidates.extend(fields.iter().cloned());
         } else if let (Some(Object::Stream(a)), Some(Object::Stream(b))) = (before, after) {
             b.element_names(Some(a), &mut candidates);
+        } else if let (Some(Object::Series(a)), Some(Object::Series(b))) = (before, after) {
+            use imbl::ordmap::DiffItem;
+            candidates.extend(a.samples.diff(&b.samples).map(|d| match d {
+                DiffItem::Add(k, _)
+                | DiffItem::Remove(k, _)
+                | DiffItem::Update { new: (k, _), .. } => Bytes::from(k.to_string()),
+            }));
         } else if let (Some(Object::List(a)), Some(Object::List(b))) = (before, after) {
             candidates.extend(
                 a.iter()
@@ -206,7 +218,7 @@ impl Db {
                 Reply::Array(batches),
             ]));
         }
-        if matches!(value, Some(Object::String(_))) {
+        if matches!(value, Some(Object::String(_) | Object::Custom(_))) {
             return Err(WRONG);
         }
         if op == Op::Rvelemrev {

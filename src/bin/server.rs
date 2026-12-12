@@ -18,6 +18,17 @@ fn password(variable: &str, file: &str) -> io::Result<Option<bytes::Bytes>> {
 
 fn config() -> io::Result<Config> {
     let mut c = Config::default();
+    if let Ok(value) = env::var("RIVET_NETWORK_BACKEND") {
+        c.uring_network = match value.as_str() {
+            "tokio" => false,
+            "io_uring" => true,
+            _ => {
+                return Err(io::Error::other(
+                    "RIVET_NETWORK_BACKEND must be tokio or io_uring",
+                ));
+            }
+        };
+    }
     macro_rules! number {
         ($n:literal,$dst:expr) => {
             if let Ok(value) = env::var($n) {

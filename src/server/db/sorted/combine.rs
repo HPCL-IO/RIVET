@@ -1,15 +1,15 @@
+use super::super::Members;
 use super::{
     Db, Object, Op, Reply, Result, SYNTAX, SortedSet, WRONG, collection, compare, eq, integer,
     score,
 };
 use bytes::Bytes;
-use imbl::HashSet;
 use std::collections::HashMap;
 
 enum Source<'a> {
     Empty,
     Sorted(&'a SortedSet),
-    Set(&'a HashSet<Bytes>),
+    Set(&'a Members),
 }
 
 impl Source<'_> {

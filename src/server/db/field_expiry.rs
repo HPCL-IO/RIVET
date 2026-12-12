@@ -6,7 +6,7 @@ pub(super) const MAX_FIELD_TIME: i64 = (1_i64 << 46) - 1;
 
 #[derive(Clone, Default, Serialize)]
 pub(in crate::server) struct FieldHash {
-    pub(super) values: Fields<Bytes, Bytes>,
+    pub(super) values: HashFields,
     pub(super) deadlines: Fields<Bytes, i64>,
     #[serde(skip)]
     due: OrdSet<(i64, Bytes)>,
@@ -14,8 +14,7 @@ pub(in crate::server) struct FieldHash {
 
 impl<'de> Deserialize<'de> for FieldHash {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> std::result::Result<Self, D::Error> {
-        let (values, deadlines) =
-            <(Fields<Bytes, Bytes>, Fields<Bytes, i64>)>::deserialize(deserializer)?;
+        let (values, deadlines) = <(HashFields, Fields<Bytes, i64>)>::deserialize(deserializer)?;
         let mut h = Self {
             values,
             ..Self::default()
@@ -132,7 +131,10 @@ impl Db {
             h.remove(&field);
             expired.push(field);
         }
+        let before = self.notice_cause;
+        self.notice_cause = super::super::notifications::Cause::FieldExpired;
         self.store_hash(key, h, &expired);
+        self.notice_cause = before;
     }
     pub(super) fn field_command(&mut self, op: Op, args: &[Bytes], now: i64) -> Result<Reply> {
         use Op::*;

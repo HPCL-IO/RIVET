@@ -23,7 +23,9 @@ use std::{
 fn known(name: &str) -> bool {
     let root = name.split('|').next().unwrap_or("");
     Op::parse(root.as_bytes()) != Op::Unknown
-        && (!name.contains('|') || metadata::NAMES.binary_search(&name).is_ok())
+        && (!name.contains('|')
+            || metadata::NAMES.binary_search(&name).is_ok()
+            || super::extensions::acl_name(name))
 }
 
 fn fields(entries: Vec<(&'static str, Reply)>) -> Reply {
@@ -46,6 +48,7 @@ impl Engine {
         let previous = s.user.clone();
         let result = self.acl.authenticate(s, args);
         if s.user != previous {
+            self.forget_tracking(s.id);
             self.admin.monitors.remove(&s.id);
             self.hub.cleanup(&s.members, s.id);
             s.members = Default::default();
@@ -65,7 +68,7 @@ impl Engine {
             let subscribed = self.hub.has_client(id);
             let monitored = self.admin.monitors.contains_key(&id);
             let waiting = self.dbs.iter().any(|d| d.blocked.contains(id));
-            if !(deleted || subscribed || monitored || waiting) {
+            if !(deleted || subscribed || monitored || waiting || self.tracking.active(id)) {
                 continue;
             }
             for db in &mut self.dbs {
@@ -295,6 +298,10 @@ pub(super) fn name(op: Op, args: &[Bytes]) -> String {
     let container = matches!(
         op,
         Op::Acl
+            | Op::Rvext
+            | Op::RvextRo
+            | Op::Rvtrigger
+            | Op::Rvwasm
             | Op::Function
             | Op::Script
             | Op::Pubsub
@@ -308,10 +315,10 @@ pub(super) fn name(op: Op, args: &[Bytes]) -> String {
     ) || matches!(name.as_str(), "memory" | "object");
     if container && let Some(sub) = args.first() {
         name.push('|');
-        if sub.len() <= 64
+        if sub.len() <= 96
             && sub
                 .iter()
-                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
         {
             name.push_str(&String::from_utf8_lossy(sub).to_ascii_lowercase());
         } else {
@@ -508,7 +515,11 @@ impl Registry {
                 .keys
                 .iter()
                 .any(|(m, p)| *m == keys::Access::Both && p.as_ref() == b"*");
-            if matches!(op, Op::Rvbackup | Op::Rvrepl | Op::Replicaof) && !unrestricted {
+            if matches!(
+                op,
+                Op::Rvbackup | Op::Rvrepl | Op::Replicaof | Op::Rvtrigger
+            ) && !unrestricted
+            {
                 denial = Denial {
                     reason: "key",
                     object: Bytes::from_static(b"*"),
@@ -517,6 +528,7 @@ impl Registry {
             }
             if (!unrestricted || !sel.channels.iter().any(|p| p.as_ref() == b"*"))
                 && metadata::NAMES.binary_search(&cmd.as_str()).is_err()
+                && !super::extensions::acl_name(&cmd)
             {
                 continue;
             }
@@ -597,11 +609,24 @@ impl Registry {
         };
         Self::permission(rules, op, args).map_err(|d| self.denied(user, context, addr, d))
     }
+    pub fn enabled(&self, user: &Bytes) -> bool {
+        self.users.read().get(user).is_some_and(|r| r.on)
+    }
     pub fn inspect(&self, user: &Bytes, op: Op, args: &[Bytes]) -> bool {
         self.users
             .read()
             .get(user)
             .is_some_and(|u| Self::permission(u, op, args).is_ok())
+    }
+    pub fn client_reads_key(&self, id: u64, key: &Bytes) -> bool {
+        let Some(name) = self.sessions.lock().get(&id).cloned() else {
+            return false;
+        };
+        self.users.read().get(&name).is_some_and(|u| {
+            u.on && std::iter::once(&u.main)
+                .chain(&u.selectors)
+                .any(|s| s.key(key, keys::Access::Read))
+        })
     }
     pub fn audit(&self, s: &Session, op: Op, args: &[Bytes], outcome: &str) -> io::Result<()> {
         let Some(file) = &self.audit else {

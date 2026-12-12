@@ -1,6 +1,6 @@
 use super::{
-    ARITY, Db, Fields, Members, Object, Op, Reply, Result as CommandResult, SYNTAX, eq, integer,
-    sorted::SortedSet,
+    ARITY, Db, HashFields, Members, Object, Op, Reply, Result as CommandResult, SYNTAX, eq,
+    integer, sorted::SortedSet,
 };
 use crate::server::{Config, Engine, persist};
 use bytes::Bytes;
@@ -14,7 +14,10 @@ use std::{
 mod encoding;
 mod hash_fields;
 mod json;
+mod module;
 mod packed;
+mod series;
+mod sketch;
 use encoding::{CheckedIo, crc64};
 pub(in crate::server::db) use encoding::{Reader, write_len, write_number, write_string};
 
@@ -46,18 +49,20 @@ fn object_type(object: &Object) -> io::Result<u8> {
         Object::HashWithExpiry(_) => Ok(24),
         Object::Stream(s) => Ok(s.rdb_kind()),
         Object::Sorted(_) => Ok(5),
-        Object::Json(_) => Ok(7),
+        Object::Json(_) | Object::Series(_) | Object::Sketch(_) => Ok(7),
         _ => Err(invalid("unsupported object type in RDB export")),
     }
 }
 
-fn encode(out: &mut impl Write, value: &Object) -> io::Result<()> {
+fn encode(out: &mut impl Write, key: &Bytes, value: &Object, full: bool) -> io::Result<()> {
     #[allow(unreachable_patterns)]
     match value {
         Object::String(s) => write_string(out, s),
         Object::Json(doc) => json::encode(out, doc),
         Object::Stream(s) => s.write_rdb(out),
         Object::HashWithExpiry(hash) => hash_fields::encode(out, hash),
+        Object::Series(s) => series::encode(out, key, s, full),
+        Object::Sketch(s) => sketch::encode(out, s),
         Object::List(list) => {
             write_len(out, list.len())?;
             for item in list {
@@ -67,14 +72,14 @@ fn encode(out: &mut impl Write, value: &Object) -> io::Result<()> {
         }
         Object::Set(set) => {
             write_len(out, set.len())?;
-            for item in set {
+            for item in set.iter() {
                 write_string(out, item)?;
             }
             Ok(())
         }
         Object::Hash(hash) => {
             write_len(out, hash.len())?;
-            for (field, value) in hash {
+            for (field, value) in hash.iter() {
                 write_string(out, field)?;
                 write_string(out, value)?;
             }
@@ -109,14 +114,27 @@ fn sorted_insert(set: &mut SortedSet, member: Bytes, score: f64) -> io::Result<(
 }
 
 impl<R: Read> Reader<R> {
+    fn module(&mut self) -> io::Result<Object> {
+        if self.byte()? != 129 {
+            return Err(invalid("unknown module encoding"));
+        }
+        let id = u64::from_be_bytes(self.fixed()?);
+        if id == sketch::BLOOM {
+            return sketch::decode(self, id);
+        }
+        if id >> 10 == series::MODULE >> 10 {
+            return series::decode(self, id & 1023);
+        }
+        json::decode(self, id)
+    }
     fn decode(&mut self, kind: u8) -> io::Result<Object> {
         match kind {
             0 => Ok(Object::String(self.string()?)),
-            7 => json::decode(self),
             15 | 19 | 21 | 26 | 27 => {
                 super::stream::Stream::read_rdb(self, kind).map(|s| Object::Stream(Box::new(s)))
             }
             22..=25 => hash_fields::decode(self, kind),
+            7 => self.module(),
             1..=5 => {
                 let n = self.count(32)?;
                 if n == 0 {
@@ -137,7 +155,7 @@ impl<R: Read> Reader<R> {
                         Ok(Object::Set(set))
                     }
                     4 => {
-                        let mut hash = Fields::new();
+                        let mut hash = HashFields::new();
                         for _ in 0..n {
                             let field = self.string()?;
                             if hash.insert(field, self.string()?).is_some() {
@@ -199,7 +217,7 @@ impl Db {
             let mut out = Payload(vec![
                 object_type(obj).map_err(|_| "ERR unsupported DUMP type")?,
             ]);
-            encode(&mut out, obj).map_err(|_| "ERR object exceeds DUMP limit")?;
+            encode(&mut out, key, obj, false).map_err(|_| "ERR object exceeds DUMP limit")?;
             out.0.extend_from_slice(&version_for(obj).to_le_bytes());
             out.0.extend_from_slice(&crc64(0, &out.0).to_le_bytes());
             return Ok(Reply::Bulk(out.0.into()));
@@ -400,7 +418,7 @@ pub fn export_file(source: &Path, output: &Path, cfg: Config) -> io::Result<()> 
             }
             out.write_all(&[object_type(&entry.value)?])?;
             write_string(&mut out, key)?;
-            encode(&mut out, &entry.value)?;
+            encode(&mut out, key, &entry.value, true)?;
         }
     }
     out.write_all(&[255])?;

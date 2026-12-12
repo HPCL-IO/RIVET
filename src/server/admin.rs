@@ -22,6 +22,7 @@ struct Settings {
     slow_us: i64,
     slow_limit: usize,
     latency_ms: u64,
+    notifications: String,
 }
 impl Default for Settings {
     fn default() -> Self {
@@ -32,11 +33,16 @@ impl Default for Settings {
             slow_us: 10000,
             slow_limit: 128,
             latency_ms: 0,
+            notifications: String::new(),
         }
     }
 }
 impl Settings {
     fn set(&mut self, name: &[u8], raw: &[u8]) -> Result<(), &'static str> {
+        if eq(name, b"notify-keyspace-events") {
+            self.notifications = super::notifications::flags(raw)?;
+            return Ok(());
+        }
         if eq(name, b"maxmemory") {
             self.memory = super::memory::size_limit(raw)?;
             return Ok(());
@@ -61,8 +67,9 @@ impl Settings {
         }
         Ok(())
     }
-    fn values(&self) -> [(&'static str, String); 5] {
+    fn values(&self) -> [(&'static str, String); 6] {
         [
+            ("notify-keyspace-events", self.notifications.clone()),
             ("maxmemory", self.memory.to_string()),
             ("maxmemory-policy", self.policy.to_owned()),
             ("slowlog-log-slower-than", self.slow_us.to_string()),
@@ -107,7 +114,10 @@ impl Settings {
                 return Err(io::Error::other("unexpected configuration argument"));
             }
             config
-                .set(key.as_bytes(), val.as_bytes())
+                .set(
+                    key.as_bytes(),
+                    if val == "\"\"" { b"" } else { val.as_bytes() },
+                )
                 .map_err(io::Error::other)?;
         }
         Ok(config)
@@ -116,7 +126,7 @@ impl Settings {
         let parent = persist::parent(path);
         let mut tmp = tempfile::NamedTempFile::new_in(parent)?;
         for (key, val) in self.values() {
-            writeln!(tmp, "{key} {val}")?;
+            writeln!(tmp, "{key} {}", if val.is_empty() { "\"\"" } else { &val })?;
         }
         if let Some((host, port)) = role {
             writeln!(tmp, "replicaof {host} {port}")?;
@@ -151,6 +161,9 @@ pub(super) struct Admin {
     pub pause: tokio::sync::watch::Sender<Option<(Instant, bool)>>,
 }
 impl Admin {
+    pub(super) fn notification_flags(&self) -> &str {
+        &self.settings.notifications
+    }
     pub(super) fn set_memory_ceiling(&mut self, limit: u64) {
         self.memory_ceiling = Some(limit);
         if self.settings.memory == 0 || self.settings.memory > limit {
@@ -485,6 +498,7 @@ impl Engine {
                 self.admin.slow.truncate(next.slow_limit);
                 self.track_memory(next.memory > 0);
                 self.admin.settings = next;
+                self.update_notifications();
                 Ok(Reply::ok())
             }
             [cmd] if eq(cmd, b"RESETSTAT") => {

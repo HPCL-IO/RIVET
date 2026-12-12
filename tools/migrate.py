@@ -33,6 +33,15 @@ elseif t=='list' then v=redis.call('LRANGE',k,0,-1)
 elseif t=='zset' then v=redis.call('ZRANGE',k,0,-1,'WITHSCORES')
 elseif t=='stream' then v=redis.call('XINFO','STREAM',k,'FULL','COUNT',0)
 elseif t=='ReJSON-RL' then v=redis.call('JSON.GET',k)
+elseif t=='TSDB-TYPE' then v={redis.call('TS.INFO',k),redis.call('TS.RANGE',k,'-','+')}
+elseif t=='MBbloom--' then
+    v={}
+    local pos=0
+    repeat
+        local part=redis.call('BF.SCANDUMP',k,pos)
+        pos=part[1]
+        if pos~=0 then v[#v+1]=part end
+    until pos==0
 else return {t} end
 return {t,redis.call('PEXPIRETIME',k),v}
 """
@@ -151,6 +160,13 @@ def read(client, key):
         val = stream_state(val)
     elif kind == b"ReJSON-RL":
         val = json.dumps(json.loads(val), ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode()
+    elif kind == b"TSDB-TYPE":
+        info = properties(val[0])
+        if info[b"sourceKey"] is not None or info[b"rules"]:
+            raise ValueError(f"native time-series snapshot required for compaction links on {key!r}")
+        settings = tuple(info[field] for field in (b"retentionTime", b"chunkSize", b"chunkType", b"duplicatePolicy",
+                                                    b"ignoreMaxTimeDiff", b"labels"))
+        val = (settings, float(info[b"ignoreMaxValDiff"]).hex(), [(t, float(v).hex()) for t, v in val[1]])
     return kind, expires, val
 
 
@@ -158,8 +174,16 @@ def copy(source, target):
     count = 0
     can_expire_fields = None
     can_store_json = None
+    can_store_series = None
     for key in source.scan_iter():
         record = read(source, key)
+        if record and record[0] == b"TSDB-TYPE" and can_store_series is None:
+            probe = b"__rivet_migration__:" + secrets.token_hex(24).encode()
+            try:
+                target.execute_command("TS.QUERYINDEX", b"migration=" + probe)
+            except redis.ResponseError as error:
+                raise ValueError("destination requires time-series support") from error
+            can_store_series = True
         if record and record[0] == b"ReJSON-RL" and can_store_json is None:
             probe = b"__rivet_migration__:" + secrets.token_hex(24).encode()
             try:
@@ -196,6 +220,11 @@ def copy(source, target):
             tx.multi()
             if kind == b"string":
                 tx.set(key, value)
+            elif kind in (b"TSDB-TYPE", b"MBbloom--"):
+                payload = source.dump(key)
+                if payload is None:
+                    raise ValueError(f"source changed for {key!r}")
+                tx.restore(key, 0, payload)
             elif kind == b"ReJSON-RL":
                 tx.execute_command("JSON.SET", key, "$", value)
             elif kind == b"hash":

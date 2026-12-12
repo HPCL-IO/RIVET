@@ -10,13 +10,14 @@ use std::ops::{Deref, DerefMut};
 use std::{future::Future, io, net::SocketAddr, path::PathBuf, sync::Arc, time::Duration};
 use tokio::{
     io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt},
-    net::TcpListener,
     sync::{Semaphore, mpsc, watch},
     task::JoinSet,
     time::{self, timeout},
 };
 #[derive(Clone)]
 pub struct Config {
+    pub uring_network: bool,
+    pub extensions: super::extensions::Extensions,
     pub tenants_file: Option<PathBuf>,
     pub replica: super::ReplicaConfig,
     pub redis_bind: SocketAddr,
@@ -36,7 +37,9 @@ pub struct Config {
 impl Default for Config {
     fn default() -> Self {
         Self {
+            uring_network: false,
             tenants_file: None,
+            extensions: Default::default(),
             replica: Default::default(),
             redis_bind: ([127, 0, 0, 1], 6379).into(),
             native_bind: ([127, 0, 0, 1], 6380).into(),
@@ -104,8 +107,8 @@ async fn listen(
         None => None,
     };
     let router = Arc::new(Router::open(&cfg)?);
-    let redis = TcpListener::bind(cfg.redis_bind).await?;
-    let native = TcpListener::bind(cfg.native_bind).await?;
+    let mut redis = super::listener::Listener::bind(cfg.redis_bind, cfg.uring_network).await?;
+    let mut native = super::listener::Listener::bind(cfg.native_bind, cfg.uring_network).await?;
     let mut replica = cfg.replica.clone();
     if replica.password.is_none() {
         replica.password = cfg.password.clone();
@@ -138,6 +141,7 @@ async fn listen(
             _ = expire.tick() => {
                 for endpoint in router.endpoints() {
                     let Some(mut engine) = endpoint.engine.try_lock() else { continue };
+                    engine.run_trigger()?;
                     let now = engine.now();
                     for space in &mut engine.dbs {
                         space.expire_due(now, 128);
@@ -181,9 +185,6 @@ async fn listen(
         tasks.spawn(async move {
             let _permit = limit;
             let stream = conn.0;
-            if stream.set_nodelay(true).is_err() {
-                return;
-            }
             if let Some(acceptor) = tls {
                 let handshake = timeout(Duration::from_secs(5), acceptor.accept(stream));
                 tokio::select! {
@@ -244,6 +245,7 @@ impl Drop for ConnectionSession {
         let s = &mut self.session;
         db.acl.unbind(s.id);
         db.admin.monitors.remove(&s.id);
+        db.disconnect_tracking(s.id);
         db.admin.clients.remove(&s.id);
         db.replication.disconnect(s.id);
         db.connections -= 1;
@@ -373,6 +375,14 @@ async fn connection(
     let authed = {
         let mut engine = acquire(&db).await;
         engine.admin.clients.insert(id, (addr, peer.clone()));
+        engine.tracking.format(
+            id,
+            if native {
+                Format::Native
+            } else {
+                Format::Resp2
+            },
+        );
         engine.connections += 1;
         engine.total_connections += 1;
         let open = engine.acl.default_open();

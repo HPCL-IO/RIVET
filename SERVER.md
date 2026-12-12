@@ -188,7 +188,13 @@ Start a follower with `RIVET_REPLICAOF=primary-host:6379` or issue `REPLICAOF pr
 
 A separate connection transfers an initial cut of all databases, TTLs and function libraries. The primary continues serving writes while a worker streams the captured index roots. The follower decodes the copy off the live engine lock and switches to it after validation. A follower with a local journal records the replacement in one local journal frame. Each node can use its own storage key. A subsequent transfer applies a whole command, Lua invocation or transaction at one replication revision. Each sender retains up to 8,192 batches and 32 MiB of changes. A reconnect catches up from its last applied revision when the sender still retains it. A missing range, a new sender history or a follower process restart starts a full transfer. A follower can serve downstream followers over the same protocol.
 
-Rust applications with the `server` feature can keep an in-process replica with `server::EmbeddedReplica`. Start it with a `ReplicaConfig` containing the upstream host and port, then call `wait_ready(timeout)`. `get(database, key)` and `read(database, op, args)` use the local copy. `state()` reports connectivity and the last applied upstream cursor. `wait_revision(&cursor, timeout)` waits for a particular primary write. After a disconnect, local reads continue at the last applied position. The replica opens an outbound connection and does not participate in the server's replica acknowledgement counts.
+### Committed change journal
+
+`RVREPL JOURNAL` starts a subscription at the current committed revision and returns `[history, revision]`. Pass both values to `RVREPL JOURNAL history revision` for the next transaction. Each reply contains `[next_history, next_revision, record]`. A null record means caught up. A record contains its original history, revision and a list of `[database, key, type, value, expiration_ms]` postimages. Deletions have a null type, value and expiration. Library metadata is private. A transaction affecting only metadata still advances the cursor. A subscriber stores the returned cursor after processing every effect in the record. The record identity stays stable if a delivery is retried against a promoted node.
+
+A promoted replica starts a new history at its last applied revision. A subscriber can reconnect using the previous history and any retained cursor at or before that fork. The new primary rejects cursors from an unreplicated suffix with `LAGGED`, even after its own revision has passed the same number. The ring retains up to 8,192 transactions and 32 MiB. Up to 32 previous histories identify shared prefixes across successive promotions. A full copy starts a fresh local ring, and process startup assigns a fresh history. This endpoint requires the same full-keyspace replication ACL as `RVREPL PULL`. `RVCHANGES` retains its database-local mutation cursors.
+
+Rust applications with the `server` feature can keep an in-process replica with `server::EmbeddedReplica`. Start it with a `ReplicaConfig` containing the upstream host and port, then call `wait_ready(timeout)`. `get(database, key)` and `read(database, op, args)` use the local copy. `state()` reports connectivity and the last applied upstream cursor. `wait_revision(&cursor, timeout)` waits for a particular primary write. After a disconnect, local reads continue at the last applied position. Use `follow(host, port)` to select a promoted node and resume from the current local cursor. The replica opens an outbound connection and does not participate in the server's replica acknowledgement counts.
 
 `ROLE` and `INFO REPLICATION` report link state, offsets and direct replicas. `WAIT n milliseconds` waits for direct replicas to apply the requesting connection’s previous writes. `WAITAOF local n milliseconds` additionally checks each replica’s journal sync position. Both return the counts reached before timeout. To read a write from a replica, obtain `[history, revision]` with `RVREPLREV` on the primary, then issue `RVWAITREV history revision milliseconds` on the replica. A reply of 1 confirms that the revision is visible. A timeout returns 0. The originating history travels through cascades.
 
@@ -262,6 +268,16 @@ JSON documents support legacy paths beginning with a dot and JSONPath expression
 
 RedisJSON documents can be transferred live or through object dumps. The RDB reader accepts the RedisJSON version 3 textual representation and version 4 CBOR, including typed numeric arrays. The writer emits version 3 JSON module objects.
 
+### Bloom filters
+
+`BF.RESERVE` and `BF.INSERT` configure the false-positive rate, capacity and expansion factor. `BF.ADD`, `BF.MADD`, `BF.EXISTS`, `BF.MEXISTS`, `BF.CARD` and `BF.INFO` work on scalable or fixed filters. The server uses 64-bit Murmur double hashing and a persistent bit vector. Redis module version 4 object dumps and incremental `BF.SCANDUMP`/`BF.LOADCHUNK` transfers preserve the bits and per-filter counts. Native snapshots, the journal and live migration support these filters.
+
+### Time series
+
+Use `TS.ADD`, `TS.MADD`, `TS.INCRBY` and `TS.DECRBY` to record timestamped samples. `TS.CREATE` and `TS.ALTER` configure labels, retention, duplicate policy and thresholds for ignoring nearly equal consecutive samples. `TS.CREATERULE` aggregates completed time buckets into a destination series. `LATEST` includes the open bucket. `TS.QUERYINDEX`, `TS.MGET`, `TS.MRANGE` and `TS.MREVRANGE` select series through indexed label predicates. Multi-range queries support grouping and reducers. Element revisions use decimal millisecond timestamps.
+
+The live index is an ordered persistent tree. Native snapshots and journals retain labels, rule links and pending samples. `TS.INFO` reports logical chunk partitions and serialized memory size. Redis object transfer supports raw chunks and Gorilla delta-of-delta and XOR compression in module encodings 8 and 9. Object dumps omit rule links according to Redis DUMP semantics. Whole-database RDB conversion and live migration require standalone time series; use the native snapshot to preserve linked series.
+
 ### RDB files and serialized values
 
 Use the offline file converters to transfer a Redis dump or a RIVET snapshot. Both commands publish the destination atomically and require a new output path.
@@ -322,6 +338,16 @@ The migration test requires a **disposable** Redis 7+ on loopback, with empty da
 
 The functions test replaces all libraries on its disposable reference server. It compares read-only calls and library interchange, then checks cancellation, snapshot restore and journal recovery against local RIVET processes.
 
+## Linux network backend
+
+On Linux, build with `cargo build --release --features uring-network,client` and set `RIVET_NETWORK_BACKEND=io_uring` to run both TCP listeners on kernel completion rings. Each listener owns an I/O thread. The RESP and RVT/1 session handlers, TLS settings and connection quotas are shared with the default Tokio backend. The OS must permit creation of an io_uring instance.
+
+## Client caching and keyspace notifications
+
+`CLIENT TRACKING ON` remembers keys read on a connection, including misses. RESP3 clients receive invalidate pushes after committed writes. `BCAST PREFIX`, `NOLOOP`, `OPTIN`, `OPTOUT`, `CLIENT CACHING`, `GETREDIR` and `TRACKINGINFO` control delivery. A RESP2 recipient subscribes to `__redis__:invalidate` and the reader enables `REDIRECT` with that connection's ID. Invalidation keys share a namespace across the numbered databases of one tenant. When the tracking table reaches its distinct-key budget, a flush invalidation releases the remembered reads. `RVVALIDATE` can check individual cached revisions on reconnection.
+
+`CONFIG SET notify-keyspace-events KEA` enables keyspace and keyevent Pub/Sub channels. Select `K` for per-key channels, `E` for per-event channels and the event classes needed by the subscriber. The server publishes after the journal accepts a batch. Rolled-back writes produce no notifications. Expiration and eviction produce events from the same mutation path used by client commands.
+
 ## Benchmarks
 
 Start a disposable password-free RIVET, then run `cargo run --locked --release --features client --example wire_bench -- 127.0.0.1:6379 127.0.0.1:6380`. It writes 1,024 benchmark keys on database 0. One TCP client alternates five runs per interface with pre-encoded requests, 64-byte payloads and response validation. It reports the median throughput and the median of the five p99 batch round-trip times at pipeline depths 1 and 64.
@@ -380,3 +406,50 @@ Set `RIVET_CDC_TARGET` to the destination and run `python tools/cdc.py webhook -
 | nats | JetStream acknowledges each message with its event ID in Nats-Msg-Id. Create a stream covering --topic before starting. | nats-py |
 
 Changes contain binary-safe post-images or deletion records. Resume depends on the source ring capacity and polling rate. With an independent durable sink, previously delivered events survive source-ring rollover. Run `python tests/verify_cdc.py --server <binary> --sink <destination>` to exercise each sink on loopback.
+
+## WebAssembly functions
+
+`RVWASM LOAD name READ|WRITE [REPLACE] binary` registers a Wasm32 core module in the tenant's function catalog. `RVWASM LIST` lists names and `RVWASM DELETE name` removes a function. `RVWCALL name numkeys key ... arg ...` invokes a fresh instance. `RVWCALL_RO` requires a function registered with READ. Each module exports one `memory` and a function `run() -> i64`. The return value becomes an integer reply unless the guest supplies a byte reply.
+
+The four optional imports use the module name `rivet`. All parameters are i32. Indices start at zero and byte offsets address the exported memory.
+
+| Import | Result | Operation |
+|---|---|---|
+| `read(kind, index, ptr, capacity)` | i32 | Kind 0 selects an argument, 1 selects a declared key name, and 2 reads a declared string key. Returns the full length or -1 for a missing item. Copies up to capacity bytes. Capacity zero queries the length. |
+| `set(key_index, ptr, len)` | void | Stages a string value and clears its TTL. |
+| `remove(key_index)` | void | Stages deletion of a declared key. |
+| `respond(ptr, len)` | void | Copies bytes for the response. The last response wins. |
+
+Reads see earlier staged writes to the same key. The host checks the active user's GET, SET and DEL permissions and the tenant's request rate. Successful calls apply their effects together. Traps, permission failures and budget exhaustion discard staged writes. Catalog records and the resulting data changes participate in native snapshots and effect journaling. Redis RDB export reports an error when a native WebAssembly catalog is present.
+
+Guest execution uses Wasmi with deterministic operations, a fresh bounded stack, up to 1,000,000 fuel units and a 100 ms wall-clock budget checked between fuel slices. Module validation and instantiation are bounded by size and structure. The guest has up to 16 MiB of linear memory, one table with up to 4,096 entries, 4,096 host calls and 4 MiB of total host byte transfers. Tenant memory ceilings can reduce those limits. Names are case-sensitive ASCII identifiers up to 128 bytes consisting of letters, digits and underscores. Each engine accepts 128 modules, up to 256 KiB per binary and 4 MiB of combined source and mode bytes. The host accepts imports from the table above, exposes no WASI capabilities and rejects module start functions.
+
+Build and call the example using a Rust installation with the `wasm32-unknown-unknown` target.
+
+```sh
+rustc --edition=2024 --target wasm32-unknown-unknown --crate-type cdylib -C opt-level=s -C panic=abort -C strip=symbols examples/wasm/uppercase.rs -o uppercase.wasm
+redis-cli -x RVWASM LOAD uppercase WRITE < uppercase.wasm
+redis-cli RVWCALL uppercase 1 title 'example'
+```
+
+## Functions on change events
+
+`RVTRIGGER ADD name pattern wasm_function [target]` starts a consumer of future key-change events in the selected database. The owner is the registering ACL user. `RVTRIGGER LIST` lists consumers. `RVTRIGGER STATUS name` returns the queue depth, delivered count, skipped count, attempt count and latest error. `RVTRIGGER DROP name` removes the definition and its queue. Each namespace has its own consumers.
+
+The handler receives the event key at key index 0 and the optional target at index 1. Its four byte arguments are the operation (`set` or `delete`), decimal revision, epoch and trigger name. The epoch and revision identify a source event. Reading a declared key returns its value at delivery time. The worker checks the owner's current privileges for the invocation, source key and guest operations.
+
+Committed change-ring events enter the consumer queue in revision order. A rolled-back transaction produces no events. A successful callback commits its data effects and removes the event in the same native journal frame. A restart resumes the persisted queue. Trigger-generated effects skip further trigger invocation. Following replicas store queue records and run handlers after promotion. Journal fsync policy determines the durability of acknowledged frames.
+
+Failed callbacks discard their data effects, keep the head event and retry with backoff. Three failed attempts pause that consumer. After fixing the module or restoring the owner's permissions, `RVTRIGGER RETRY name` resumes delivery. The worker services ready consumers in round-robin order. Each server supports 32 consumers with up to 256 pending events and 48 KiB of queued key and event metadata per consumer. A tenant reserves 64 KiB per definition. `skipped` counts matched events beyond the queue limit and revisions overwritten in the source ring before the consumer could inspect their keys. Size the ring for the largest expected transaction and monitor this counter when continuous delivery is required.
+
+The freestanding Rust example in `examples/wasm/count_events.rs` maintains an eight-byte little-endian counter. Register its binary as a WRITE function named `count`, then run `RVTRIGGER ADD orders order:* count orders_processed`.
+
+## Rust extension commands and types
+
+Applications enabling the `server` feature can build an `Extensions` registry and pass it in `server::Config::extensions`. Register a namespaced type, positive format version and payload validator with `register_type`. Register a namespaced command, read/write mode, fixed number of leading key arguments and Rust callback with `register_command`. The remaining arguments are binary-safe values. Command lookup is case-insensitive. The examples use lowercase type identifiers.
+
+The callback receives a `Context` with access to its declared keys. `get` returns the stored format version and bytes, so a callback can read older versions. `put` validates the payload, stages the current format version and clears the TTL. `delete` stages removal. A returned error or an unwinding panic discards staged effects. Successful commands join ordinary journal frames, replication, memory tracking and transaction rollback. The callbacks are trusted Rust code linked by the application and run with its process privileges.
+
+Clients call registered command names directly over RESP or named RVT/1 frames. `COMMAND INFO` reports each command's key positions. Grant individual commands with ACL rules such as `+rvext_ro|sample.count %R~ledger:*` or `+rvext|sample.add ~ledger:*`. The explicit form `RVEXT name numkeys keys... args...` or `RVEXT_RO` also works inside `RVCAS`. Native snapshots and the effect journal retain custom type names, versions and payloads even when opened by a server without the linked extension. `TYPE` returns the registered name. Redis RDB export reports unsupported custom types.
+
+`cargo run --features server --example extension-server` starts the counter example with `SAMPLE.ADD key increment`, `SAMPLE.COUNT key` and `SAMPLE.TRANSFER from to amount`.

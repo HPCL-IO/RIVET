@@ -4,23 +4,29 @@ mod blocking;
 mod db;
 mod encryption;
 pub use db::rdb::{export_file as export_rdb, import_file as import_rdb};
+pub mod extensions;
 mod functions;
 mod info;
 mod journal;
 #[cfg(test)]
 mod journal_tests;
+mod listener;
 mod memory;
+mod notifications;
 mod persist;
 mod pubsub;
 mod replication;
 mod scripts;
 #[cfg(test)]
 mod simulation;
+mod wasm;
 use crate::protocol as wire;
 mod tenants;
 mod tls;
+mod tracking;
 mod transactions;
 mod transport;
+mod triggers;
 use self::{
     db::{ARITY, Db, SYNTAX, eq, integer},
     pubsub::{Hub, Membership, Peer},
@@ -44,10 +50,16 @@ pub use transport::{Config, serve, serve_with_tls};
 struct Engine {
     dbs: Vec<Db>,
     functions: functions::Catalog,
+    extensions: extensions::Extensions,
+    wasm: wasm::Runtime,
+    trigger_heads: [u64; 16],
+    last_trigger: Bytes,
     running: Arc<scripts::Running>,
     scripts: HashMap<Bytes, Bytes>,
     script_bytes: usize,
     hub: Hub,
+    tracking: tracking::Tracking,
+    tracking_writer: Option<u64>,
     acl: Arc<acl::Registry>,
     tenant_rate: Option<Arc<tenants::Rate>>,
     snapshot: Option<PathBuf>,
@@ -113,11 +125,15 @@ impl Engine {
         getrandom::fill(&mut nonce).map_err(std::io::Error::other)?;
         let mut e = Self {
             functions: Default::default(),
+            extensions: cfg.extensions.clone(),
+            wasm: wasm::Runtime::new()?,
+            trigger_heads: [0; 16],
+            last_trigger: Bytes::new(),
             running: Default::default(),
-            dbs: (0..=functions::CATALOG_DB)
+            dbs: (0..=triggers::TRIGGER_DB)
                 .map(|i| {
                     Db::new(
-                        if i == functions::CATALOG_DB {
+                        if i >= functions::CATALOG_DB {
                             1
                         } else {
                             cfg.ring_capacity
@@ -129,6 +145,8 @@ impl Engine {
             scripts: HashMap::new(),
             script_bytes: 0,
             hub: Hub::default(),
+            tracking: Default::default(),
+            tracking_writer: None,
             acl: Arc::new(acl::Registry::new(cfg)?),
             tenant_rate: None,
             snapshot: cfg.snapshot.clone(),
@@ -163,8 +181,14 @@ impl Engine {
         }
         e.functions = functions::Catalog::recover(&e.dbs[functions::CATALOG_DB])
             .map_err(std::io::Error::other)?;
+        e.wasm
+            .validate_catalog(&e.dbs[wasm::PROGRAM_DB])
+            .map_err(std::io::Error::other)?;
+        triggers::validate_catalog(&e.dbs[triggers::TRIGGER_DB])?;
+        e.reset_trigger_heads();
         e.functions.publish_counts(&e.running);
         e.track_memory(e.admin.memory_limit().0 > 0);
+        e.update_notifications();
         e.saved_changes = e.total_changes();
         let target = e
             .admin
@@ -210,7 +234,15 @@ impl Engine {
         Ok(sha)
     }
     fn command(&mut self, s: &mut Session, r: &Request, now: i64) -> Reply {
-        if self.admin.memory_limit().0 > 0
+        let capture = self.tracking.active(s.id)
+            && matches!(
+                r.op,
+                Op::Eval | Op::Evalsha | Op::EvalRo | Op::EvalshaRo | Op::Fcall | Op::FcallRo
+            );
+        if capture {
+            self.dbs[s.db].script_reads = Some(Default::default());
+        }
+        let reply = if self.admin.memory_limit().0 > 0
             && !self.dbs[s.db].in_transaction()
             && transactions::data_command(r.op)
             && !read_only(r.op)
@@ -218,7 +250,16 @@ impl Engine {
             self.budgeted_command(s, r, now)
         } else {
             self.command_inner(s, r, now)
+        };
+        if self.tracking.enabled() {
+            let reads = if capture {
+                self.dbs[s.db].script_reads.take()
+            } else {
+                None
+            };
+            self.track_read(s, r, &reply, reads);
         }
+        reply
     }
     fn command_inner(&mut self, s: &mut Session, r: &Request, now: i64) -> Reply {
         use Op::*;
@@ -259,6 +300,18 @@ impl Engine {
                 Reply::ok()
             }
             Client => match a.as_slice() {
+                [cmd, ..]
+                    if [
+                        b"TRACKING".as_slice(),
+                        b"TRACKINGINFO",
+                        b"CACHING",
+                        b"GETREDIR",
+                    ]
+                    .iter()
+                    .any(|v| eq(cmd, v)) =>
+                {
+                    self.tracking_command(s, a).unwrap_or_else(Reply::error)
+                }
                 [cmd] if eq(cmd, b"ID") => Reply::Int(s.id as i64),
                 [cmd] if eq(cmd, b"GETNAME") => {
                     s.name.clone().map(Reply::Bulk).unwrap_or(Reply::Null)
@@ -310,6 +363,7 @@ impl Engine {
                 }
                 if s.format != Format::Native {
                     s.format = new;
+                    self.tracking.format(s.id, new);
                 }
                 Reply::Map(vec![
                     (Reply::text("server"), Reply::text("rivet")),
@@ -344,7 +398,12 @@ impl Engine {
                     return Reply::error("ERR source and destination objects are the same");
                 }
                 match self.dbs[s.db].copy_value(&a[0], now) {
-                    Some(v) => self.dbs[dst].paste_value(&a[1], v, replace, now),
+                    Some(mut v) => {
+                        if let db::Object::Series(s) = &mut v.0 {
+                            s.drop_links();
+                        }
+                        self.dbs[dst].paste_value(&a[1], v, replace, now)
+                    }
                     None => Reply::Int(0),
                 }
             }
@@ -364,16 +423,26 @@ impl Engine {
                 .unwrap_or_else(|e| Reply::Error(format!("ERR backup: {e}"))),
             Command => {
                 if a.is_empty() {
-                    return Reply::Array(Op::ALL.iter().copied().map(command_info).collect());
+                    return Reply::Array(self.extensions.all_info());
                 }
                 if eq(&a[0], b"COUNT") && a.len() == 1 {
-                    return Reply::Int(Op::ALL.len() as i64);
+                    return Reply::Int(self.extensions.count() as i64);
                 }
                 if eq(&a[0], b"INFO") {
                     return Reply::Array(if a.len() == 1 {
-                        Op::ALL.iter().copied().map(command_info).collect()
+                        self.extensions.all_info()
                     } else {
-                        a[1..].iter().map(|v| command_info(Op::parse(v))).collect()
+                        a[1..]
+                            .iter()
+                            .map(|v| {
+                                let op = Op::parse(v);
+                                if op == Op::Unknown {
+                                    self.extensions.info(v)
+                                } else {
+                                    command_info(op)
+                                }
+                            })
+                            .collect()
                     });
                 }
                 Reply::error("ERR unsupported COMMAND subcommand")
@@ -398,6 +467,10 @@ impl Engine {
             },
             Bgsave if !a.is_empty() && !eq(&a[0], b"SCHEDULE") => Reply::error(SYNTAX),
             Save | Bgsave => Reply::ok(),
+            Rvext | RvextRo => self.extension_call(s, r, now).unwrap_or_else(Reply::Error),
+            Rvtrigger => self.trigger_command(s, a).unwrap_or_else(Reply::Error),
+            Rvwasm => self.wasm_command(a).unwrap_or_else(Reply::Error),
+            Rvwcall | RvwcallRo => self.wasm_call(s, r.op, a, now).unwrap_or_else(Reply::Error),
             Function => self.function_command(a).unwrap_or_else(Reply::Error),
             Script => match a.as_slice() {
                 [cmd] if eq(cmd, b"KILL") => self.running.kill(Script),
@@ -606,6 +679,7 @@ impl Engine {
                         | Unwatch
                         | Save
                         | Bgsave
+                        | Rvtrigger
                         | Rvrepl
                 ) || q.len() >= 4096
                     || s.queued_bytes > wire::MAX_FRAME
@@ -638,6 +712,7 @@ impl Engine {
         vec![reply]
     }
     fn execute(&mut self, s: &mut Session, r: Request) -> (Vec<Reply>, Option<blocking::Waiting>) {
+        let r = self.extensions.resolve(r);
         if let Err(error) = self.journal_ok() {
             return (vec![Reply::Error(format!("MISCONF {error}"))], None);
         }
@@ -678,6 +753,7 @@ impl Engine {
             }
         }
         let observed = self.admin.begin(s, &r, self.now());
+        self.tracking_writer = Some(s.id);
         let replies = self.dispatch(s, r);
         self.admin.finish(observed);
         let now = self.now();
@@ -686,6 +762,7 @@ impl Engine {
         let committed = match self.commit_journal() {
             Ok(revision) => revision,
             Err(error) => {
+                self.tracking_writer = None;
                 let error = Reply::Error(format!("MISCONF {error}"));
                 for (tx, _) in completed {
                     let _ = tx.send((error.clone(), 0));
@@ -693,6 +770,7 @@ impl Engine {
                 return (vec![error], None);
             }
         };
+        self.tracking_writer = None;
         if let Some(revision) = committed {
             s.last_journal = revision;
         }
@@ -815,6 +893,20 @@ fn bounds(op: Op) -> (usize, usize) {
         Xclaim | Xautoclaim | Xackdel => (5, any),
         Xdelex => (4, any),
         Rvelemrev => (2, 2),
+        Tscreate | Tsalter | Tsqueryindex => (1, any),
+        Bfreserve | Bfinsert => (3, any),
+        Bfadd | Bfexists | Bfscandump => (2, 2),
+        Bfmadd | Bfmexists => (2, any),
+        Bfcard => (1, 1),
+        Bfinfo => (1, 2),
+        Bfloadchunk => (3, 3),
+        Tsget | Tsinfo => (1, 2),
+        Tsadd | Tsmadd | Tsrange | Tsrevrange => (3, any),
+        Tsincrby | Tsdecrby | Tsmget => (2, any),
+        Tsmrange | Tsmrevrange => (4, any),
+        Tsdel => (3, 3),
+        Tscreaterule => (5, 6),
+        Tsdeleterule => (2, 2),
         Jsonget | Jsondebug => (1, any),
         Jsonset => (3, 4),
         Jsonmget => (2, any),
@@ -837,8 +929,9 @@ fn bounds(op: Op) -> (usize, usize) {
         Rvhotkeys | Rvbigkeys => (1, 1),
         Dump => (1, 1),
         Restore => (3, any),
-        Function | Acl => (1, any),
-        Fcall | FcallRo | EvalRo | EvalshaRo => (2, any),
+        Function | Acl | Rvwasm | Rvtrigger => (1, any),
+        Rvext | RvextRo => (2, any),
+        Fcall | FcallRo | EvalRo | EvalshaRo | Rvwcall | RvwcallRo => (2, any),
         Bgsave => (0, 1),
         Role | Rvreplrev => (0, 0),
         Wait | Replicaof => (2, 2),
@@ -926,6 +1019,8 @@ fn read_only(op: Op) -> bool {
         EvalRo
             | EvalshaRo
             | FcallRo
+            | RvwcallRo
+            | RvextRo
             | Ping
             | Echo
             | Time
@@ -1003,6 +1098,19 @@ fn read_only(op: Op) -> bool {
             | Pfcount
             | Rvrev
             | Rvget
+            | Tsget
+            | Bfexists
+            | Bfmexists
+            | Bfcard
+            | Bfinfo
+            | Bfscandump
+            | Tsrange
+            | Tsrevrange
+            | Tsinfo
+            | Tsqueryindex
+            | Tsmget
+            | Tsmrange
+            | Tsmrevrange
             | Jsonget
             | Jsonmget
             | Jsontype
