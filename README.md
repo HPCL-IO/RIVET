@@ -131,16 +131,17 @@ The same table is available in-process through the [embedded library](LIBRARY.md
 
 ## Performance
 
-One TCP client, 64-byte values, 1,024 warm keys, release build on Windows x64 with an Intel Core i9-10900KF over loopback:
+The packaged RC2 Linux server processed **474,834 SET/s and 776,398 GET/s** in the primary standalone benchmark. That is 2.32× and 2.78× RC1 on the same host. The five servers used eight RESP connections, a pipeline depth of 16, 1,024 warm keys and 64-byte values in memory. The table gives median requests per second across five rotating rounds, each with one million requests per operation.
 
-| Operation | Pipeline depth | RESP2 | RVT/1 |
-|---|---:|---:|---:|
-| GET | 64 | 1,209,547 ops/s | **1,396,497 ops/s** |
-| SET | 64 | 882,609 ops/s | **995,367 ops/s** |
-| GET | 1 | 36,922 ops/s | **37,819 ops/s** |
-| SET | 1 | 36,803 ops/s | **37,343 ops/s** |
+| Server | SET/s | GET/s |
+| --- | ---: | ---: |
+| RIVET 0.3.0-rc.2 | 474,834 | 776,398 |
+| RIVET 0.3.0-rc.1 | 204,834 | 278,784 |
+| Redis 8.10.5 | 921,659 | 919,963 |
+| Valkey 9.0.1 | 698,812 | 795,545 |
+| Dragonfly 1.34.1 | 394,477 | 427,168 |
 
-p99 batch latencies and the method to reproduce these numbers are in the [server guide](SERVER.md#benchmarks).
+RC2 led Dragonfly on both operations in this workload. Redis and Valkey had higher medians. The server and client ran on separate physical cores of an Intel Core i9-10900KF under WSL2. [Workloads, latency and raw runs](benches/RESP_PERFORMANCE.md) · [CPU profiles](benches/PROFILING.md) · [Windows RESP2 and RVT/1 comparison](SERVER.md#benchmarks)
 
 ## Server capabilities in this checkout
 

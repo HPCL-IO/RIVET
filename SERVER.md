@@ -403,23 +403,17 @@ python tools/compare_windows_wire.py --baseline C:/rc1/rivet-server.exe --candid
 
 ### Standalone server comparison
 
-On December 12, 2026, the Redis 8.10.5 benchmark client measured the packaged Linux server on WSL2. The server and client each had a separate pinned CPU. Each of three runs used eight connections, a pipeline depth of 16, one million requests per operation, 1,024 warm keys and 64-byte values. The table gives median requests per second for in-memory operations on container loopback.
+The primary Linux comparison used the same Redis 8.10.5 benchmark client against all five servers on container loopback under WSL2. The server ran on logical CPU 0 and the client on CPU 2, on separate physical cores. Each of five rotating rounds issued one million requests per operation across eight connections at pipeline depth 16, with 1,024 warm keys and 64-byte values. Throughput and p99 are medians of the five per-run values. At this pipeline depth the benchmark client measures the time until a batch first becomes readable.
 
-| Server | SET/s | GET/s |
-| --- | ---: | ---: |
-| RIVET `9a6b625` | 187,441 | 269,107 |
-| Redis 8.10.5 | 438,020 | 576,037 |
-| Valkey 9.0.1 | 213,721 | 271,444 |
-| Dragonfly 1.34.1 | 354,359 | 267,594 |
+| Server | SET/s | GET/s | SET p99, ms | GET p99, ms |
+| --- | ---: | ---: | ---: | ---: |
+| RIVET 0.3.0-rc.2 | 474,834 | 776,398 | 0.607 | 0.463 |
+| RIVET 0.3.0-rc.1 | 204,834 | 278,784 | 1.343 | 1.031 |
+| Redis 8.10.5 | 921,659 | 919,963 | 0.295 | 0.319 |
+| Valkey 9.0.1 | 698,812 | 795,545 | 0.359 | 0.391 |
+| Dragonfly 1.34.1 | 394,477 | 427,168 | 0.735 | 0.695 |
 
-The raw report records the binary checksum, image IDs, server arguments, throughput and latency percentiles. Valkey was built from tag 9.0.1 with libc allocation and `OPT=-O2`. Dragonfly used one proactor thread and epoll. [Release candidate results](benches/results/resp-9a6b625.json) · [Earlier comparisons](VERIFICATION.md#workload-comparisons)
-
-To reproduce the timing, extract `rivet-server` from the Linux release archive and build a local image from `debian:trixie` with the executable on PATH at `/usr/local/bin/rivet-server` and mode 0755. Each benchmark image needs `taskset`. Use the following on a Linux Podman host with CPU 0 and CPU 1 available. Use `--server-cpus` and `--client-cpus` to select other cores.
-
-```sh
-python tools/compare_servers.py --rivet-image <local-image> --valkey-image <valkey-image> \
-  --requests 1000000 --runs 3 --out results.json
-```
+Valkey 9.0.1 used libc allocation and `OPT=-O2`. Dragonfly used one proactor thread and epoll. The detailed comparison includes depth-one latency, results for deeper pipelines, throughput ranges, binary hashes and run order. [Workloads and results](benches/RESP_PERFORMANCE.md) · [Reproduction commands](benches/PROFILING.md#throughput-and-latency)
 
 ### Sharded and replayable subscriptions
 
