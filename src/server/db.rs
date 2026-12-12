@@ -135,6 +135,9 @@ pub(super) fn glob(pattern: &[u8], text: &[u8]) -> bool {
     pattern[i..].iter().all(|x| *x == b'*')
 }
 impl Db {
+    pub(super) fn epoch(&self) -> &Bytes {
+        &self.epoch
+    }
     pub fn new(capacity: usize, epoch: Bytes) -> Self {
         Self {
             epoch,

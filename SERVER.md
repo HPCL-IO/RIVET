@@ -80,6 +80,18 @@ rivet-server --recover-journal data.rvlog 42 recovered.rvt
 
 The command creates a new snapshot and refuses to replace an existing file. It preserves absolute TTLs from the recovery point. To run the recovered state, start the server with `RIVET_SNAPSHOT` pointing to that file and a fresh journal path.
 
+#### Incremental S3 backup
+
+Install `boto3` and `redis` for `tools/backup.py`. Set `RIVET_BACKUP_URL` to the source Redis connection URL and configure the AWS credential chain for the backup bucket. Use `--endpoint` for an S3-compatible service. The source server must have journaling enabled.
+
+```sh
+python tools/backup.py --repository s3://rivet-backups/production push
+python tools/backup.py --repository s3://rivet-backups/production push --base <manifest-id>
+python tools/backup.py --repository s3://rivet-backups/production restore <manifest-id> restored.rvlog
+```
+
+Each backup records a complete committed prefix through `RVBACKUP` while the server continues accepting writes. The tool uploads missing SHA-256-addressed 4 MiB blocks, then publishes the manifest and prints its ID and journal revision. A previous manifest from the same server process also avoids rereading complete blocks over the database connection. Restores validate the manifest and every block before publishing a new local file. Start the server with `RIVET_JOURNAL` pointing to the restored journal.
+
 Manual SAVE, periodic saves and graceful shutdown write a temporary file, sync it to disk and atomically replace the previous snapshot. An exclusive lock keeps two servers from sharing one snapshot file. On start, the server restores values, types and absolute TTLs. A shorter `RIVET_SNAPSHOT_SECONDS` keeps the snapshot closer to live state.
 
 Pub/Sub follows Redis delivery semantics. Every subscriber has a bounded delivery queue, so publishers stay fast: a subscriber that cannot keep up is disconnected instead of slowing everyone else, and can reconnect.

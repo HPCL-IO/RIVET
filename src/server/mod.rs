@@ -213,6 +213,9 @@ impl Engine {
             Publish => Reply::Int(self.hub.publish(&a[0], &a[1])),
             Pubsub => self.hub.info(a),
             Info => self.info(a, now),
+            Rvbackup => self
+                .backup_chunk(a)
+                .unwrap_or_else(|e| Reply::Error(format!("ERR backup: {e}"))),
             Command => {
                 if a.is_empty() {
                     return Reply::Array(Op::ALL.iter().copied().map(command_info).collect());
@@ -510,6 +513,7 @@ fn bounds(op: Op) -> (usize, usize) {
     match op {
         Ping => (0, 1),
         Info => (0, any),
+        Rvbackup => (0, 3),
         Get | Getdel | Ttl | Pttl | Persist | Type | Hgetall | Hkeys | Hvals | Hlen | Smembers
         | Scard | Incr | Decr | Select | Echo | Strlen | Keys | Expiretime | Pexpiretime => (1, 1),
         Set => (2, any),

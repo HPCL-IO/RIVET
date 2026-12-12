@@ -17,6 +17,41 @@ use std::{
 const MAGIC: &[u8; 8] = b"RIVETJL\x01";
 
 impl Engine {
+    pub(super) fn backup_chunk(&mut self, args: &[Bytes]) -> io::Result<super::Reply> {
+        use super::{Reply, db::integer};
+        let token = self.dbs[0].epoch();
+        let log = self
+            .journal
+            .as_mut()
+            .ok_or_else(|| io::Error::other("journal is disabled"))?;
+        let size = log.file.metadata()?.len();
+        match args {
+            [] => Ok(Reply::Array(vec![
+                Reply::Bulk(token.clone()),
+                Reply::Int(log.revision.try_into().map_err(invalid)?),
+                Reply::Int(size.try_into().map_err(invalid)?),
+            ])),
+            [id, start, count] if id == token => {
+                let start = u64::try_from(integer(start).map_err(invalid)?).map_err(invalid)?;
+                let count = u64::try_from(integer(count).map_err(invalid)?).map_err(invalid)?;
+                if count > 4 * 1024 * 1024 || start > size || count > size - start {
+                    return Err(invalid("range exceeds journal or 4 MiB read limit"));
+                }
+                let mut bytes = vec![0; count as usize];
+                let read = log
+                    .file
+                    .seek(SeekFrom::Start(start))
+                    .and_then(|_| log.file.read_exact(&mut bytes));
+                if let Err(e) = log.file.seek(SeekFrom::End(0)) {
+                    return Err(self.journal_failure(e));
+                }
+                read?;
+                Ok(Reply::Bulk(bytes.into()))
+            }
+            [_, _, _] => Err(invalid("journal source changed during backup")),
+            _ => Err(invalid("expected RVBACKUP or RVBACKUP token offset count")),
+        }
+    }
     pub(super) fn journal_ok(&self) -> io::Result<()> {
         match &self.journal_error {
             Some(message) => Err(io::Error::other(message.clone())),

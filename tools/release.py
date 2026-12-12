@@ -116,6 +116,7 @@ def main():
     for item in (ROOT / "deploy").iterdir():
         docs[item.name] = item.read_bytes()
     docs["tools/migrate.py"] = (ROOT / "tools/migrate.py").read_bytes()
+    docs["tools/backup.py"] = (ROOT / "tools/backup.py").read_bytes()
     windows = {n + ".exe": (a.windows / (n + ".exe")).read_bytes() for n in ("rivet-server", "rivet-cli")}
     linux = {n: (a.linux / n).read_bytes() for n in ("rivet-server", "rivet-cli")}
     zipped(a.out / (prefix + "-windows-x64.zip"), windows | docs)

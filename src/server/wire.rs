@@ -128,7 +128,8 @@ commands!(
     Brpoplpush,
     Lmpop,
     Blmpop,
-    Waitaof
+    Waitaof,
+    Rvbackup
 );
 #[derive(Clone, Debug)]
 pub struct Request {
