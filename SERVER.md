@@ -525,6 +525,8 @@ Set `RIVET_CLUSTER_CONFIG` to the path of a JSON manifest to run several indepen
 }
 ```
 
+Deploy independent data workers and volumes on multiple hosts using the [network shard frontend](ha/SHARDING.md).
+
 The 16,384 slots initially divide evenly among workers. Hash tags select a slot. An optional `announce` address overrides the RESP endpoint advertised by each node. `CLUSTER SLOTS`, `SHARDS`, `NODES` and `KEYSLOT` support discovery. On an incorrect node a single-key command returns `MOVED`. `CLUSTER SETSLOT` supports `MIGRATING`, `IMPORTING`, `STABLE` and `NODE`. An importing worker accepts `ASKING` for the next command. `RVCLUSTER MOVE slot destination-id` transfers the remaining data, expiration deadlines and slot ownership in one coordinated operation.
 
 Single-shard key operations take only their worker's engine lock. Cross-shard data transactions, Lua, Functions and SORT acquire the worker locks in manifest order. The coordinator creates a working database from shared values, records a decision on disk, synchronizes the participating journals and then publishes the result. A participant receipt in the same journal transaction makes recovery idempotent. The coordinator and its workers share one failure domain. Cross-shard coordination requires database zero and matching ACL rules across workers. Its working index scales with the total key count. Blocking operations require keys on the same shard.
