@@ -442,3 +442,22 @@ Both RIVET builds used the same 300 µs poll budget. Each fresh server held the 
 [P1 samples](results/ryzen-7945hx/direct-a2605d8f-p1.json) · [P16 samples](results/ryzen-7945hx/direct-a2605d8f-p16.json) · [P64 samples](results/ryzen-7945hx/direct-a2605d8f-p64.json)
 
 Median SET/GET margins for a2605d8f against the fastest peer in each cell were P1 +21.4%/+11.1%, P16 +9.6%/+22.9%, P64 +19.9%/+18.4%.
+
+## Plain TCP write probe
+
+Four rounds compared a2605d8f and the TCP probe 17f111d3. Each build ran in first position twice and in second position twice.
+
+Both RIVET builds used the same 300 µs poll budget. Each fresh server held the full warmed key space before SET and GET. The tables show median throughput and p99. The raw files include every run, CPU usage and memory.
+
+| Depth | Server | SET/s | GET/s | p99 SET/GET (ms) |
+|---:|---|---:|---:|---:|
+| 1 | 17f111d3 | 42,793 | 42,049 | 0.283 / 0.283 |
+| 1 | a2605d8f | 43,511 | 41,568 | 0.267 / 0.287 |
+| 16 | 17f111d3 | 551,125 | 655,959 | 0.331 / 0.295 |
+| 16 | a2605d8f | 535,522 | 662,509 | 0.355 / 0.299 |
+| 64 | 17f111d3 | 1,453,839 | 1,593,444 | 0.487 / 0.463 |
+| 64 | a2605d8f | 1,468,744 | 1,600,205 | 0.467 / 0.447 |
+
+[P1 samples](results/ryzen-7945hx/tcp-17f111d3-p1.json) · [P16 samples](results/ryzen-7945hx/tcp-17f111d3-p16.json) · [P64 samples](results/ryzen-7945hx/tcp-17f111d3-p64.json)
+
+Median SET/GET margins for 17f111d3 against its parent a2605d8f were P1 -1.7%/+1.2%, P16 +2.9%/-1.0%, P64 -1.0%/-0.4%.
