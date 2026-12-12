@@ -238,3 +238,17 @@ Release measurements on Windows x64, Intel Core i9-10900KF, loopback TCP, with s
 | GET | 64 | 1,209,547 | 1,396,497 | 106.6 Âµs | 101.2 Âµs |
 
 Both listeners used the same RIVET release engine. Redis 7.2.11 served as the independent reference for compatibility and bidirectional migration.
+### Standalone server comparison
+
+On December 12, 2026, the same Redis 8.10.5 benchmark client measured the following median requests per second over three runs per operation. The test used the WSL2 Linux container host, one pinned server CPU and a separate pinned client CPU, 8 connections, a pipeline of 16, 100,000 requests per run, 1,024 prewarmed keys and 64-byte values. Each server ran separately on container loopback. Other workloads shared the host. This experiment covers in-memory GET and SET with persistence disabled.
+
+| Server | SET/s | GET/s |
+|---|---:|---:|
+| RIVET `9da1aa1` | 305,810 | 442,478 |
+| Redis 8.10.5 | 763,359 | 980,392 |
+| Valkey 9.0.1 | 495,050 | 680,272 |
+| Dragonfly 1.34.1 | 343,643 | 354,610 |
+
+The [raw results](benches/results/resp-9da1aa1.json) include the image IDs, the server arguments, throughput and latency percentiles for every run. RIVET used Cargo's release profile and the server and client features. Valkey used the source tag 9.0.1 with libc allocation and `OPT=-O2`. Dragonfly used one proactor thread and epoll.
+
+Run `python tools/compare_servers.py --rivet-image <image> --valkey-image <image> --out results.json` on a Linux Podman host or Podman machine. Each image needs `taskset` and its server executable on PATH. The harness binds CPU 0 and CPU 1 by default. Use `--server-cpus` and `--client-cpus` to choose available cores.
