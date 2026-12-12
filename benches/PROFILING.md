@@ -175,6 +175,21 @@ The mixed inputs include zero lengths, different key sizes and binary payloads t
 
 From the Git checkout, run `python benches/measure_headers.py --cpu 4 --assembly headers.s --output headers.json` with the locked bytes, itoa and smallvec packages cached locally. [Driver](measure_headers.py) · [Rust workload](wire/headers.rs) · [All intervals](results/header-decoding-a31d052.json)
 
+## Short TCP reads with four independent clients
+
+On a Ryzen AI MAX+ 395 under WSL2, four single-thread Redis Benchmark processes used two connections each. A single worker on CPU 4 served clients on CPUs 6, 8, 10 and 12, with a 300 µs poll budget. The client processes shared a release barrier and the timer stopped on the last exit. Four pairs alternated order. In all, the 48 timed intervals covered 51,200,000 operations and 1,081,344 separate key checks. P1 used 65,536 keys of 256 bytes and 200,000 requests per interval. P16 and P64 used 1,024 keys of 64 bytes and respectively one and two million requests per interval. [All samples](results/short-read-9f918891.json.gz)
+
+The Linux prototype `df52b5f3` cleared read readiness after a short socket read to avoid an immediate empty read. Median throughput changes relative to RC4 were between −0.86% and +1.07%. At depth one the prototype reduced userspace time but spent more time in the kernel. RC4 keeps the standard socket implementation. The times below are medians of process CPU seconds in each mode divided by the count of timed commands, converted to microseconds.
+
+| Depth | Operation | RC4/s | Prototype/s | RC4 user / kernel µs | Prototype user / kernel µs |
+|---:|---|---:|---:|---:|---:|
+| 1 | SET | 36,331 | 36,020 | 4.150 / 23.450 | 3.800 / 23.800 |
+| 1 | GET | 36,573 | 36,325 | 3.925 / 23.500 | 3.500 / 23.950 |
+| 16 | SET | 531,048 | 536,736 | 0.330 / 1.525 | 0.350 / 1.505 |
+| 16 | GET | 559,550 | 557,174 | 0.315 / 1.465 | 0.285 / 1.495 |
+| 64 | SET | 1,664,298 | 1,664,821 | 0.215 / 0.375 | 0.195 / 0.402 |
+| 64 | GET | 1,799,566 | 1,816,676 | 0.150 / 0.405 | 0.158 / 0.383 |
+
 ## Exact command timing within standalone string batches
 
 The prototype at `2fd22954` measured the start and finish of every GET and SET and evaluated ACLs, SLOWLOG and latency events for each command. Under the existing Engine lock it accumulated calls, elapsed microseconds and failures separately for reads and writes. A change to the histogram bucket or release of the batch guard published the accumulated totals. Saturating integer addition preserves the original counter limits. In an independent RC3 run, 99,835 of 100,000 SETs and 99,975 of 100,000 GETs fell into the first microsecond histogram bucket.
