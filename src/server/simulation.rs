@@ -32,7 +32,7 @@ impl Model {
                 self.now += (self.draw() % 4) as i64;
             }
             _ => {
-                self.db.store(&key, Object::String(member.clone()), ttl);
+                self.db.store(&key, Object::string(member.clone()), ttl);
                 self.expected.insert(key, (member, ttl));
             }
         }

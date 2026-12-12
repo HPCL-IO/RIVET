@@ -61,13 +61,13 @@ fn effect(engine: &mut Engine, change: &Effect) {
 
 fn receipt_matches(engine: &Engine, id: &[u8; 16]) -> bool {
     matches!(engine.dbs[RECEIPT_DB].data.entries.get(b"decision".as_slice()).map(|e| &e.value),
-        Some(Object::String(bytes)) if bytes.as_ref() == id)
+        Some(Object::String(bytes)) if bytes.read().is_ok_and(|b| b.as_ref() == id))
 }
 
 fn mark(engine: &mut Engine, decision: &Decision) {
     engine.dbs[RECEIPT_DB].store(
         &Bytes::from_static(b"decision"),
-        Object::String(Bytes::copy_from_slice(&decision.id)),
+        Object::string(Bytes::copy_from_slice(&decision.id)),
         None,
     );
 }
@@ -600,7 +600,7 @@ mod tests {
                 .map(|node| Effect {
                     node,
                     key: Bytes::from_static(b"k"),
-                    value: Some(Object::String(Bytes::from_static(b"value"))),
+                    value: Some(Object::string(Bytes::from_static(b"value"))),
                     deadline: None,
                 })
                 .collect(),

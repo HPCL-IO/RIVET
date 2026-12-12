@@ -228,7 +228,9 @@ mod unix {
                 let mut dirty = Vec::new();
                 for db in &mut e.dbs {
                     dirty.push((db.journal_keys.is_some(), db.replica_keys.is_some()));
+                    let tier = db.tier.take();
                     *db = Db::new(db.data.capacity, db.epoch().clone());
+                    db.tier = tier;
                 }
                 persist::load(&store, &mut e)?;
                 for (db, (log, replica)) in e.dbs.iter_mut().zip(dirty) {

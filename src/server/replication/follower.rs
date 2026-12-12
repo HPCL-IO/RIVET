@@ -130,7 +130,7 @@ impl Connection {
         topology: (Vec<Bytes>, Lineage),
     ) -> io::Result<()> {
         let (ancestors, lineage) = topology;
-        let (config, old) = {
+        let (config, old, tier) = {
             let engine = self.db.lock();
             self.check(&engine)?;
             if ancestors.contains(&engine.replication.id) || ancestors.len() > 32 {
@@ -149,9 +149,13 @@ impl Connection {
                     ..Default::default()
                 },
                 keys,
+                engine.dbs[0].tier.clone(),
             )
         };
         let mut staging = Engine::new(&config)?;
+        for db in &mut staging.dbs[..functions::CATALOG_DB] {
+            db.tier = tier.clone();
+        }
         persist::read_rows(
             Chunks {
                 connection: self,

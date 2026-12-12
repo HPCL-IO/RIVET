@@ -135,7 +135,7 @@ fn encrypted_journal_and_snapshots_require_the_original_key() {
     .unwrap();
     source.dbs[0].store(
         &Bytes::from_static(marker),
-        super::db::Object::String(value.clone()),
+        super::db::Object::string(value.clone()),
         None,
     );
     source.save().unwrap();

@@ -206,7 +206,7 @@ impl Db {
         if matches!(op, Op::Bitfield | Op::BitfieldRo) {
             let (reply, next) = fields(op == Op::BitfieldRo, &a[1..], value)?;
             if let Some(next) = next {
-                self.update(key, Object::String(next));
+                self.update(key, Object::string(next));
             }
             return Ok(reply);
         }
@@ -218,7 +218,7 @@ impl Db {
                 let mut bytes = value.to_vec();
                 bytes.resize(bytes.len().max(i / 8 + 1), 0);
                 write_bit(&mut bytes, i, next);
-                self.update(key, Object::String(bytes.into()));
+                self.update(key, Object::string(bytes.into()));
             }
         }
         Ok(Reply::Int(i64::from(previous)))
@@ -269,7 +269,7 @@ impl Db {
         if out.is_empty() {
             self.delete(&a[1]);
         } else {
-            self.store(&a[1], Object::String(out.into()), None);
+            self.store(&a[1], Object::string(out.into()), None);
         }
         Ok(Reply::Int(len as i64))
     }

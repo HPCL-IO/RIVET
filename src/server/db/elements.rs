@@ -43,9 +43,7 @@ impl Object {
             Self::Set(s) if s.contains(name) => Reply::Int(1),
             Self::Set(_) => return None,
             Self::Sorted(z) => Reply::Double(*z.scores.get(name)?),
-            Self::List(l) => {
-                Reply::Bulk(l.get(usize::try_from(integer(name).ok()?).ok()?)?.clone())
-            }
+            Self::List(l) => l.get(usize::try_from(integer(name).ok()?).ok()?)?.reply(),
             Self::Stream(s) => s.element(name)?,
             Self::Json(d) => d.element(name)?,
             Self::Series(s) => Reply::Double(*s.samples.get(&integer(name).ok()?)?),
@@ -119,7 +117,7 @@ impl Db {
                 a.iter()
                     .zip(b)
                     .enumerate()
-                    .filter(|(_, (a, b))| a != b)
+                    .filter(|(_, (a, b))| !a.same(b))
                     .map(|(i, _)| Bytes::from(i.to_string())),
             );
             candidates.extend(
@@ -136,11 +134,23 @@ impl Db {
         let mut names = Vec::new();
         let mut live = self.element_log.live.get(key).cloned().unwrap_or_default();
         for name in candidates {
-            let new = after.and_then(|o| o.element(&name));
-            if a_kind == b_kind && new == before.and_then(|o| o.element(&name)) {
-                continue;
-            }
-            if new.is_some() {
+            let present = if let Some(Object::List(list)) = after {
+                let index = usize::try_from(integer(&name).unwrap_or(-1)).unwrap_or(usize::MAX);
+                let next = list.get(index);
+                if let Some(Object::List(old)) = before
+                    && old.get(index).zip(next).is_some_and(|(a, b)| a.same(b))
+                {
+                    continue;
+                }
+                next.is_some()
+            } else {
+                let next = after.and_then(|o| o.element(&name));
+                if a_kind == b_kind && next == before.and_then(|o| o.element(&name)) {
+                    continue;
+                }
+                next.is_some()
+            };
+            if present {
                 live.insert(name.clone(), revision);
             } else {
                 live.remove(&name);

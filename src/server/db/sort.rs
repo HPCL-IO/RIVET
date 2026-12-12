@@ -2,11 +2,13 @@ use super::{ARITY, Db, Object, Op, Reply, Result, SYNTAX, WRONG, eq, integer, op
 use bytes::Bytes;
 
 impl Db {
-    fn sort_lookup(&mut self, pattern: &[u8], member: &Bytes, now: i64) -> Option<Bytes> {
+    fn sort_lookup(&mut self, pattern: &[u8], member: &Bytes, now: i64) -> Result<Option<Bytes>> {
         if pattern == b"#" {
-            return Some(member.clone());
+            return Ok(Some(member.clone()));
         }
-        let star = pattern.iter().position(|b| *b == b'*')?;
+        let Some(star) = pattern.iter().position(|b| *b == b'*') else {
+            return Ok(None);
+        };
         let suffix = &pattern[star + 1..];
         let field = suffix
             .windows(2)
@@ -15,12 +17,15 @@ impl Db {
         let tail = field.map_or(suffix, |at| &suffix[..at]);
         let key: Bytes = [&pattern[..star], member.as_ref(), tail].concat().into();
         self.expire_key(&key, now);
-        match (self.get(&key)?, field) {
-            (Object::String(value), None) => Some(value.clone()),
+        let Some(obj) = self.get(&key) else {
+            return Ok(None);
+        };
+        Ok(match (obj, field) {
+            (Object::String(value), None) => Some(value.read()?),
             (Object::Hash(values), Some(at)) => values.get(&suffix[at + 2..]).cloned(),
             (Object::HashWithExpiry(hash), Some(at)) => hash.values.get(&suffix[at + 2..]).cloned(),
             _ => None,
-        }
+        })
     }
 
     pub(super) fn sort(&mut self, op: Op, a: &[Bytes], now: i64) -> Result<Reply> {
@@ -50,7 +55,7 @@ impl Db {
         let unordered = matches!(self.get(key), Some(Object::Set(_)));
         let mut members: Vec<Bytes> = match self.get(key) {
             None => Vec::new(),
-            Some(Object::List(list)) => list.iter().cloned().collect(),
+            Some(Object::List(list)) => list.iter().map(|b| b.read()).collect::<Result<_>>()?,
             Some(Object::Set(set)) => set.iter().cloned().collect(),
             Some(Object::Sorted(z)) => z.order.iter().map(|r| r.0.clone()).collect(),
             _ => return Err(WRONG),
@@ -66,9 +71,9 @@ impl Db {
             let mut rows = Vec::with_capacity(members.len());
             for member in members {
                 let value = by.map_or_else(
-                    || Some(member.clone()),
+                    || Ok(Some(member.clone())),
                     |p| self.sort_lookup(p, &member, now),
-                );
+                )?;
                 let weight = if alpha {
                     0.0
                 } else {
@@ -101,7 +106,7 @@ impl Db {
                 result.push(Some(member));
             } else {
                 for pattern in &gets {
-                    result.push(self.sort_lookup(pattern, &member, now));
+                    result.push(self.sort_lookup(pattern, &member, now)?);
                 }
             }
         }
@@ -112,7 +117,12 @@ impl Db {
             } else {
                 self.store(
                     key,
-                    Object::List(result.into_iter().map(Option::unwrap_or_default).collect()),
+                    Object::List(
+                        result
+                            .into_iter()
+                            .map(|b| b.unwrap_or_default().into())
+                            .collect(),
+                    ),
                     None,
                 );
             }

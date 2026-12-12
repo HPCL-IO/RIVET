@@ -158,7 +158,7 @@ impl Extensions {
 pub(super) struct Stored {
     pub name: String,
     version: u32,
-    payload: Bytes,
+    pub(super) payload: super::tier::Blob,
 }
 #[derive(Deserialize)]
 struct Encoded {
@@ -179,7 +179,7 @@ impl TryFrom<Encoded> for Stored {
         Ok(Self {
             name: e.name,
             version: e.version,
-            payload: e.payload,
+            payload: e.payload.into(),
         })
     }
 }
@@ -188,7 +188,7 @@ impl Stored {
         Reply::Array(vec![
             Reply::Bulk(self.name.clone().into()),
             Reply::Int(self.version.into()),
-            Reply::Bulk(self.payload.clone()),
+            self.payload.reply(),
         ])
     }
 }
@@ -226,7 +226,7 @@ impl Context<'_> {
             return Err("ERR unregistered extension type".into());
         }
         match self.value(index)? {
-            Some(v) if v.name == type_name => Ok(Some((v.version, v.payload.clone()))),
+            Some(v) if v.name == type_name => Ok(Some((v.version, v.payload.read()?))),
             Some(_) => Err(WRONG.into()),
             None => Ok(None),
         }
@@ -268,7 +268,7 @@ impl Context<'_> {
             Some(Stored {
                 name: type_name.into(),
                 version: codec.version,
-                payload,
+                payload: payload.into(),
             }),
         )
     }
