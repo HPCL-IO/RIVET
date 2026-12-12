@@ -59,7 +59,16 @@ def check(connection, rivet):
     assert call("COMMAND", "GETKEYS", "PFDEBUG", "ENCODING", "hll") == ["hll"]
     assert "no key arguments" in error("COMMAND", "GETKEYS", "PING")
     assert "Invalid number of arguments" in error("COMMAND", "GETKEYS", "GET")
-    assert "Invalid arguments" in error("COMMAND", "GETKEYS", "PFMERGE", "dest")
+    # Redis 8.10 accepts a destination without sources here. Rivet targets
+    # the 8.0 dialect. Both versions must agree when a source is supplied.
+    assert call("COMMAND", "GETKEYS", "PFMERGE", "dest", "source") == ["dest", "source"]
+    version = next(line.removeprefix("redis_version:") for line in call("INFO", "SERVER").splitlines()
+                   if line.startswith("redis_version:"))
+    if not rivet and tuple(map(int, version.split(".")[:2])) >= (8, 10):
+        assert call("COMMAND", "GETKEYS", "PFMERGE", "dest") == ["dest"]
+        print("Redis", version, "accepts PFMERGE with just the destination in GETKEYS")
+    else:
+        assert "Invalid arguments" in error("COMMAND", "GETKEYS", "PFMERGE", "dest")
     assert "Invalid command" in error("COMMAND", "GETKEYS", "not-a-command", "key")
     for command, expected in [
         (["BITFIELD", "b", "GET", "u4", 0], [{"RO", "access"}]),
