@@ -484,3 +484,22 @@ The connection count was eight, and bounded polling was 300 µs in each arm. Thr
 | 64 | 61 | 1,439,302 | 1,570,613 | 0.515 / 0.495 |
 
 [P1 samples](results/ryzen-7945hx/reactor-08024d71-p1.json) · [P16 samples](results/ryzen-7945hx/reactor-08024d71-p16.json) · [P64 samples](results/ryzen-7945hx/reactor-08024d71-p64.json)
+
+## Compact keys and resident memory
+
+Four rounds compared compact-key revision 2efcd96a with a2605d8f under the canonical P1/P16/P64 workloads. Both ran first in two rounds and second in two. Process memory was sampled after warmup, after SET and after GET. The table reports the maximum Linux VmHWM across those four runs.
+
+The connection count was eight, and bounded polling was 300 µs in each arm. Throughput and p99 are medians.
+
+| Depth | Build | SET/s | GET/s | p99 SET/GET (ms) | Peak RSS (MiB) |
+|---:|---|---:|---:|---:|---:|
+| 1 | 2efcd96a | 43,549 | 43,248 | 0.279 / 0.279 | 108.01 |
+| 1 | a2605d8f | 42,517 | 42,838 | 0.279 / 0.283 | 183.23 |
+| 16 | 2efcd96a | 538,943 | 671,160 | 0.335 / 0.287 | 8.48 |
+| 16 | a2605d8f | 534,827 | 667,126 | 0.363 / 0.291 | 9.18 |
+| 64 | 2efcd96a | 1,479,422 | 1,583,395 | 0.463 / 0.451 | 8.51 |
+| 64 | a2605d8f | 1,464,251 | 1,574,887 | 0.467 / 0.515 | 9.18 |
+
+[P1 samples](results/ryzen-7945hx/keys-2efcd96a-p1.json) · [P16 samples](results/ryzen-7945hx/keys-2efcd96a-p16.json) · [P64 samples](results/ryzen-7945hx/keys-2efcd96a-p64.json)
+
+At 65,536 warmed keys the compact build used 107.50–107.99 MiB RSS before the timed commands, compared with 181.47–183.21 MiB on a2605d8f. After a further 200,000 SETs, private dirty memory was 101.23–101.73 MiB on the compact build and 175.36–176.82 MiB on its comparison build. Peak RSS fell by 75.22 MiB (41.1%).
