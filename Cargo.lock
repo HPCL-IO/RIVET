@@ -1531,14 +1531,14 @@ dependencies = [
 
 [[package]]
 name = "rivet-c"
-version = "0.3.0-rc.4"
+version = "0.3.0-rc.5"
 dependencies = [
  "rivet-kv",
 ]
 
 [[package]]
 name = "rivet-kv"
-version = "0.3.0-rc.4"
+version = "0.3.0-rc.5"
 dependencies = [
  "actix-web",
  "bincode",

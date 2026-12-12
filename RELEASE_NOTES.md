@@ -1,4 +1,12 @@
-# RIVET 0.3.0-rc.4
+# RIVET 0.3.0-rc.5
+
+This candidate expands Redis client compatibility, compact collection storage and stream processing. A stock Redis replica can request a bounded full snapshot with legacy SYNC and consume subsequent changes on a dedicated connection. Native replication remains the path for partial resynchronization and durability acknowledgements.
+
+Runtime append-only logging is available on standalone servers configured with a snapshot path. RIVET stores a binary effects journal. It does not write a Redis AOF. Diagnostic commands require an explicit startup setting.
+
+## Previous release candidate
+
+### RIVET 0.3.0-rc.4
 
 The dedicated Linux server led Redis, Valkey and Dragonfly in the 12 single-client comparisons on two Ryzen hosts. The largest margin was in pipelined reads on the Max+ 395 at depth 64, with 5,236,081 GET/s against the fastest peer's 2,469,309. Seven of 12 margins reached 20%. A separate depth-one test with four independent clients favored Redis. [Results, conditions and verification](VERIFICATION.md#workload-comparisons)
 
