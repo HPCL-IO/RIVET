@@ -14,11 +14,7 @@ pub(super) fn encode(out: &mut impl Write, doc: &Document) -> io::Result<()> {
     write_string(out, doc.0.to_string().as_bytes())?;
     out.write_all(&[0])
 }
-pub(super) fn decode(r: &mut Reader<impl Read>) -> io::Result<Object> {
-    if r.byte()? != 129 {
-        return Err(invalid("unknown module encoding"));
-    }
-    let id = u64::from_be_bytes(r.fixed()?);
+pub(super) fn decode(r: &mut Reader<impl Read>, id: u64) -> io::Result<Object> {
     if !matches!(id, JSON_V3 | JSON_V4) || r.byte()? != 5 {
         return Err(invalid("unsupported Redis module encoding"));
     }

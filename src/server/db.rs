@@ -11,6 +11,7 @@ mod lcs;
 pub(super) mod list;
 pub(super) mod pop;
 pub(super) mod rdb;
+pub(super) mod series;
 mod sort;
 pub(super) mod sorted;
 pub(super) mod stream;
@@ -35,6 +36,7 @@ pub(super) enum Object {
     Stream(Box<stream::Stream>),
     HashWithExpiry(Box<field_expiry::FieldHash>),
     Json(json::Document),
+    Series(Box<series::Series>),
 }
 impl Object {
     pub(super) fn encoding(&self) -> &'static str {
@@ -44,6 +46,7 @@ impl Object {
             Self::List(_) | Self::Sorted(_) => "vector",
             Self::Stream(_) => "tree",
             Self::Json(_) => "json",
+            Self::Series(_) => "time-index",
         }
     }
     pub(super) fn name(&self) -> &'static str {
@@ -55,6 +58,7 @@ impl Object {
             Self::Sorted(_) => "zset",
             Self::Stream(_) => "stream",
             Self::Json(_) => "ReJSON-RL",
+            Self::Series(_) => "TSDB-TYPE",
         }
     }
     pub(super) fn reply(&self) -> Reply {
@@ -70,6 +74,7 @@ impl Object {
             Self::Sorted(z) => z.reply(),
             Self::Stream(s) => s.entries_reply(),
             Self::Json(d) => d.reply(),
+            Self::Series(s) => s.reply(),
             Self::HashWithExpiry(h) => Self::Hash(h.values.clone()).reply(),
         }
     }
@@ -85,6 +90,7 @@ pub(super) struct Db {
     due: BTreeSet<(i64, Bytes)>,
     field_due: BTreeSet<(i64, Bytes)>,
     element_log: elements::ElementLog,
+    series_index: series::LabelIndex,
     watches: HashMap<Bytes, Weak<AtomicBool>>,
     pub(super) blocked: super::blocking::Blocked,
     transaction: Option<transaction::Savepoint>,
@@ -215,6 +221,7 @@ impl Db {
             due: BTreeSet::new(),
             field_due: BTreeSet::new(),
             element_log: Default::default(),
+            series_index: Default::default(),
             watches: HashMap::new(),
             blocked: Default::default(),
             journal_keys: None,
@@ -275,9 +282,13 @@ impl Db {
         if self.key_events.is_some() {
             self.notice(k, Some(&v), until);
         }
+        if !matches!(&v, Object::Series(_)) {
+            self.detach_series(k, None);
+        }
         self.capture(k);
         self.resize_key(k, Some(&v));
         self.record_elements(k, Some(&v), fields);
+        self.index_series(k, Some(&v));
         if let Some(old) = self.get(k).and_then(Object::first_field_deadline) {
             self.field_due.remove(&(old, k.clone()));
         }
@@ -317,10 +328,12 @@ impl Db {
         if self.key_events.is_some() {
             self.notice(k, None, None);
         }
+        self.detach_series(k, None);
         self.resize_key(k, None);
         if self.data.entries.contains_key(k) {
             self.capture(k);
             self.record_elements(k, None, None);
+            self.index_series(k, None);
         }
         if let Some(old) = self.get(k).and_then(Object::first_field_deadline) {
             self.field_due.remove(&(old, k.clone()));
@@ -439,6 +452,9 @@ impl Db {
         }
         match op {
             Sort | SortRo => self.sort(op, a, now),
+            Tscreate | Tsalter | Tsadd | Tsmadd | Tsincrby | Tsdecrby | Tsdel | Tsget | Tsrange
+            | Tsrevrange | Tsinfo | Tscreaterule | Tsdeleterule | Tsqueryindex | Tsmget
+            | Tsmrange | Tsmrevrange => self.series_command(op, a, now),
             Jsonget | Jsonset | Jsonmget | Jsonmset | Jsonmerge | Jsontype | Jsondel
             | Jsonforget | Jsonclear | Jsonnumincrby | Jsonnummultby | Jsonnumpowby
             | Jsontoggle | Jsonstrappend | Jsonstrlen | Jsonarrappend | Jsonarrinsert
