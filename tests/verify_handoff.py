@@ -62,13 +62,15 @@ def check(server, root, mtls=False):
         np = port()
     secret = root / "store.key"
     secret.write_bytes(os.urandom(32))
+    runtime=root/"run"
+    runtime.mkdir()
     manifest = root / "tenants.json"
     (root / "east.acl").write_text("user default off\nuser app on >east-secret ~* &* +@all\n")
     manifest.write_text(json.dumps({"tenants": [dict(name="east", directory="east", acl_file="east.acl",
                                memory_bytes=1048576, ops_per_second=1000, max_connections=4)]}))
     env = dict(os.environ, RIVET_REDIS_BIND=f"127.0.0.1:{rp}", RIVET_NATIVE_BIND=f"127.0.0.1:{np}",
                RIVET_JOURNAL=str(root / "journal"), RIVET_STORAGE_KEY_FILE=str(secret), RIVET_FSYNC="always",
-               RIVET_TENANTS_FILE=str(manifest))
+               RIVET_TENANTS_FILE=str(manifest), TMPDIR=str(runtime))
     runner = [sys.executable, str(tool)]
     tls = None
     if mtls:
@@ -143,6 +145,13 @@ def check(server, root, mtls=False):
                 assert not manage("replace","--binary",str(server))["ok"]
                 assert manage("status")["pid"] == old
                 assert send(s,stream,"DISCARD") == b"OK"
+                sid=send(s,stream,"CLIENT","ID")
+                private,=runtime.glob("rivet-handoff-*")
+                collision=private/f"c-{old:x}-{sid:x}"
+                collision.write_bytes(b"reserved")
+                assert not manage("replace","--binary",str(server))["ok"]
+                assert send(s,stream,"PING") == b"PONG" and collision.read_bytes()==b"reserved"
+                collision.unlink()
             candidate = root / "next"
             candidate.write_text("#!/bin/sh\nif [ \"$1\" != --version ]; then sleep .35; fi\nexec " + shlex.quote(str(server)) + ' "$@"\n')
             candidate.chmod(0o700)

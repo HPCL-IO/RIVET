@@ -88,7 +88,7 @@ impl Links {
         phase: &mut watch::Receiver<Phase>,
         s: &Session,
         namespace: Option<Bytes>,
-    ) -> io::Result<Option<Parked>> {
+    ) -> Option<Parked> {
         let seed = Seed {
             id: s.id,
             db: s.db,
@@ -102,12 +102,27 @@ impl Links {
             last_journal: s.last_journal,
             last_replication: s.last_replication,
         };
-        let bytes = bincode::serialize(&seed).map_err(io::Error::other)?;
-        if bytes.len() > LIMIT {
-            return Ok(None);
-        }
-        let path = SocketPath(path(&self.directory, std::process::id(), s.id));
-        let listener = UnixListener::bind(&path.0)?;
+        let prepare = || -> io::Result<Parked> {
+            if bincode::serialized_size(&seed).map_err(io::Error::other)? > LIMIT as u64 {
+                return Err(io::Error::other("session handoff state exceeds limit"));
+            }
+            let bytes = bincode::serialize(&seed).map_err(io::Error::other)?;
+            let path = path(&self.directory, std::process::id(), s.id);
+            let listener = UnixListener::bind(&path)?;
+            Ok(Parked {
+                bytes,
+                listener,
+                path: SocketPath(path),
+            })
+        };
+        let parked = match prepare() {
+            Ok(parked) => parked,
+            Err(error) => {
+                eprintln!("cannot prepare session handoff: {error}");
+                let _ = phase.wait_for(|p| *p != Phase::Freeze).await;
+                return None;
+            }
+        };
         self.parked.lock().insert(s.id);
         let retired = loop {
             match *phase.borrow_and_update() {
@@ -120,11 +135,7 @@ impl Links {
             }
         };
         self.parked.lock().remove(&s.id);
-        Ok(retired.then_some(Parked {
-            listener,
-            path,
-            bytes,
-        }))
+        retired.then_some(parked)
     }
     pub fn relay(
         &self,
