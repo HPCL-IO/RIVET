@@ -30,9 +30,10 @@ def replication(server, directory, primary, primary_port, child):
     primary.execute_command("RVTRIGGER", "DROP", "replicate")
 
 
-def check(server, directory):
+def check(server, directory, module_path=None):
     root = Path(__file__).resolve().parents[1]
-    module = compile_guest(root / "examples/wasm/count_events.rs", directory / "count.wasm")
+    module = (module_path.read_bytes() if module_path else
+              compile_guest(root / "examples/wasm/count_events.rs", directory / "count.wasm"))
     rp, np = port(), port()
     while rp == np:
         np = port()
@@ -107,7 +108,8 @@ def check(server, directory):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--server", required=True)
+    parser.add_argument("--module", type=Path, help="Precompiled examples/wasm/count_events.rs guest")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as temporary:
-        check(args.server, Path(temporary))
+        check(args.server, Path(temporary), args.module)
     print("Change triggers, bounded history, atomic delivery, retry and crash recovery passed")
