@@ -26,3 +26,49 @@ Each operation ran 400,000 requests over 65,536 preloaded keys. [Full samples an
 RC3 processed 96,953 SET/s, -4.8% relative to Redis at 101,890/s. The minimal epoll server reached 116,557/s.
 
 RC3 processed 100,455 GET/s, -2.8% relative to Redis at 103,312/s. The minimal epoll server reached 118,875/s.
+
+## P16 on private loopback
+
+Each operation ran 4,000,000 requests over 1,024 preloaded keys. [Full samples and all four client rows](../results/ryzen-7945hx/independent-clients/four-process-private-deep.json)
+
+| Server | Operation | Median requests/s [min–max] | Client p99 range (ms) | Server user/system CPU | Four clients user/system CPU |
+|---|---|---:|---:|---:|---:|
+| RC3 | SET | 1,286,768 [1,276,970–1,294,034] | 0.127–0.127 | 28% / 71% | 23% / 96% |
+| RC3 | GET | 1,427,962 [1,419,648–1,435,428] | 0.119–0.119 | 23% / 77% | 26% / 103% |
+| Minimal epoll/C ABI | SET | 1,586,752 [1,579,243–1,592,310] | 0.151–0.151 | 19% / 81% | 27% / 114% |
+| Minimal epoll/C ABI | GET | 1,706,074 [1,690,057–1,732,835] | 0.143–0.143 | 14% / 86% | 28% / 121% |
+| Redis | SET | 1,162,042 [1,128,131–1,168,661] | 0.155–0.159 | 37% / 63% | 23% / 86% |
+| Redis | GET | 1,252,713 [1,214,850–1,266,000] | 0.143–0.143 | 30% / 70% | 24% / 94% |
+| Valkey | SET | 1,077,122 [1,062,365–1,085,606] | 0.167–0.167 | 40% / 60% | 21% / 83% |
+| Valkey | GET | 1,166,540 [1,136,150–1,173,541] | 0.155–0.159 | 36% / 64% | 23% / 88% |
+| Dragonfly | SET | 680,414 [672,460–684,642] | 0.263–0.263 | 62% / 38% | 13% / 53% |
+| Dragonfly | GET | 715,620 [711,440–718,985] | 0.255–0.255 | 55% / 45% | 14% / 54% |
+| Redis 100 Hz | SET | 1,161,243 [1,147,508–1,164,646] | 0.159–0.159 | 38% / 62% | 23% / 88% |
+| Redis 100 Hz | GET | 1,256,554 [1,244,511–1,266,319] | 0.143–0.143 | 32% / 67% | 26% / 92% |
+
+RC3 processed 1,286,768 SET/s, +10.7% relative to Redis at 1,162,042/s. The minimal epoll server reached 1,586,752/s.
+
+RC3 processed 1,427,962 GET/s, +13.6% relative to Redis 100 Hz at 1,256,554/s. The minimal epoll server reached 1,706,074/s.
+
+## P64 on private loopback
+
+Each operation ran 4,000,000 requests over 1,024 preloaded keys. [Full samples and all four client rows](../results/ryzen-7945hx/independent-clients/four-process-private-deep.json)
+
+| Server | Operation | Median requests/s [min–max] | Client p99 range (ms) | Server user/system CPU | Four clients user/system CPU |
+|---|---|---:|---:|---:|---:|
+| RC3 | SET | 3,142,100 [3,128,303–3,167,170] | 0.195–0.199 | 51% / 49% | 25% / 65% |
+| RC3 | GET | 3,891,816 [3,762,838–3,906,117] | 0.159–0.159 | 43% / 56% | 36% / 77% |
+| Minimal epoll/C ABI | SET | 4,019,489 [3,975,960–4,053,387] | 0.231–0.235 | 41% / 59% | 35% / 78% |
+| Minimal epoll/C ABI | GET | 4,745,036 [4,666,696–4,793,287] | 0.191–0.191 | 31% / 68% | 39% / 94% |
+| Redis | SET | 2,291,627 [2,266,585–2,306,591] | 0.311–0.311 | 66% / 33% | 21% / 51% |
+| Redis | GET | 2,701,146 [2,642,901–2,714,847] | 0.263–0.267 | 59% / 40% | 26% / 58% |
+| Valkey | SET | 2,021,629 [1,932,723–2,048,782] | 0.355–0.355 | 71% / 29% | 19% / 45% |
+| Valkey | GET | 2,384,945 [2,299,869–2,396,377] | 0.299–0.299 | 63% / 36% | 23% / 52% |
+| Dragonfly | SET | 1,034,054 [1,032,433–1,040,878] | 0.711–0.711 | 84% / 16% | 10% / 24% |
+| Dragonfly | GET | 1,049,480 [1,034,327–1,055,571] | 0.735–0.743 | 70% / 29% | 11% / 28% |
+| Redis 100 Hz | SET | 2,292,614 [2,285,647–2,311,822] | 0.311–0.311 | 65% / 35% | 23% / 50% |
+| Redis 100 Hz | GET | 2,708,808 [2,686,194–2,733,032] | 0.263–0.263 | 58% / 41% | 28% / 56% |
+
+RC3 processed 3,142,100 SET/s, +37.1% relative to Redis 100 Hz at 2,292,614/s. The minimal epoll server reached 4,019,489/s.
+
+RC3 processed 3,891,816 GET/s, +43.7% relative to Redis 100 Hz at 2,708,808/s. The minimal epoll server reached 4,745,036/s.
