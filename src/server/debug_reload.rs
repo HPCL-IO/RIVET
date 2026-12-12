@@ -28,6 +28,7 @@ impl Engine {
         db::rdb::read_dataset(image.as_ref(), &mut incoming).map_err(|_| LOAD)?;
 
         self.replace_dataset(incoming, no_flush, merge, now)
+            .map_err(|_| LOAD)
     }
 
     pub(super) fn debug_loadaof(&mut self) -> Result<Reply, &'static str> {

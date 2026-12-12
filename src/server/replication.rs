@@ -791,7 +791,23 @@ impl Engine {
                         .iter()
                         .any(|n| eq(v, n))
                 }),
-                Swapdb | Flushall | Flushdb | Rvcas | Rvlease | Eval | Evalsha | Fcall => true,
+                Fcall => !args
+                    .first()
+                    .and_then(|name| self.functions.flags(name))
+                    .is_some_and(|flags| flags.contains("no-writes")),
+                Eval | Evalsha => {
+                    let source = args.first().and_then(|value| {
+                        if op == Eval {
+                            Some(value)
+                        } else {
+                            self.scripts.get(value.to_ascii_lowercase().as_slice())
+                        }
+                    });
+                    !source.is_some_and(|src| {
+                        matches!(super::scripts::eval_body(src), Ok((_, Some(true))))
+                    })
+                }
+                Swapdb | Flushall | Flushdb | Rvcas | Rvlease => true,
                 _ => super::transactions::data_command(op) && !super::read_only(op),
             }
     }

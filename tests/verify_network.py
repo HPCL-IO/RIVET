@@ -38,6 +38,13 @@ def wait_for(check, processes=(), seconds=15):
     raise RuntimeError("timed out waiting for service")
 
 
+def wait_for_port(number, processes):
+    def accepts():
+        with socket.create_connection(("127.0.0.1", number), timeout=1):
+            return True
+    wait_for(accepts, processes)
+
+
 @contextmanager
 def process(exe, args, env, logfile):
     with logfile.open("wb") as log:

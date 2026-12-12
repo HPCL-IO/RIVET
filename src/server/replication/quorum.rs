@@ -199,6 +199,7 @@ impl Engine {
                         hub: None,
                         dbs: std::slice::from_mut(db),
                         selected: 0,
+                        no_touch: false,
                         acknowledgements: Default::default(),
                         running: &self.running,
                         acl: self.acl.clone(),

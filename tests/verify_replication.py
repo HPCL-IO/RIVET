@@ -13,7 +13,7 @@ import threading
 import time
 
 import redis
-from verify_network import port, process, wait_for
+from verify_network import port, process, wait_for, wait_for_port
 from verify_tls import generate
 
 
@@ -78,6 +78,7 @@ def verify(server, root):
             key.write_bytes(secrets.token_bytes(32))
             env["RIVET_STORAGE_KEY_FILE"] = str(key)
         child = stack.enter_context(process(server, [], env, root / f"{name}.log"))
+        wait_for_port(listen, [child])
         client = stack.enter_context(redis.Redis(port=listen, password=secret, protocol=2, single_connection_client=True, socket_timeout=15))
         wait_for(client.ping, [child])
         return listen, client, child
@@ -137,6 +138,9 @@ def verify(server, root):
         assert r.xrange("stream") == p.xrange("stream")
         assert r.execute_command("JSON.GET", "document", "$.version") == b"[1]"
         assert r.execute_command("FCALL_RO", "lookup", 1, "persistent") == b"\xff\x00"
+        assert r.fcall("lookup", 1, "persistent") == b"\xff\x00"
+        assert r.eval("#!lua flags=no-writes\nreturn redis.call('get',KEYS[1])", 1, "persistent") == b"\xff\x00"
+
         r.select(3)
         assert r.execute_command("RVCHANGES", *third, 1)[0][1] == b"hash"
         assert r.hgetall("hash") == {b"a": b"one", b"b": b"two"}

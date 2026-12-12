@@ -295,23 +295,15 @@ impl Engine {
         let previous_no_touch = self.dbs[selected].no_touch;
         self.dbs[selected].no_touch = s.no_touch;
         let limit = self.admin.memory_limit().0;
-        let mut allow_oom = false;
-        if limit > 0
-            && matches!(r.op, Op::Fcall | Op::FcallRo)
-            && let Some(flags) = self.functions.flags(&r.args[0])
-        {
-            allow_oom = self.tenant_rate.is_none() && flags.contains("allow-oom");
-        }
-        let deny_oom = limit > 0
-            && matches!(r.op, Op::Fcall | Op::FcallRo)
-            && !allow_oom
-            && self
-                .functions
-                .flags(&r.args[0])
-                .is_some_and(|flags| !flags.contains("no-writes"))
-            && self.live_bytes() > limit;
+        let flags = (limit > 0 && matches!(r.op, Op::Fcall | Op::FcallRo))
+            .then(|| self.functions.flags(&r.args[0]))
+            .flatten();
+        let allow_oom = flags.is_some_and(|flags| {
+            flags.contains("no-writes") || self.tenant_rate.is_none() && flags.contains("allow-oom")
+        });
+        let deny_oom = flags.is_some() && !allow_oom && self.live_bytes() > limit;
         let reply = if deny_oom {
-            Reply::error("OOM command not allowed when used memory exceeds maxmemory")
+            Reply::error("OOM command not allowed when used memory > 'maxmemory'.")
         } else if limit > 0
             && !allow_oom
             && !self.dbs[s.db].in_transaction()
@@ -694,7 +686,11 @@ impl Engine {
                 [cmd, hashes @ ..] if eq(cmd, b"EXISTS") && !hashes.is_empty() => Reply::Array(
                     hashes
                         .iter()
-                        .map(|h| Reply::Int(self.scripts.contains_key(h) as i64))
+                        .map(|h| {
+                            Reply::Int(
+                                self.scripts.contains_key(h.to_ascii_lowercase().as_slice()) as i64
+                            )
+                        })
                         .collect(),
                 ),
                 [cmd, opts @ ..]
@@ -761,6 +757,7 @@ impl Engine {
                     free,
                     dbs,
                     selected,
+                    no_touch: s.no_touch,
                     acknowledgements,
                     running: &self.running,
                     acl: self.acl.clone(),

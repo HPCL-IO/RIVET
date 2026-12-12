@@ -2,7 +2,6 @@
 import argparse
 import hashlib
 import os
-import socket
 import tempfile
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -11,7 +10,7 @@ from contextlib import contextmanager
 
 import redis
 
-from verify_network import port, process, wait_for
+from verify_network import port, process, wait_for, wait_for_port
 
 
 LIBRARY = b"""#!lua name=Shelf
@@ -54,6 +53,7 @@ def client(rp, db=0):
 def exercise(db):
     cmd = db.execute_command
     assert db.eval("return _G", 0) == []
+    assert db.eval("return {bit.tohex(bit.rol(1,31)), bit.arshift(-4,1), bit.bxor(13,3), bit.bswap(1)}", 0) == [b"80000000", -2, 14, 16777216]
     blob = bytes(range(256))
     assert db.eval("return cmsgpack.unpack(cmsgpack.pack(ARGV[1]))", 0, blob) == blob
     assert db.eval("local a=cjson.decode(ARGV[1]); return {a.name, a.list[2], cjson.decode(cjson.encode(a)).list[1]}", 0,
@@ -157,10 +157,7 @@ def check(server, reference, root, journal):
     @contextmanager
     def start():
         with process(server, [], env, root / "functions.log") as child:
-            def accepting():
-                with socket.create_connection(("127.0.0.1", rp), timeout=1):
-                    return True
-            wait_for(accepting, [child])
+            wait_for_port(rp, [child])
             yield child
     with start() as child, client(rp) as db, client(rp, 15) as other:
         wait_for(db.ping, [child])

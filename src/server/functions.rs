@@ -215,12 +215,11 @@ impl Library {
             .compile(&source[end..])
             .map_err(|e| format!("ERR Error compiling function: {e}"))?;
         let functions = RefCell::new(BTreeMap::new());
+        let loading = Arc::new(std::sync::atomic::AtomicBool::new(true));
         vm.lua
             .scope(|scope| {
                 let api = vm.load_api()?;
-                api.set(
-                    "register_function",
-                    scope.create_function(|_, args: MultiValue| {
+                let register = scope.create_function(|_, args: MultiValue| {
                         let f = Registered::parse(args)?;
                         let mut map = functions.borrow_mut();
                         let name = f.name.to_ascii_lowercase();
@@ -234,12 +233,19 @@ impl Library {
                         }
                         map.insert(name, f);
                         Ok(())
-                    })?,
-                )?;
+                    })?;
+                let active = loading.clone();
+                api.raw_set("register_function", vm.lua.create_function(move |_, args: MultiValue| {
+                    if !active.load(Ordering::Acquire) {
+                        return Err(mlua::Error::runtime("redis.register_function can only be called on FUNCTION LOAD command"));
+                    }
+                    register.call::<()>(args)
+                })?)?;
                 vm.globals.raw_set("redis", vm.readonly(api, true)?)?;
                 chunk.call::<()>(())
             })
             .map_err(|e| format!("ERR Error registering functions: {e}"))?;
+        loading.store(false, Ordering::Release);
         let functions = functions.into_inner();
         if functions.is_empty() {
             return Err("ERR No functions registered".into());
@@ -426,7 +432,7 @@ impl Engine {
         let limit = self.admin.memory_limit().0;
         if limit > 0 && size > previous && self.live_bytes().saturating_add(size - previous) > limit
         {
-            return Err("OOM command not allowed when used memory exceeds maxmemory".into());
+            return Err("OOM command not allowed when used memory > 'maxmemory'.".into());
         }
         if size > self.catalog_headroom() {
             return Err("OOM function catalog exceeds its memory budget".into());
@@ -495,9 +501,10 @@ impl Engine {
                 }
                 Ok(Reply::ok())
             }
-            [cmd, ..] if eq(cmd, b"FLUSH") => {
+            [cmd, _] if eq(cmd, b"FLUSH") => {
                 Err("ERR FUNCTION FLUSH only supports SYNC|ASYNC".into())
             }
+            [cmd, ..] if eq(cmd, b"FLUSH") => Err("ERR unknown subcommand or wrong number of arguments for 'flush'. Try FUNCTION HELP.".into()),
             [cmd] if eq(cmd, b"DUMP") => Ok(Reply::Bulk(dump::encode(
                 self.functions.0.values().map(|l| &l.source),
             ))),

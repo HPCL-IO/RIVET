@@ -4,6 +4,7 @@ use super::{
 };
 use bytes::Bytes;
 use mlua::{ChunkMode, HookTriggers, Lua, LuaOptions, MultiValue, StdLib, Value, VmState};
+mod bit;
 mod control;
 mod json;
 mod msgpack;
@@ -40,6 +41,7 @@ pub(super) struct Call<'a> {
     pub admin: &'a mut super::admin::Admin,
     pub hub: Option<&'a super::pubsub::Hub>,
     pub selected: usize,
+    pub no_touch: bool,
     pub acknowledgements: Acknowledgements,
     pub running: &'a Running,
     pub acl: Arc<super::acl::Registry>,
@@ -62,7 +64,11 @@ fn time_limit(lua: &Lua, state: Option<Arc<AtomicU8>>, end: Instant) -> mlua::Re
             if state.as_ref().is_some_and(|s| Execution::killed(s)) {
                 Err(mlua::Error::runtime("Script killed by user"))
             } else if Instant::now() > end {
-                Err(mlua::Error::runtime("script time limit exceeded"))
+                Err(mlua::Error::runtime(if state.is_some() {
+                    "script time limit exceeded"
+                } else {
+                    "FUNCTION LOAD timeout"
+                }))
             } else {
                 Ok(VmState::Continue)
             }
@@ -127,6 +133,7 @@ impl Vm {
     pub fn compile(&self, code: &[u8]) -> mlua::Result<Function> {
         self.lua
             .load(code)
+            .set_name("@user_script")
             .set_mode(ChunkMode::Text)
             .set_environment(self.env.clone())
             .into_function()
@@ -230,7 +237,20 @@ impl Vm {
             "cmsgpack",
             self.readonly(msgpack::library(&self.lua)?, false)?,
         )?;
+        self.globals
+            .raw_set("bit", self.readonly(bit::library(&self.lua)?, false)?)?;
         let globals = self.globals.clone();
+        let get_meta = self.lua.globals().raw_get::<Function>("getmetatable")?;
+        self.globals.raw_set(
+            "getmetatable",
+            self.lua.create_function(move |_, value: Value| {
+                if matches!(value, Value::Table(_)) {
+                    get_meta.call::<Value>(value)
+                } else {
+                    Ok(Value::Nil)
+                }
+            })?,
+        )?;
         let change = self.lua.globals().raw_get::<Function>("setmetatable")?;
         self.globals.raw_set(
             "setmetatable",
@@ -433,6 +453,8 @@ impl Vm {
                             let mut dbs = dbs.borrow_mut();
                             let count = dbs.len();
                             let db = &mut dbs[selected.get()];
+                            let previous_no_touch = db.no_touch;
+                            db.no_touch = call.no_touch;
                             let before = db.feed_position();
                             let excluded = if propagation.get() & 1 == 0 {
                                 db.journal_keys.take()
@@ -499,6 +521,7 @@ impl Vm {
                             };
                             let failed = reply.as_ref().map_or(true, |v| v.error_message().is_some());
                             admin.borrow_mut().finish_script_call(op,&args,started,failed,call.now,addr);
+                            db.no_touch = previous_no_touch;
                             changed.set(changed.get() || before != db.feed_position());
                             if excluded.is_some() {
                                 db.journal_keys = excluded;
