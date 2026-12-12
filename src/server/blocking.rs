@@ -35,6 +35,16 @@ pub(super) struct Blocked {
 }
 
 impl Blocked {
+    pub fn close(&mut self) {
+        for (_, waiter) in self.clients.drain() {
+            let _ = waiter
+                .response
+                .send((Reply::error("UNBLOCKED replication role changed"), 0));
+        }
+        self.queues.clear();
+        self.ready.clear();
+        self.marked.clear();
+    }
     pub fn register_stream(
         &mut self,
         id: u64,

@@ -89,6 +89,7 @@ pub(super) struct Db {
     pub(super) blocked: super::blocking::Blocked,
     transaction: Option<transaction::Savepoint>,
     pub(super) journal_keys: Option<HashMap<Bytes, JournalValue>>,
+    pub(super) replica_keys: Option<HashMap<Bytes, JournalValue>>,
 }
 #[derive(Clone)]
 pub(super) struct JournalValue {
@@ -182,6 +183,14 @@ pub(super) fn glob(pattern: &[u8], text: &[u8]) -> bool {
     pattern[i..].iter().all(|x| *x == b'*')
 }
 impl Db {
+    pub(super) fn reset_clients(&mut self) {
+        self.blocked.close();
+        for (_, watcher) in self.watches.drain() {
+            if let Some(watcher) = watcher.upgrade() {
+                watcher.store(true, Ordering::Relaxed);
+            }
+        }
+    }
     pub(super) fn epoch(&self) -> &Bytes {
         &self.epoch
     }
@@ -205,6 +214,7 @@ impl Db {
             watches: HashMap::new(),
             blocked: Default::default(),
             journal_keys: None,
+            replica_keys: None,
             transaction: None,
         }
     }
@@ -262,7 +272,10 @@ impl Db {
         }
         self.set_deadline(k, until);
         self.changed(k);
-        if let Some(keys) = &mut self.journal_keys {
+        for keys in [&mut self.journal_keys, &mut self.replica_keys]
+            .into_iter()
+            .flatten()
+        {
             keys.insert(
                 k.clone(),
                 JournalValue {
@@ -304,7 +317,10 @@ impl Db {
         self.data.append(k.clone(), None);
         self.set_deadline(k, None);
         self.changed(k);
-        if let Some(keys) = &mut self.journal_keys {
+        for keys in [&mut self.journal_keys, &mut self.replica_keys]
+            .into_iter()
+            .flatten()
+        {
             keys.insert(
                 k.clone(),
                 JournalValue {

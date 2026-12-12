@@ -18,6 +18,7 @@ use std::{
 struct Settings {
     memory: u64,
     policy: &'static str,
+    replica: Option<Option<(String, u16)>>,
     slow_us: i64,
     slow_limit: usize,
     latency_ms: u64,
@@ -27,6 +28,7 @@ impl Default for Settings {
         Self {
             memory: 0,
             policy: "noeviction",
+            replica: None,
             slow_us: 10000,
             slow_limit: 128,
             latency_ms: 0,
@@ -85,6 +87,22 @@ impl Settings {
             let val = words
                 .next()
                 .ok_or_else(|| io::Error::other("missing configuration value"))?;
+            if key.eq_ignore_ascii_case("replicaof") {
+                let port = words
+                    .next()
+                    .ok_or_else(|| io::Error::other("missing primary port"))?;
+                if words.next().is_some() {
+                    return Err(io::Error::other("unexpected replicaof argument"));
+                }
+                config.replica = Some(
+                    if val.eq_ignore_ascii_case("NO") && port.eq_ignore_ascii_case("ONE") {
+                        None
+                    } else {
+                        Some((val.to_owned(), port.parse().map_err(io::Error::other)?))
+                    },
+                );
+                continue;
+            }
             if words.next().is_some() {
                 return Err(io::Error::other("unexpected configuration argument"));
             }
@@ -94,11 +112,16 @@ impl Settings {
         }
         Ok(config)
     }
-    fn save(&self, path: &Path) -> io::Result<()> {
+    fn save(&self, path: &Path, role: Option<(&str, u16)>) -> io::Result<()> {
         let parent = persist::parent(path);
         let mut tmp = tempfile::NamedTempFile::new_in(parent)?;
         for (key, val) in self.values() {
             writeln!(tmp, "{key} {val}")?;
+        }
+        if let Some((host, port)) = role {
+            writeln!(tmp, "replicaof {host} {port}")?;
+        } else {
+            writeln!(tmp, "replicaof no one")?;
         }
         tmp.as_file().sync_all()?;
         tmp.persist(path).map_err(|e| e.error)?;
@@ -136,6 +159,9 @@ impl Admin {
     }
     pub(super) fn memory_limit(&self) -> (u64, &'static str) {
         (self.settings.memory, self.settings.policy)
+    }
+    pub(super) fn replication_override(&self) -> Option<Option<(String, u16)>> {
+        self.settings.replica.clone()
     }
     pub fn new(cfg: &Config) -> io::Result<Self> {
         Ok(Self {
@@ -476,7 +502,13 @@ impl Engine {
                 Ok(self
                     .admin
                     .settings
-                    .save(path)
+                    .save(
+                        path,
+                        self.replication
+                            .upstream
+                            .as_ref()
+                            .map(|link| (link.host.as_str(), link.port)),
+                    )
                     .map(|_| Reply::ok())
                     .unwrap_or_else(|e| Reply::Error(format!("ERR config rewrite: {e}"))))
             }

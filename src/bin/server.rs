@@ -4,6 +4,18 @@ use rivet_kv::{
 };
 use std::{env, io, path::PathBuf, time::Duration};
 
+fn password(variable: &str, file: &str) -> io::Result<Option<bytes::Bytes>> {
+    if let Some(path) = env::var_os(file) {
+        let mut bytes = std::fs::read(path)?;
+        while matches!(bytes.last(), Some(b'\n' | b'\r')) {
+            bytes.pop();
+        }
+        Ok(Some(bytes.into()))
+    } else {
+        Ok(env::var(variable).ok().map(Into::into))
+    }
+}
+
 fn config() -> io::Result<Config> {
     let mut c = Config::default();
     macro_rules! number {
@@ -32,15 +44,35 @@ fn config() -> io::Result<Config> {
     c.tenants_file = env::var_os("RIVET_TENANTS_FILE").map(PathBuf::from);
     c.acl_file = env::var_os("RIVET_ACL_FILE").map(PathBuf::from);
     c.audit_log = env::var_os("RIVET_AUDIT_LOG").map(PathBuf::from);
-    c.password = if let Some(path) = env::var_os("RIVET_PASSWORD_FILE") {
-        let mut b = std::fs::read(path)?;
-        while matches!(b.last(), Some(b'\n' | b'\r')) {
-            b.pop();
+    c.password = password("RIVET_PASSWORD", "RIVET_PASSWORD_FILE")?;
+    c.replica.password = password("RIVET_REPL_PASSWORD", "RIVET_REPL_PASSWORD_FILE")?;
+    c.replica.username = env::var("RIVET_REPL_USER").ok().map(Into::into);
+    c.replica.tls_ca = env::var_os("RIVET_REPL_TLS_CA").map(Into::into);
+    c.replica.tls_name = env::var("RIVET_REPL_TLS_NAME").ok();
+    c.replica.identity = match (
+        env::var_os("RIVET_REPL_TLS_CERT"),
+        env::var_os("RIVET_REPL_TLS_KEY"),
+    ) {
+        (Some(certificate), Some(private_key)) => Some(Identity {
+            certificate: certificate.into(),
+            private_key: private_key.into(),
+        }),
+        (None, None) => None,
+        _ => {
+            return Err(io::Error::other(
+                "replication TLS requires both certificate and private key",
+            ));
         }
-        Some(b.into())
-    } else {
-        env::var("RIVET_PASSWORD").ok().map(Into::into)
     };
+    if let Ok(address) = env::var("RIVET_REPLICAOF") {
+        let (host, port) = address
+            .rsplit_once(':')
+            .ok_or_else(|| io::Error::other("expected RIVET_REPLICAOF=host:port"))?;
+        c.replica.primary = Some((
+            host.trim_matches(['[', ']']).to_owned(),
+            port.parse().map_err(io::Error::other)?,
+        ));
+    }
     c.validate()?;
     Ok(c)
 }

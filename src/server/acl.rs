@@ -508,7 +508,7 @@ impl Registry {
                 .keys
                 .iter()
                 .any(|(m, p)| *m == keys::Access::Both && p.as_ref() == b"*");
-            if cmd == "rvbackup" && !unrestricted {
+            if matches!(op, Op::Rvbackup | Op::Rvrepl | Op::Replicaof) && !unrestricted {
                 denial = Denial {
                     reason: "key",
                     object: Bytes::from_static(b"*"),
