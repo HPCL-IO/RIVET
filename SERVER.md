@@ -92,6 +92,8 @@ To rotate certificates or trust anchors, replace the PEM files at the configured
 
 ### Podman Quadlet
 
+Build and verify local binary distributions and the OCI archive with the steps in [RELEASING.md](RELEASING.md).
+
 The release includes a Linux amd64 OCI image with the two static executables. For a rootless instance, run from a directory containing the OCI archive and the two files from `deploy/`:
 
 ~~~sh
