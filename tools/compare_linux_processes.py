@@ -499,6 +499,7 @@ def main():
         server_env.setdefault(label, {})["RIVET_NETWORK_BACKEND"] = backend
     bounds = {
         "RIVET_GROUP_WRITES": (0, 1),
+        "RIVET_SOCKET_GROUP": (0, 1),
         "RIVET_POLL_GAP_NS": (0, 4000),
         "RIVET_REACTOR_INTERVAL": (1, 256),
     }

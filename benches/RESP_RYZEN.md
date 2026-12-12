@@ -587,3 +587,20 @@ SET exceeded the fastest peer median (Redis) by 16.0%. The compact build reached
 GET exceeded the fastest peer median (Redis) by 32.6%. The compact build reached the 20% margin against the fastest peer in 5 of six individual rounds. The 20% throughput threshold in this comparison was 595,379 requests/s.
 
 [All 36 server runs](results/ryzen-7945hx/control-2efcd96a-p16.json)
+
+## Single-reactor scheduling for eight connections
+
+Four rounds at each depth ran the same 16ee9810 executable with RIVET_SOCKET_GROUP absent or set to 1. Both arms ran first twice and second twice. Eight connections used the full canonical workloads with a 300 µs poll budget. The tables give the medians of all four measurements. Each file includes per-run client/server CPU and process memory.
+
+| Depth | Profile | SET/s | GET/s | p99 SET/GET (ms) | Server CPU SET/GET |
+|---:|---|---:|---:|---:|---:|
+| 1 | Default | 43,183 | 42,997 | 0.275 / 0.283 | 100% / 100% |
+| 1 | Group | 43,572 | 42,932 | 0.275 / 0.279 | 100% / 100% |
+| 16 | Default | 542,164 | 667,905 | 0.343 / 0.287 | 100% / 99% |
+| 16 | Group | 523,758 | 663,645 | 0.355 / 0.299 | 100% / 99% |
+| 64 | Default | 1,483,812 | 1,608,158 | 0.455 / 0.459 | 99% / 97% |
+| 64 | Group | 1,517,509 | 1,528,374 | 0.447 / 0.487 | 97% / 99% |
+
+Changes in median SET/GET throughput with RIVET_SOCKET_GROUP=1 were P1 +0.9%/-0.1%, P16 -3.4%/-0.6%, P64 +2.3%/-5.0%.
+
+[P1 samples](results/ryzen-7945hx/sockets-16ee9810-p1.json) · [P16 samples](results/ryzen-7945hx/sockets-16ee9810-p16.json) · [P64 samples](results/ryzen-7945hx/sockets-16ee9810-p64.json)
