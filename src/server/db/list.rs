@@ -304,7 +304,10 @@ fn positions(list: &Vector<Blob>, a: &[Bytes]) -> Result<Reply> {
     }
     for opt in opts {
         let n = integer(&opt[1])?;
-        if eq(&opt[0], b"RANK") && n != 0 {
+        if eq(&opt[0], b"RANK") {
+            if n == 0 {
+                return Err("ERR RANK can't be zero: use 1 to start from the first match, 2 from the second ... or use negative to start from the end of the list");
+            }
             rank = n;
         } else if eq(&opt[0], b"COUNT") {
             count = Some(usize::try_from(n).map_err(|_| INTEGER)?);

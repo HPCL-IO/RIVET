@@ -103,7 +103,7 @@ impl Options {
         cfg.policy = policy.unwrap_or_default();
         Ok((cfg, a))
     }
-    pub fn apply(&self, s: &mut Stream) -> usize {
+    pub fn apply(&self, s: &mut Stream, node_entries: usize) -> usize {
         let Some(ref threshold) = self.threshold else {
             return 0;
         };
@@ -112,8 +112,30 @@ impl Options {
             Threshold::Minimum(id) => s.entries.range(..*id).count(),
         };
         let count = if self.approximate {
-            let cap = self.limit.filter(|n| *n > 0).unwrap_or(usize::MAX);
-            count.min(cap) / 100 * 100
+            let cap = match self.limit {
+                Some(0) => usize::MAX,
+                Some(n) => n,
+                None if node_entries == 0 => usize::MAX,
+                None => node_entries.saturating_mul(100),
+            };
+            let group = if node_entries == 0 {
+                s.entries.len().max(1)
+            } else {
+                node_entries
+            };
+            let budget = count.min(cap);
+            if budget == s.entries.len() {
+                budget
+            } else {
+                // Exact trimming and deletes can leave a partially filled head.
+                let offset = (s.added.max(0) as usize).saturating_sub(s.entries.len()) % group;
+                let first = group - offset;
+                if budget < first {
+                    0
+                } else {
+                    first + (budget - first) / group * group
+                }
+            }
         } else {
             count
         };

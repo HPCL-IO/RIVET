@@ -412,7 +412,8 @@ commands!(
     Ftlist = "FT._LIST",
     Fttagvals = "FT.TAGVALS",
     Debug,
-    Sync
+    Sync,
+    Substr
 );
 #[derive(Clone, Debug)]
 pub struct Request {
@@ -662,7 +663,10 @@ fn framed<const NATIVE: bool>(
     mut op: Op,
     named: bool,
 ) -> io::Result<Option<Request>> {
-    if argc > MAX_ARGS + usize::from(NATIVE && named) || named && argc == 0 {
+    // Keep the native and inline bounds. RESP arrays can carry large batches
+    // (for example 20,000 GEOADD triples) within the same frame byte limit.
+    let max = if NATIVE { MAX_ARGS + usize::from(named) } else { 65536 };
+    if argc > max || named && argc == 0 {
         return Err(bad());
     }
     let command = if named {

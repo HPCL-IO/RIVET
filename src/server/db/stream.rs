@@ -270,7 +270,7 @@ impl Db {
                 s.entries.insert(id, fields.iter().cloned().collect());
                 s.added = s.added.checked_add(1).ok_or("ERR stream length overflow")?;
                 s.last = id;
-                opts.apply(&mut s);
+                opts.apply(&mut s, self.stream_node_entries);
                 self.write_stream(key, s);
                 Ok(id.reply())
             }
@@ -279,7 +279,7 @@ impl Db {
                 if !tail.is_empty() {
                     return Err(SYNTAX);
                 }
-                let removed = opts.apply(&mut s);
+                let removed = opts.apply(&mut s, self.stream_node_entries);
                 if removed > 0 {
                     self.write_stream(key, s);
                 }

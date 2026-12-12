@@ -20,6 +20,7 @@ const ERROR: &str = "ERR SSD tier read failed";
 #[derive(Clone)]
 pub(super) enum Blob {
     Heap(Bytes),
+    Raw(Bytes),
     Disk(Arc<Record>),
     Runs(Arc<Runs>),
 }
@@ -87,8 +88,9 @@ impl Blob {
             (Self::Disk(a), Self::Disk(b)) => {
                 Arc::ptr_eq(a, b) || a.len == b.len && a.hash == b.hash
             }
-            (Self::Heap(a), Self::Heap(b)) => a == b,
-            (Self::Heap(a), Self::Disk(b)) | (Self::Disk(b), Self::Heap(a)) => {
+            (Self::Heap(a) | Self::Raw(a), Self::Heap(b) | Self::Raw(b)) => a == b,
+            (Self::Heap(a) | Self::Raw(a), Self::Disk(b))
+            | (Self::Disk(b), Self::Heap(a) | Self::Raw(a)) => {
                 a.len() == b.len && digest(&SHA256, a).as_ref() == b.hash
             }
         }
@@ -101,14 +103,14 @@ impl Blob {
     }
     pub fn len(&self) -> usize {
         match self {
-            Self::Heap(v) => v.len(),
+            Self::Heap(v) | Self::Raw(v) => v.len(),
             Self::Disk(r) => r.len,
             Self::Runs(r) => r.len,
         }
     }
     fn materialize(&self, cache: bool) -> io::Result<Bytes> {
         match self {
-            Self::Heap(v) => Ok(v.clone()),
+            Self::Heap(v) | Self::Raw(v) => Ok(v.clone()),
             Self::Runs(r) => Ok(r.bytes()),
             Self::Disk(r) => r.read(cache).inspect_err(|_| {
                 r.tier.read_errors.fetch_add(1, Relaxed);
@@ -255,7 +257,7 @@ pub(super) struct Tier {
 }
 impl Tier {
     pub fn eligible(&self, blob: &Blob) -> bool {
-        matches!(blob, Blob::Heap(b) if b.len() >= self.minimum)
+        matches!(blob, Blob::Heap(b) | Blob::Raw(b) if b.len() >= self.minimum)
     }
     pub fn open(
         dir: PathBuf,
@@ -288,7 +290,7 @@ impl Tier {
         }))
     }
     pub fn spill(self: &Arc<Self>, b: &mut Blob) {
-        let Blob::Heap(data) = b else {
+        let (Blob::Heap(data) | Blob::Raw(data)) = b else {
             return;
         };
         if data.len() < self.minimum {

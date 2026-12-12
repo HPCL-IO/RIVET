@@ -160,6 +160,8 @@ impl StringPair for &[Bytes; 2] {
 }
 
 pub(super) struct Db {
+    pub(in crate::server) stream_node_entries: usize,
+    pub(in crate::server) hll_sparse_bytes: usize,
     pub(in crate::server) list_limits: list::Limits,
     pub(in crate::server) zset_limits: sorted::Limits,
     pub(super) tier: Option<Arc<super::tier::Tier>>,
@@ -293,6 +295,8 @@ impl Db {
     }
     pub fn new(capacity: usize, epoch: Bytes) -> Self {
         Self {
+            stream_node_entries: 100,
+            hll_sparse_bytes: 3000,
             list_limits: Default::default(),
             zset_limits: Default::default(),
             epoch,
@@ -835,9 +839,9 @@ impl Db {
                 self.stream_command(op, a, now)
             }
             Dump | Restore => self.dump_restore(op, a, now),
-            Getrange | Setrange | Incrbyfloat | Hincrbyfloat | Hstrlen | Lcs | Sunion | Sinter
-            | Sdiff | Sunionstore | Sinterstore | Sdiffstore | Sintercard | Smove | Smismember
-            | Rename | Renamenx | Copy => self.data_command(op, a, now),
+            Substr | Getrange | Setrange | Incrbyfloat | Hincrbyfloat | Hstrlen | Lcs | Sunion
+            | Sinter | Sdiff | Sunionstore | Sinterstore | Sdiffstore | Sintercard | Smove
+            | Smismember | Rename | Renamenx | Copy => self.data_command(op, a, now),
             Getbit | Setbit | Bitcount | Bitpos | Bitop | Bitfield | BitfieldRo => {
                 self.bitmap(op, a, now)
             }
@@ -956,7 +960,12 @@ impl Db {
                 let mut out = Vec::with_capacity(n);
                 out.extend(val);
                 out.extend_from_slice(&a[1]);
-                self.update(&a[0], Object::string(out.into()));
+                let value = if self.get(&a[0]).is_some() {
+                    Object::String(super::tier::Blob::Raw(out.into()))
+                } else {
+                    Object::string(out.into())
+                };
+                self.update(&a[0], value);
                 Ok(Reply::Int(n as i64))
             }
             Ttl | Pttl | Expiretime | Pexpiretime if a.len() == 1 => {

@@ -804,10 +804,10 @@ impl Engine {
                         | Readonly
                         | Readwrite
                         | Rvtrigger
-                        | Debug
                         | Sync
                         | Rvrepl
-                ) || q.len() >= 4096
+                ) || (op == Debug && !matches!(a.as_slice(),[cmd,_] if eq(cmd,b"SLEEP")))
+                    || q.len() >= 4096
                     || s.queued_bytes > wire::MAX_FRAME
                 {
                     s.dirty = true;
@@ -1210,7 +1210,7 @@ fn bounds(op: Op) -> (usize, usize) {
         Zrandmember => (1, 3),
         Zmpop => (3, any),
         Bzmpop => (4, any),
-        Getrange | Setrange | Hincrbyfloat | Smove | Setbit => (3, 3),
+        Substr | Getrange | Setrange | Hincrbyfloat | Smove | Setbit => (3, 3),
         Incrbyfloat | Hstrlen | Rename | Renamenx | Getbit => (2, 2),
         Copy | Lcs | Bitpos => (2, any),
         Sunion | Sinter | Sdiff | Bitfield | BitfieldRo => (1, any),
@@ -1261,6 +1261,7 @@ fn read_only(op: Op) -> bool {
             | Mget
             | Strlen
             | Getrange
+            | Substr
             | Lcs
             | Ttl
             | Pttl

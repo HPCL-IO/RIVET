@@ -107,7 +107,7 @@ pub(super) fn categories(name: &str) -> &'static [&'static str] {
         | "georadiusbymember_ro"
         | "geosearch" => &["geo", "read", "slow"],
         "get" | "mget" | "strlen" => &["fast", "read", "string"],
-        "getrange" | "lcs" => &["read", "slow", "string"],
+        "getrange" | "substr" | "lcs" => &["read", "slow", "string"],
         "hdel" | "hexpire" | "hexpireat" | "hgetdel" | "hgetex" | "hincrby" | "hincrbyfloat"
         | "hmset" | "hpersist" | "hpexpire" | "hpexpireat" | "hset" | "hsetex" | "hsetnx" => {
             &["fast", "hash", "write"]
@@ -289,6 +289,7 @@ pub(super) fn specs(name: &str) -> &'static [(Begin, Find, Access)] {
         | "get"
         | "getbit"
         | "getrange"
+        | "substr"
         | "hexists"
         | "hexpiretime"
         | "hget"
@@ -795,6 +796,7 @@ pub(super) const NAMES: &[&str] = &[
     "ssubscribe",
     "strlen",
     "subscribe",
+    "substr",
     "sunion",
     "sunionstore",
     "sunsubscribe",

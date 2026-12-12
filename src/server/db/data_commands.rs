@@ -121,7 +121,7 @@ impl Db {
         }
         let key = &a[0];
         match op {
-            Getrange => {
+            Getrange | Substr => {
                 let val = string(self.get(key))?.unwrap_or_default();
                 let span = byte_range(integer(&a[1])?, integer(&a[2])?, val.len(), true);
                 Ok(Reply::Bulk(val.slice(span)))
@@ -136,12 +136,15 @@ impl Db {
                 let end = offset
                     .checked_add(a[2].len())
                     .filter(|n| *n <= crate::protocol::MAX_FRAME)
-                    .ok_or("ERR string exceeds size limit")?;
+                    .ok_or("ERR string exceeds maximum allowed size")?;
                 let mut value = val.to_vec();
                 value.resize(value.len().max(end), 0);
                 value[offset..end].copy_from_slice(&a[2]);
                 let len = value.len();
-                self.update(key, Object::string(value.into()));
+                self.update(
+                    key,
+                    Object::String(crate::server::tier::Blob::Raw(value.into())),
+                );
                 Ok(Reply::Int(len as i64))
             }
             Incrbyfloat => {

@@ -21,6 +21,19 @@ pub(super) fn add_float(old: Option<&Bytes>, delta: &Bytes) -> Result<Bytes> {
         .map(|v| parse(v))
         .transpose()?
         .unwrap_or(X87DoubleExtended::ZERO);
+    if [
+        b"inf".as_slice(),
+        b"+inf",
+        b"-inf",
+        b"infinity",
+        b"+infinity",
+        b"-infinity",
+    ]
+    .iter()
+    .any(|s| delta.eq_ignore_ascii_case(s))
+    {
+        return Err("ERR increment would produce NaN or Infinity");
+    }
     let sum = (old + parse(delta)?).value;
     if !sum.is_finite() {
         return Err("ERR increment would produce NaN or Infinity");

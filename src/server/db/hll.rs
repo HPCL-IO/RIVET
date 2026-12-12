@@ -82,7 +82,7 @@ impl Registers {
         Ok(())
     }
 
-    fn encode(&self) -> Bytes {
+    fn encode(&self, sparse_limit: usize) -> Bytes {
         let mut data = Vec::with_capacity(64);
         data.extend_from_slice(b"HYLL");
         data.resize(16, 0);
@@ -91,7 +91,7 @@ impl Registers {
         let mut i = 0;
         while i < N {
             let v = self.0[i];
-            if v > 32 || data.len() > 3000 {
+            if v > 32 || data.len() > sparse_limit {
                 break;
             }
             let limit = if v == 0 { N } else { 4 };
@@ -110,7 +110,7 @@ impl Registers {
             }
             i += count;
         }
-        if i == N && data.len() <= 3000 {
+        if i == N && data.len() <= sparse_limit {
             return data.into();
         }
         data.truncate(16);
@@ -191,18 +191,29 @@ impl Db {
                 }
             }
             if changed {
-                self.update(key, Object::string(regs.encode()));
+                self.update(
+                    key,
+                    Object::string(regs.encode(if old.as_ref().is_some_and(|v| v[4] == 0) {
+                        0
+                    } else {
+                        self.hll_sparse_bytes
+                    })),
+                );
             }
             Ok(Reply::Int(i64::from(changed)))
         } else {
+            let mut limit = self.hll_sparse_bytes;
             for k in a {
                 self.expire_key(k, now);
                 if let Some(val) = string(self.get(k))? {
                     regs.merge(&val)?;
+                    if val[4] == 0 {
+                        limit = 0;
+                    }
                 }
             }
             if op == Op::Pfmerge {
-                self.update(key, Object::string(regs.encode()));
+                self.update(key, Object::string(regs.encode(limit)));
                 Ok(Reply::ok())
             } else {
                 Ok(Reply::Int(regs.count()))
