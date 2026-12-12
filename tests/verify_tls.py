@@ -8,6 +8,7 @@ import ssl
 import subprocess
 import tempfile
 import time
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 
 
@@ -153,8 +154,12 @@ def verify(exe, cli, openssl):
                     except ConnectionError:
                         response = b""
                     assert b"PONG" not in response
-        with server(exe, root, True) as (child, resp, native), connect(a, resp) as existing:
-            ping(existing)
+        with (
+            server(exe, root, True) as (child, resp, native),
+            ThreadPoolExecutor(max_workers=1) as persistent_client,
+            persistent_client.submit(connect, a, resp).result() as existing,
+        ):
+            persistent_client.submit(ping, existing).result()
             first = roundtrip(a, native, True)
             for address, is_native in ((resp, False), (native, True)):
                 must_reject(anonymous, address, is_native)
@@ -170,7 +175,7 @@ def verify(exe, cli, openssl):
             assert roundtrip(b, native, True) == second
             must_reject(a, resp)
             must_reject(a, native, True)
-            ping(existing)
+            persistent_client.submit(ping, existing).result()
             (root / "active-ca.crt").write_text("invalid CA bundle")
             wait_for(lambda: b"missing PEM certificate" in (root / "server.log").read_bytes(), child)
             assert roundtrip(b, resp) == second
