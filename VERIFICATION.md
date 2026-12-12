@@ -114,3 +114,13 @@ Image tags and raw reports retain the identifiers used on the test host. The cor
 | Data comparisons, upstream tests and repeated workload | `e579006` | `cd2d72c2` |
 | Encrypted snapshot server and measurement script | `188ef4c`, `ae96b4a` | `7f970173`, `3b3966f2` |
 | Three Sentinels, four CDC destinations and network-shard transactions | `4f5d0bb` | `0f7f6251` |
+
+## Two-host Windows replication
+
+The two-host fixture runs the same Windows executable on both computers. It requires Python with redis-py, a working noninteractive OpenSSH alias for the second Windows host, and an existing trusted SSH host key. Both servers bind to loopback in new temporary directories. One SSH forward carries client commands to the second computer. A separate reverse forward carries the replication stream so the test can interrupt it independently.
+
+```powershell
+python tests/verify_cross_host.py --server path/to/rivet-server.exe --ssh-host second-host --output result.json
+```
+
+The RC3 run verified 96 binary keys on both hosts, DB 3 and an absolute expiry. A disconnected follower timed out on a guarded revision read, caught up with one partial synchronization, and acknowledged persistence on both machines. After forced termination it recovered the values from its journal while the replication tunnel remained closed. The fixture promoted the recovered node, made the former primary follow it and checked durable acknowledgements in the new direction. Its JSON records the executable digest, revision offsets and cleanup outcome. [RC3 evidence](tests/results/cross-host-windows-rc3.json)
