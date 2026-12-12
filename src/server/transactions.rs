@@ -9,7 +9,16 @@ pub(super) fn data_command(op: Op) -> bool {
     super::read_only(op)
         || matches!(
             op,
-            Jsonset
+            Tscreate
+                | Tsalter
+                | Tsadd
+                | Tsmadd
+                | Tsincrby
+                | Tsdecrby
+                | Tsdel
+                | Tscreaterule
+                | Tsdeleterule
+                | Jsonset
                 | Jsonmset
                 | Jsonmerge
                 | Jsondel

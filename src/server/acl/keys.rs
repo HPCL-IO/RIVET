@@ -61,6 +61,7 @@ pub(in crate::server) fn targets<'a>(
         ..Default::default()
     };
     match op {
+        Op::Tsqueryindex | Op::Tsmrange | Op::Tsmrevrange | Op::Tsmget => out.all_read = true,
         Op::Jsondebug
             if args
                 .first()

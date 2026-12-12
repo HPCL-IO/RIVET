@@ -26,6 +26,7 @@ impl Object {
             Self::List(l) => names.extend((0..l.len()).map(|i| Bytes::from(i.to_string()))),
             Self::Stream(s) => s.element_names(None, names),
             Self::Json(d) => d.element_names(names),
+            Self::Series(s) => names.extend(s.samples.keys().map(|n| Bytes::from(n.to_string()))),
         }
     }
     fn element(&self, name: &Bytes) -> Option<(Reply, i64)> {
@@ -46,6 +47,7 @@ impl Object {
             }
             Self::Stream(s) => s.element(name)?,
             Self::Json(d) => d.element(name)?,
+            Self::Series(s) => Reply::Double(*s.samples.get(&integer(name).ok()?)?),
         };
         Some((value, -1))
     }
@@ -53,6 +55,7 @@ impl Object {
         match (self, other) {
             (Self::String(_), Self::String(_)) => true,
             (Self::Json(a), Self::Json(b)) => Arc::ptr_eq(&a.0, &b.0),
+            (Self::Series(a), Self::Series(b)) => a.samples.ptr_eq(&b.samples),
             (Self::Hash(a), Self::Hash(b)) => a.ptr_eq(b),
             (Self::HashWithExpiry(a), Self::HashWithExpiry(b)) => {
                 a.values.ptr_eq(&b.values) && a.deadlines.ptr_eq(&b.deadlines)
@@ -102,6 +105,13 @@ impl Db {
             candidates.extend(fields.iter().cloned());
         } else if let (Some(Object::Stream(a)), Some(Object::Stream(b))) = (before, after) {
             b.element_names(Some(a), &mut candidates);
+        } else if let (Some(Object::Series(a)), Some(Object::Series(b))) = (before, after) {
+            use imbl::ordmap::DiffItem;
+            candidates.extend(a.samples.diff(&b.samples).map(|d| match d {
+                DiffItem::Add(k, _)
+                | DiffItem::Remove(k, _)
+                | DiffItem::Update { new: (k, _), .. } => Bytes::from(k.to_string()),
+            }));
         } else if let (Some(Object::List(a)), Some(Object::List(b))) = (before, after) {
             candidates.extend(
                 a.iter()

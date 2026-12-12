@@ -224,6 +224,12 @@ JSON documents support legacy paths beginning with a dot and JSONPath expression
 
 RedisJSON documents can be transferred live or through object dumps. The RDB reader accepts the RedisJSON version 3 textual representation and version 4 CBOR, including typed numeric arrays. The writer emits version 3 JSON module objects.
 
+### Time series
+
+Use `TS.ADD`, `TS.MADD`, `TS.INCRBY` and `TS.DECRBY` to record timestamped samples. `TS.CREATE` and `TS.ALTER` configure labels, retention, duplicate policy and thresholds for ignoring nearly equal consecutive samples. `TS.CREATERULE` aggregates completed time buckets into a destination series. `LATEST` includes the open bucket. `TS.QUERYINDEX`, `TS.MGET`, `TS.MRANGE` and `TS.MREVRANGE` select series through indexed label predicates. Multi-range queries support grouping and reducers. Element revisions use decimal millisecond timestamps.
+
+The live index is an ordered persistent tree. Native snapshots and journals retain labels, rule links and pending samples. `TS.INFO` reports logical chunk partitions and serialized memory size. Redis object transfer supports raw chunks and Gorilla delta-of-delta and XOR compression in module encodings 8 and 9. Object dumps omit rule links according to Redis DUMP semantics. Whole-database RDB conversion and live migration require standalone time series; use the native snapshot to preserve linked series.
+
 ### RDB files and serialized values
 
 Use the offline file converters to transfer a Redis dump or a RIVET snapshot. Both commands publish the destination atomically and require a new output path.

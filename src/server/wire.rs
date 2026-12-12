@@ -288,7 +288,24 @@ commands!(
     Jsonobjkeys = "JSON.OBJKEYS",
     Jsonobjlen = "JSON.OBJLEN",
     Jsonresp = "JSON.RESP",
-    Jsondebug = "JSON.DEBUG"
+    Jsondebug = "JSON.DEBUG",
+    Tscreate = "TS.CREATE",
+    Tsalter = "TS.ALTER",
+    Tsadd = "TS.ADD",
+    Tsmadd = "TS.MADD",
+    Tsincrby = "TS.INCRBY",
+    Tsdecrby = "TS.DECRBY",
+    Tsdel = "TS.DEL",
+    Tsget = "TS.GET",
+    Tsrange = "TS.RANGE",
+    Tsrevrange = "TS.REVRANGE",
+    Tsinfo = "TS.INFO",
+    Tscreaterule = "TS.CREATERULE",
+    Tsdeleterule = "TS.DELETERULE",
+    Tsqueryindex = "TS.QUERYINDEX",
+    Tsmget = "TS.MGET",
+    Tsmrange = "TS.MRANGE",
+    Tsmrevrange = "TS.MREVRANGE"
 );
 #[derive(Clone, Debug)]
 pub struct Request {

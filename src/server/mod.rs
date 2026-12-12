@@ -310,7 +310,12 @@ impl Engine {
                     return Reply::error("ERR source and destination objects are the same");
                 }
                 match self.dbs[s.db].copy_value(&a[0], now) {
-                    Some(v) => self.dbs[dst].paste_value(&a[1], v, replace, now),
+                    Some(mut v) => {
+                        if let db::Object::Series(s) = &mut v.0 {
+                            s.drop_links();
+                        }
+                        self.dbs[dst].paste_value(&a[1], v, replace, now)
+                    }
                     None => Reply::Int(0),
                 }
             }
@@ -742,6 +747,14 @@ fn bounds(op: Op) -> (usize, usize) {
         Xclaim | Xautoclaim | Xackdel => (5, any),
         Xdelex => (4, any),
         Rvelemrev => (2, 2),
+        Tscreate | Tsalter | Tsqueryindex => (1, any),
+        Tsget | Tsinfo => (1, 2),
+        Tsadd | Tsmadd | Tsrange | Tsrevrange => (3, any),
+        Tsincrby | Tsdecrby | Tsmget => (2, any),
+        Tsmrange | Tsmrevrange => (4, any),
+        Tsdel => (3, 3),
+        Tscreaterule => (5, 6),
+        Tsdeleterule => (2, 2),
         Jsonget | Jsondebug => (1, any),
         Jsonset => (3, 4),
         Jsonmget => (2, any),
@@ -926,6 +939,14 @@ fn read_only(op: Op) -> bool {
             | Pfcount
             | Rvrev
             | Rvget
+            | Tsget
+            | Tsrange
+            | Tsrevrange
+            | Tsinfo
+            | Tsqueryindex
+            | Tsmget
+            | Tsmrange
+            | Tsmrevrange
             | Jsonget
             | Jsonmget
             | Jsontype

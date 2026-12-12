@@ -2,6 +2,9 @@ use super::keys::{Access, Begin, Find};
 
 pub(super) fn categories(name: &str) -> &'static [&'static str] {
     match name {
+        "ts.get" | "ts.range" | "ts.revrange" | "ts.info" | "ts.queryindex" | "ts.mget"
+        | "ts.mrange" | "ts.mrevrange" => &["timeseries", "read"],
+        name if name.starts_with("ts.") => &["timeseries", "write"],
         "json.get" | "json.mget" | "json.type" | "json.strlen" | "json.arrlen"
         | "json.arrindex" | "json.objlen" | "json.objkeys" | "json.resp" | "json.debug" => {
             &["json", "read"]
@@ -176,6 +179,11 @@ pub(super) fn specs(name: &str) -> &'static [(Begin, Find, Access)] {
     use Begin::*;
     use Find::*;
     match name {
+        "ts.madd" => &[(Index(1), Range(-1, 3, 0), Write)],
+        "ts.createrule" | "ts.deleterule" => &[(Index(1), Range(1, 1, 0), Write)],
+        "ts.queryindex" | "ts.mrange" | "ts.mrevrange" | "ts.mget" => &[],
+        "ts.range" | "ts.revrange" | "ts.info" | "ts.get" => &[(Index(1), Range(0, 1, 0), Read)],
+        n if n.starts_with("ts.") => &[(Index(1), Range(0, 1, 0), Write)],
         "json.mget" => &[(Index(1), Range(-2, 1, 0), Read)],
         "json.mset" => &[(Index(1), Range(-1, 3, 0), Write)],
         "json.debug" => &[],
@@ -625,6 +633,23 @@ pub(super) const NAMES: &[&str] = &[
     "sunionstore",
     "sunsubscribe",
     "time",
+    "ts.add",
+    "ts.alter",
+    "ts.create",
+    "ts.createrule",
+    "ts.decrby",
+    "ts.del",
+    "ts.deleterule",
+    "ts.get",
+    "ts.incrby",
+    "ts.info",
+    "ts.madd",
+    "ts.mget",
+    "ts.mrange",
+    "ts.mrevrange",
+    "ts.queryindex",
+    "ts.range",
+    "ts.revrange",
     "ttl",
     "type",
     "unlink",
