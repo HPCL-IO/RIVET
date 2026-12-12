@@ -29,6 +29,8 @@ fn config() -> io::Result<Config> {
     if let Ok(value) = env::var("RIVET_FSYNC") {
         c.journal_fsync = value.parse()?;
     }
+    c.acl_file = env::var_os("RIVET_ACL_FILE").map(PathBuf::from);
+    c.audit_log = env::var_os("RIVET_AUDIT_LOG").map(PathBuf::from);
     c.password = if let Some(path) = env::var_os("RIVET_PASSWORD_FILE") {
         let mut b = std::fs::read(path)?;
         while matches!(b.last(), Some(b'\n' | b'\r')) {
@@ -99,7 +101,7 @@ async fn main() -> io::Result<()> {
                 "rivet-server --import-rdb <source.rdb> <new.rvt>\nrivet-server --export-rdb <source.rvt> <new.rdb>"
             );
             println!(
-                "rivet-server\nRIVET_REDIS_BIND=127.0.0.1:6379\nRIVET_NATIVE_BIND=127.0.0.1:6380\nRIVET_PASSWORD or RIVET_PASSWORD_FILE\nRIVET_SNAPSHOT=<file> RIVET_SNAPSHOT_SECONDS=60\nRIVET_JOURNAL=<file> RIVET_FSYNC=always|everysec|no\nRIVET_STORAGE_KEY_FILE=<32-byte-key-file>\nRIVET_RING_CAPACITY=4096 RIVET_MAX_CLIENTS=4096\nrivet-server --recover-journal <journal> <revision> <new-snapshot>\nrivet-server --encrypt-snapshot <snapshot> <new-encrypted-snapshot>\nRIVET_CONFIG=<runtime-settings-file>\nTLS: RIVET_TLS_CERT=<chain.pem> RIVET_TLS_KEY=<key.pem> [RIVET_TLS_CLIENT_CA=<roots.pem>]"
+                "rivet-server\nRIVET_REDIS_BIND=127.0.0.1:6379\nRIVET_NATIVE_BIND=127.0.0.1:6380\nRIVET_PASSWORD or RIVET_PASSWORD_FILE\nRIVET_ACL_FILE=<user-rules-file> RIVET_AUDIT_LOG=<jsonl-file>\nRIVET_SNAPSHOT=<file> RIVET_SNAPSHOT_SECONDS=60\nRIVET_JOURNAL=<file> RIVET_FSYNC=always|everysec|no\nRIVET_STORAGE_KEY_FILE=<32-byte-key-file>\nRIVET_RING_CAPACITY=4096 RIVET_MAX_CLIENTS=4096\nrivet-server --recover-journal <journal> <revision> <new-snapshot>\nrivet-server --encrypt-snapshot <snapshot> <new-encrypted-snapshot>\nRIVET_CONFIG=<runtime-settings-file>\nTLS: RIVET_TLS_CERT=<chain.pem> RIVET_TLS_KEY=<key.pem> [RIVET_TLS_CLIENT_CA=<roots.pem>]"
             );
             return Ok(());
         }

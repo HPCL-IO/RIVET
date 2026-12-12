@@ -28,6 +28,9 @@ pub(super) struct Vm {
 pub(super) struct Call<'a> {
     pub db: &'a mut Db,
     pub running: &'a Running,
+    pub acl: Arc<super::acl::Registry>,
+    pub user: Bytes,
+    pub addr: std::net::SocketAddr,
     pub op: Op,
     pub argv: &'a [Bytes],
     pub nkeys: usize,
@@ -183,11 +186,13 @@ impl Vm {
                 self.lua.create_function(|_, _: MultiValue| Ok(()))?,
             )?;
         }
+        let rules = call.acl.clone();
+        let username = call.user.clone();
         api.set(
             "acl_check_cmd",
-            self.lua.create_function(|_, values: MultiValue| {
-                command_args(values).map_err(mlua::Error::runtime)?;
-                Ok(true)
+            self.lua.create_function(move |_, values: MultiValue| {
+                let (op, args) = command_args(values).map_err(mlua::Error::runtime)?;
+                Ok(rules.inspect(&username, op, &args))
             })?,
         )?;
         let keys = string_table(&self.lua, &call.argv[2..2 + call.nkeys])?;
@@ -225,6 +230,9 @@ impl Vm {
                 let execution = &execution;
                 let propagation = &propagation;
                 let resp3 = &resp3;
+                let acl = &call.acl;
+                let user = &call.user;
+                let addr = call.addr;
                 api.set(
                     method,
                     scope.create_function(move |lua, values: MultiValue| {
@@ -233,6 +241,13 @@ impl Vm {
                             Err(error) if raise => return Err(mlua::Error::runtime(error)),
                             Err(error) => return to_lua(lua, Reply::error(error), resp3.get()),
                         };
+                        if let Err(e) = acl.check(user, op, &args, "lua", addr) {
+                            return if raise {
+                                Err(mlua::Error::runtime(e))
+                            } else {
+                                to_lua(lua, Reply::Error(e), resp3.get())
+                            };
+                        }
                         let write = !super::read_only(op);
                         let result = if matches!(
                             op,

@@ -19,7 +19,7 @@ resolver = "3"
 [features]
 default = []
 client = ["dep:smallvec", "dep:rustls", "dep:zeroize"]
-server = ["dep:chacha20poly1305", "dep:rustls", "dep:tokio-rustls", "dep:zeroize", "dep:smallvec", "dep:getrandom", "dep:tokio", "dep:mlua", "dep:sha1", "dep:imbl", "dep:tempfile", "dep:bincode", "dep:serde", "bytes/serde", "imbl/serde", "dep:rustc_apfloat", "dep:num-bigint"]
+server = ["dep:ring", "dep:serde_json", "dep:chacha20poly1305", "dep:rustls", "dep:tokio-rustls", "dep:zeroize", "dep:smallvec", "dep:getrandom", "dep:tokio", "dep:mlua", "dep:sha1", "dep:imbl", "dep:tempfile", "dep:bincode", "dep:serde", "bytes/serde", "imbl/serde", "dep:rustc_apfloat", "dep:num-bigint"]
 http = ["dep:actix-web", "dep:serde", "dep:serde_json", "dep:utoipa", "dep:utoipa-actix-web"]
 uring = ["dep:io-uring"]
 
@@ -35,6 +35,7 @@ smallvec = { version = "1", optional = true }
 getrandom = { version = "0.4", optional = true }
 tokio = { version = "1", features = ["full"], optional = true }
 mlua = { version = "0.11", features = ["lua51","vendored","send"], optional = true }
+ring = { version = "0.17", optional = true }
 sha1 = { version = "0.10", optional = true }
 imbl = { version = "6", optional = true }
 tempfile = { version = "3", optional = true }

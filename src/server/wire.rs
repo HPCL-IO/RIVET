@@ -262,7 +262,8 @@ commands!(
     Bgsave,
     Rvelemrev,
     Rvelemsnapshot,
-    Rvelemchanges
+    Rvelemchanges,
+    Acl
 );
 #[derive(Clone, Debug)]
 pub struct Request {

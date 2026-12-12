@@ -1145,6 +1145,7 @@ dependencies = [
  "mlua",
  "num-bigint",
  "parking_lot",
+ "ring",
  "rustc_apfloat",
  "rustls",
  "serde",

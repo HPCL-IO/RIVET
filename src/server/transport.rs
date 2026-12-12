@@ -25,6 +25,8 @@ pub struct Config {
     pub journal_fsync: super::Fsync,
     pub storage_key_file: Option<PathBuf>,
     pub config_file: Option<PathBuf>,
+    pub acl_file: Option<PathBuf>,
+    pub audit_log: Option<PathBuf>,
     pub snapshot_interval: Duration,
     pub max_clients: usize,
 }
@@ -40,6 +42,8 @@ impl Default for Config {
             journal_fsync: Default::default(),
             storage_key_file: None,
             config_file: None,
+            acl_file: None,
+            audit_log: None,
             snapshot_interval: Duration::from_secs(60),
             max_clients: 4096,
         }
@@ -48,6 +52,7 @@ impl Default for Config {
 impl Config {
     pub fn validate(&self) -> io::Result<()> {
         if (!self.redis_bind.ip().is_loopback() || !self.native_bind.ip().is_loopback())
+            && self.acl_file.is_none()
             && self.password.as_ref().is_none_or(Bytes::is_empty)
         {
             return Err(io::Error::other(
@@ -87,7 +92,10 @@ async fn listen(
         None => None,
     };
     let db = Arc::new(Mutex::new(Engine::new(&cfg)?));
-    let running = db.lock().running.clone();
+    let control = {
+        let engine = db.lock();
+        (engine.running.clone(), engine.acl.clone())
+    };
     let redis = TcpListener::bind(cfg.redis_bind).await?;
     let native = TcpListener::bind(cfg.native_bind).await?;
     eprintln!(
@@ -143,7 +151,7 @@ async fn listen(
             continue;
         };
         let db = db.clone();
-        let running = running.clone();
+        let control = control.clone();
         let mut shutdown = stop.subscribe();
         let tls = tls.as_ref().map(|receiver| receiver.borrow().clone());
         id += 1;
@@ -159,12 +167,12 @@ async fn listen(
                     _ = shutdown.changed() => {}
                     result = handshake => {
                         if let Ok(Ok(stream)) = result {
-                            let _ = connection(stream, db, running, native, id, conn.1, shutdown).await;
+                            let _ = connection(stream, db, control, native, id, conn.1, shutdown).await;
                         }
                     }
                 }
             } else {
-                let _ = connection(stream, db, running, native, id, conn.1, shutdown).await;
+                let _ = connection(stream, db, control, native, id, conn.1, shutdown).await;
             }
         });
     }
@@ -208,6 +216,7 @@ impl Drop for ConnectionSession {
     fn drop(&mut self) {
         let mut db = self.engine.lock();
         let s = &mut self.session;
+        db.acl.unbind(s.id);
         db.admin.monitors.remove(&s.id);
         db.admin.clients.remove(&s.id);
         db.connections -= 1;
@@ -251,7 +260,7 @@ async fn write(stream: &mut (impl AsyncWrite + Unpin), b: &[u8]) -> io::Result<(
 async fn connection(
     mut stream: impl AsyncRead + AsyncWrite + Unpin,
     db: Arc<Mutex<Engine>>,
-    running: Arc<Running>,
+    control: (Arc<Running>, Arc<super::acl::Registry>),
     native: bool,
     id: u64,
     addr: SocketAddr,
@@ -278,7 +287,11 @@ async fn connection(
         engine.admin.clients.insert(id, (addr, peer.clone()));
         engine.connections += 1;
         engine.total_connections += 1;
-        engine.password.is_none()
+        let open = engine.acl.default_open();
+        if open {
+            engine.acl.bind(id, &Bytes::from_static(b"default"));
+        }
+        open
     };
     let mut s = ConnectionSession {
         engine: db.clone(),
@@ -295,6 +308,7 @@ async fn connection(
                 Format::Resp2
             },
             authed,
+            user: Bytes::from_static(b"default"),
             quit: false,
             members: Default::default(),
             peer,
@@ -325,10 +339,18 @@ async fn connection(
                 let immediate = s.authed && s.queue.is_none()
                     && (s.format != Format::Resp2 || s.members.count() == 0)
                     && matches!(r.op, Op::Script | Op::Function) && r.args.len() == 1;
-                let (replies, waiting) = if immediate && r.args[0].eq_ignore_ascii_case(b"KILL") {
-                    (vec![running.kill(r.op)], None)
-                } else if immediate && r.op == Op::Function && r.args[0].eq_ignore_ascii_case(b"STATS") {
-                    (vec![running.stats()], None)
+                let kill=immediate && r.args[0].eq_ignore_ascii_case(b"KILL");
+                let stats=immediate && r.op==Op::Function && r.args[0].eq_ignore_ascii_case(b"STATS");
+                let (replies, waiting) = if kill || stats {
+                    let reply = match control.1.check(&s.user,r.op,&r.args,"toplevel",s.addr) {
+                        Err(e)=>{let _=control.1.audit(&s,r.op,&r.args,"denied");Reply::Error(e)},
+                        Ok(())=>match control.1.audit(&s,r.op,&r.args,"requested") {
+                            Err(e)=>Reply::Error(format!("MISCONF administrator audit log: {e}")),
+                            Ok(()) if kill=>control.0.kill(r.op),
+                            Ok(())=>control.0.stats(),
+                        }
+                    };
+                    (vec![reply],None)
                 } else { loop {
                     let run_on_worker = (runs_lua(&r) && s.queue.is_none()) || (r.op == Op::Exec && s.queue.as_ref().is_some_and(|q| q.iter().any(runs_lua)));
                     let mut paused = {

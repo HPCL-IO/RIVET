@@ -59,6 +59,13 @@ impl Membership {
     }
 }
 impl Hub {
+    pub fn has_client(&self, id: u64) -> bool {
+        self.channels
+            .values()
+            .chain(self.patterns.values())
+            .chain(self.shards.values())
+            .any(|peers| peers.contains_key(&id))
+    }
     fn drop_id(map: &mut Channels, k: &Bytes, id: u64) {
         if let Some(peers) = map.get_mut(k) {
             peers.remove(&id);

@@ -1,0 +1,656 @@
+use super::keys::{Access, Begin, Find};
+
+pub(super) fn categories(name: &str) -> &'static [&'static str] {
+    match name {
+        "acl" | "acl|cat" | "acl|genpass" | "acl|help" | "acl|whoami" | "client" | "config"
+        | "config|help" | "function" | "latency" | "latency|help" | "pubsub" | "pubsub|help"
+        | "script" | "slowlog" | "slowlog|help" | "xgroup" | "xinfo" => &["slow"],
+        "acl|deluser" | "acl|dryrun" | "acl|getuser" | "acl|list" | "acl|load" | "acl|log"
+        | "acl|save" | "acl|setuser" | "acl|users" | "config|get" | "config|resetstat"
+        | "config|rewrite" | "config|set" | "latency|doctor" | "latency|graph"
+        | "latency|histogram" | "latency|history" | "latency|latest" | "latency|reset"
+        | "monitor" | "rvbackup" | "save" | "slowlog|get" | "slowlog|len" | "slowlog|reset" => {
+            &["admin", "dangerous", "slow"]
+        }
+        "append" | "decr" | "decrby" | "getdel" | "getex" | "getset" | "incr" | "incrby"
+        | "incrbyfloat" | "rvlease" | "setnx" => &["fast", "string", "write"],
+        "auth" | "echo" | "hello" | "ping" | "quit" | "select" => &["connection", "fast"],
+        "bitcount" | "bitpos" => &["bitmap", "read", "slow"],
+        "bitfield" | "bitop" | "setbit" => &["bitmap", "slow", "write"],
+        "bitfield_ro" | "getbit" => &["bitmap", "fast", "read"],
+        "blmove" | "blmpop" | "blpop" | "brpop" | "brpoplpush" => {
+            &["blocking", "list", "slow", "write"]
+        }
+        "bzmpop" => &["blocking", "slow", "sortedset", "write"],
+        "bzpopmax" | "bzpopmin" => &["blocking", "fast", "sortedset", "write"],
+        "client|caching"
+        | "client|getname"
+        | "client|getredir"
+        | "client|help"
+        | "client|id"
+        | "client|info"
+        | "client|no-touch"
+        | "client|reply"
+        | "client|setinfo"
+        | "client|setname"
+        | "client|tracking"
+        | "client|trackinginfo"
+        | "command"
+        | "command|count"
+        | "command|docs"
+        | "command|getkeys"
+        | "command|getkeysandflags"
+        | "command|help"
+        | "command|info"
+        | "command|list" => &["connection", "slow"],
+        "client|kill" | "client|list" | "client|no-evict" | "client|pause" | "client|unblock"
+        | "client|unpause" => &["admin", "connection", "dangerous", "slow"],
+        "copy" | "del" | "rename" => &["keyspace", "slow", "write"],
+        "dbsize" | "exists" | "expiretime" | "pexpiretime" | "pttl" | "rvget" | "rvrev"
+        | "rvvalidate" | "ttl" | "type" => &["fast", "keyspace", "read"],
+        "discard" | "multi" | "unwatch" | "watch" => &["fast", "transaction"],
+        "eval" | "eval_ro" | "evalsha" | "evalsha_ro" | "fcall" | "fcall_ro" | "function|dump"
+        | "function|help" | "function|kill" | "function|list" | "function|stats"
+        | "script|debug" | "script|exists" | "script|flush" | "script|help" | "script|kill"
+        | "script|load" => &["scripting", "slow"],
+        "exec" => &["slow", "transaction"],
+        "expire" | "expireat" | "persist" | "pexpire" | "pexpireat" | "renamenx" | "unlink" => {
+            &["fast", "keyspace", "write"]
+        }
+        "flushall" | "flushdb" => &["dangerous", "keyspace", "slow", "write"],
+        "function|delete" | "function|flush" | "function|load" | "function|restore" => {
+            &["scripting", "slow", "write"]
+        }
+        "geoadd" | "georadius" | "georadiusbymember" | "geosearchstore" => {
+            &["geo", "slow", "write"]
+        }
+        "geodist"
+        | "geohash"
+        | "geopos"
+        | "georadius_ro"
+        | "georadiusbymember_ro"
+        | "geosearch" => &["geo", "read", "slow"],
+        "get" | "mget" | "strlen" => &["fast", "read", "string"],
+        "getrange" | "lcs" => &["read", "slow", "string"],
+        "hdel" | "hexpire" | "hexpireat" | "hgetdel" | "hgetex" | "hincrby" | "hincrbyfloat"
+        | "hmset" | "hpersist" | "hpexpire" | "hpexpireat" | "hset" | "hsetex" | "hsetnx" => {
+            &["fast", "hash", "write"]
+        }
+        "hexists" | "hexpiretime" | "hget" | "hlen" | "hmget" | "hpexpiretime" | "hpttl"
+        | "hstrlen" | "httl" => &["fast", "hash", "read"],
+        "hgetall" | "hkeys" | "hscan" | "hvals" => &["hash", "read", "slow"],
+        "info" => &["dangerous", "slow"],
+        "keys" => &["dangerous", "keyspace", "read", "slow"],
+        "lastsave" => &["admin", "dangerous", "fast"],
+        "lindex" | "lpos" | "lrange" => &["list", "read", "slow"],
+        "linsert" | "lmove" | "lmpop" | "lrem" | "lset" | "ltrim" | "rpoplpush" => {
+            &["list", "slow", "write"]
+        }
+        "llen" => &["fast", "list", "read"],
+        "lpop" | "lpush" | "lpushx" | "rpop" | "rpush" | "rpushx" => &["fast", "list", "write"],
+        "mset" | "msetnx" | "psetex" | "set" | "setex" | "setrange" => &["slow", "string", "write"],
+        "pfadd" => &["fast", "hyperloglog", "write"],
+        "pfcount" => &["hyperloglog", "read", "slow"],
+        "pfmerge" => &["hyperloglog", "slow", "write"],
+        "psubscribe"
+        | "pubsub|channels"
+        | "pubsub|numpat"
+        | "pubsub|numsub"
+        | "pubsub|shardchannels"
+        | "pubsub|shardnumsub"
+        | "punsubscribe"
+        | "subscribe"
+        | "unsubscribe" => &["pubsub", "slow"],
+        "publish" => &["fast", "pubsub"],
+        "rvcas" => &["slow", "transaction", "write"],
+        "rvchanges" | "rvsnapshot" | "scan" => &["keyspace", "read", "slow"],
+        "sadd" | "smove" | "srem" => &["fast", "set", "write"],
+        "scard" | "sismember" | "smismember" => &["fast", "read", "set"],
+        "sdiff" | "sinter" | "sintercard" | "smembers" | "sscan" | "sunion" => {
+            &["read", "set", "slow"]
+        }
+        "sdiffstore" | "sinterstore" | "sunionstore" => &["set", "slow", "write"],
+        "sort" => &["dangerous", "list", "set", "slow", "sortedset", "write"],
+        "sort_ro" => &["dangerous", "list", "read", "set", "slow", "sortedset"],
+        "time" => &["fast"],
+        "waitaof" => &["blocking", "connection", "slow"],
+        "xack" | "xadd" | "xautoclaim" | "xclaim" | "xdel" | "xsetid" => {
+            &["fast", "stream", "write"]
+        }
+        "xgroup|create"
+        | "xgroup|createconsumer"
+        | "xgroup|delconsumer"
+        | "xgroup|destroy"
+        | "xgroup|setid"
+        | "xtrim" => &["slow", "stream", "write"],
+        "xgroup|help" | "xinfo|help" => &["slow", "stream"],
+        "xinfo|consumers" | "xinfo|groups" | "xinfo|stream" | "xpending" | "xrange"
+        | "xrevrange" => &["read", "slow", "stream"],
+        "xlen" => &["fast", "read", "stream"],
+        "xread" => &["blocking", "read", "slow", "stream"],
+        "xreadgroup" => &["blocking", "slow", "stream", "write"],
+        "zadd" | "zincrby" | "zpopmax" | "zpopmin" | "zrem" => &["fast", "sortedset", "write"],
+        "zcard" | "zcount" | "zlexcount" | "zmscore" | "zrank" | "zrevrank" | "zscore" => {
+            &["fast", "read", "sortedset"]
+        }
+        "zdiff" | "zinter" | "zintercard" | "zrandmember" | "zrange" | "zrangebylex"
+        | "zrangebyscore" | "zrevrange" | "zrevrangebylex" | "zrevrangebyscore" | "zscan"
+        | "zunion" => &["read", "slow", "sortedset"],
+        "zdiffstore" | "zinterstore" | "zmpop" | "zrangestore" | "zremrangebylex"
+        | "zremrangebyrank" | "zremrangebyscore" | "zunionstore" => &["slow", "sortedset", "write"],
+        "dump" => &["keyspace", "read", "slow"],
+        "restore" => &["dangerous", "keyspace", "slow", "write"],
+        "spublish" => &["fast", "pubsub"],
+        "ssubscribe" => &["pubsub", "slow"],
+        "sunsubscribe" => &["pubsub", "slow"],
+        "bgsave" => &["admin", "dangerous", "slow"],
+        "memory" => &["slow"],
+        "memory|doctor" => &["slow"],
+        "memory|malloc-stats" => &["slow"],
+        "memory|stats" => &["slow"],
+        "memory|help" => &["slow"],
+        "memory|usage" => &["read", "slow"],
+        "memory|purge" => &["slow"],
+        "object" => &["slow"],
+        "object|freq" => &["keyspace", "read", "slow"],
+        "object|refcount" => &["keyspace", "read", "slow"],
+        "object|idletime" => &["keyspace", "read", "slow"],
+        "object|help" => &["keyspace", "slow"],
+        "object|encoding" => &["keyspace", "read", "slow"],
+        "rvelemchanges" => &["keyspace", "read", "slow"],
+        "rvelemrev" => &["keyspace", "read", "slow"],
+        "rvelemsnapshot" => &["keyspace", "read", "slow"],
+        "rvhotkeys" => &["keyspace", "read", "slow"],
+        "rvbigkeys" => &["keyspace", "read", "slow"],
+        _ => &[],
+    }
+}
+
+pub(super) fn specs(name: &str) -> &'static [(Begin, Find, Access)] {
+    use Access::*;
+    use Begin::*;
+    use Find::*;
+    match name {
+        "append" | "expire" | "expireat" | "geoadd" | "hdel" | "hexpire" | "hexpireat"
+        | "hmset" | "hpersist" | "hpexpire" | "hpexpireat" | "hset" | "hsetex" | "hsetnx"
+        | "linsert" | "lpush" | "lpushx" | "lrem" | "lset" | "ltrim" | "persist" | "pexpire"
+        | "pexpireat" | "pfadd" | "psetex" | "rpush" | "rpushx" | "sadd" | "setex" | "setnx"
+        | "setrange" | "srem" | "xack" | "xadd" | "xautoclaim" | "xclaim" | "xdel" | "xsetid"
+        | "xtrim" | "zadd" | "zrem" | "zremrangebylex" | "zremrangebyrank" | "zremrangebyscore" => {
+            &[(Index(1), Range(0, 1, 0), Write)]
+        }
+        "bitcount"
+        | "bitfield_ro"
+        | "bitpos"
+        | "expiretime"
+        | "geodist"
+        | "geohash"
+        | "geopos"
+        | "georadius_ro"
+        | "georadiusbymember_ro"
+        | "geosearch"
+        | "get"
+        | "getbit"
+        | "getrange"
+        | "hexists"
+        | "hexpiretime"
+        | "hget"
+        | "hgetall"
+        | "hkeys"
+        | "hlen"
+        | "hmget"
+        | "hpexpiretime"
+        | "hpttl"
+        | "hscan"
+        | "hstrlen"
+        | "httl"
+        | "hvals"
+        | "lindex"
+        | "llen"
+        | "lpos"
+        | "lrange"
+        | "pexpiretime"
+        | "pttl"
+        | "rvget"
+        | "scard"
+        | "sismember"
+        | "smembers"
+        | "smismember"
+        | "sort"
+        | "sort_ro"
+        | "sscan"
+        | "strlen"
+        | "ttl"
+        | "type"
+        | "xlen"
+        | "xpending"
+        | "xrange"
+        | "xrevrange"
+        | "zcard"
+        | "zcount"
+        | "zlexcount"
+        | "zmscore"
+        | "zrandmember"
+        | "zrange"
+        | "zrangebylex"
+        | "zrangebyscore"
+        | "zrank"
+        | "zrevrange"
+        | "zrevrangebylex"
+        | "zrevrangebyscore"
+        | "zrevrank"
+        | "zscan"
+        | "zscore" => &[(Index(1), Range(0, 1, 0), Read)],
+        "bitfield" | "decr" | "decrby" | "getdel" | "getex" | "getset" | "hgetdel" | "hgetex"
+        | "hincrby" | "hincrbyfloat" | "incr" | "incrby" | "incrbyfloat" | "lpop" | "rpop"
+        | "rvlease" | "set" | "setbit" | "zincrby" | "zpopmax" | "zpopmin" => {
+            &[(Index(1), Range(0, 1, 0), Both)]
+        }
+        "bitop" => &[
+            (Index(2), Range(0, 1, 0), Write),
+            (Index(3), Range(-1, 1, 0), Read),
+        ],
+        "blmove" | "brpoplpush" | "lmove" | "rename" | "renamenx" | "rpoplpush" | "smove" => &[
+            (Index(1), Range(0, 1, 0), Both),
+            (Index(2), Range(0, 1, 0), Write),
+        ],
+        "blmpop" | "bzmpop" | "eval" | "evalsha" | "fcall" => &[(Index(2), Count(0, 1, 1), Both)],
+        "blpop" | "brpop" | "bzpopmax" | "bzpopmin" => &[(Index(1), Range(-2, 1, 0), Both)],
+        "copy" => &[
+            (Index(1), Range(0, 1, 0), Read),
+            (Index(2), Range(0, 1, 0), Write),
+        ],
+        "del" | "unlink" => &[(Index(1), Range(-1, 1, 0), Write)],
+        "eval_ro" | "evalsha_ro" | "fcall_ro" => &[(Index(2), Count(0, 1, 1), Read)],
+        "exists" | "mget" | "pfcount" | "sdiff" | "sinter" | "sunion" | "watch" => {
+            &[(Index(1), Range(-1, 1, 0), Read)]
+        }
+        "georadius" => &[
+            (Index(1), Range(0, 1, 0), Read),
+            (Keyword(b"STORE", 6), Range(0, 1, 0), Write),
+            (Keyword(b"STOREDIST", 6), Range(0, 1, 0), Write),
+        ],
+        "georadiusbymember" => &[
+            (Index(1), Range(0, 1, 0), Read),
+            (Keyword(b"STORE", 5), Range(0, 1, 0), Write),
+            (Keyword(b"STOREDIST", 5), Range(0, 1, 0), Write),
+        ],
+        "geosearchstore" | "zrangestore" => &[
+            (Index(1), Range(0, 1, 0), Write),
+            (Index(2), Range(0, 1, 0), Read),
+        ],
+        "lcs" => &[(Index(1), Range(1, 1, 0), Read)],
+        "lmpop" | "zmpop" => &[(Index(1), Count(0, 1, 1), Both)],
+        "mset" | "msetnx" => &[(Index(1), Range(-1, 2, 0), Write)],
+        "pfmerge" => &[
+            (Index(1), Range(0, 1, 0), Both),
+            (Index(2), Range(-1, 1, 0), Read),
+        ],
+        "rvvalidate" => &[(Index(2), Range(-1, 2, 0), Read)],
+        "sdiffstore" | "sinterstore" | "sunionstore" => &[
+            (Index(1), Range(0, 1, 0), Write),
+            (Index(2), Range(-1, 1, 0), Read),
+        ],
+        "sintercard" | "zdiff" | "zinter" | "zintercard" | "zunion" => {
+            &[(Index(1), Count(0, 1, 1), Read)]
+        }
+        "xgroup|create"
+        | "xgroup|createconsumer"
+        | "xgroup|delconsumer"
+        | "xgroup|destroy"
+        | "xgroup|setid" => &[(Index(2), Range(0, 1, 0), Write)],
+        "xinfo|consumers" | "xinfo|groups" | "xinfo|stream" => &[(Index(2), Range(0, 1, 0), Read)],
+        "xread" => &[(Keyword(b"STREAMS", 1), Range(-1, 1, 2), Read)],
+        "xreadgroup" => &[(Keyword(b"STREAMS", 4), Range(-1, 1, 2), Read)],
+        "zdiffstore" | "zinterstore" | "zunionstore" => &[
+            (Index(1), Range(0, 1, 0), Write),
+            (Index(2), Count(0, 1, 1), Read),
+        ],
+        "dump" => &[(Index(1), Range(0, 1, 0), Read)],
+        "rvelemchanges" => &[(Index(1), Range(0, 1, 0), Read)],
+        "rvelemrev" => &[(Index(1), Range(0, 1, 0), Read)],
+        "rvelemsnapshot" => &[(Index(1), Range(0, 1, 0), Read)],
+        "restore" => &[(Index(1), Range(0, 1, 0), Write)],
+        "memory|usage" => &[(Index(2), Range(0, 1, 0), Read)],
+        "object|encoding" => &[(Index(2), Range(0, 1, 0), Read)],
+        "object|freq" => &[(Index(2), Range(0, 1, 0), Read)],
+        "object|idletime" => &[(Index(2), Range(0, 1, 0), Read)],
+        "object|refcount" => &[(Index(2), Range(0, 1, 0), Read)],
+        _ => &[],
+    }
+}
+
+pub(super) const NAMES: &[&str] = &[
+    "acl",
+    "acl|cat",
+    "acl|deluser",
+    "acl|dryrun",
+    "acl|genpass",
+    "acl|getuser",
+    "acl|help",
+    "acl|list",
+    "acl|load",
+    "acl|log",
+    "acl|save",
+    "acl|setuser",
+    "acl|users",
+    "acl|whoami",
+    "append",
+    "auth",
+    "bgsave",
+    "bitcount",
+    "bitfield",
+    "bitfield_ro",
+    "bitop",
+    "bitpos",
+    "blmove",
+    "blmpop",
+    "blpop",
+    "brpop",
+    "brpoplpush",
+    "bzmpop",
+    "bzpopmax",
+    "bzpopmin",
+    "client",
+    "client|caching",
+    "client|getname",
+    "client|getredir",
+    "client|help",
+    "client|id",
+    "client|info",
+    "client|kill",
+    "client|list",
+    "client|no-evict",
+    "client|no-touch",
+    "client|pause",
+    "client|reply",
+    "client|setinfo",
+    "client|setname",
+    "client|tracking",
+    "client|trackinginfo",
+    "client|unblock",
+    "client|unpause",
+    "command",
+    "command|count",
+    "command|docs",
+    "command|getkeys",
+    "command|getkeysandflags",
+    "command|help",
+    "command|info",
+    "command|list",
+    "config",
+    "config|get",
+    "config|help",
+    "config|resetstat",
+    "config|rewrite",
+    "config|set",
+    "copy",
+    "dbsize",
+    "decr",
+    "decrby",
+    "del",
+    "discard",
+    "dump",
+    "echo",
+    "eval",
+    "eval_ro",
+    "evalsha",
+    "evalsha_ro",
+    "exec",
+    "exists",
+    "expire",
+    "expireat",
+    "expiretime",
+    "fcall",
+    "fcall_ro",
+    "flushall",
+    "flushdb",
+    "function",
+    "function|delete",
+    "function|dump",
+    "function|flush",
+    "function|help",
+    "function|kill",
+    "function|list",
+    "function|load",
+    "function|restore",
+    "function|stats",
+    "geoadd",
+    "geodist",
+    "geohash",
+    "geopos",
+    "georadius",
+    "georadius_ro",
+    "georadiusbymember",
+    "georadiusbymember_ro",
+    "geosearch",
+    "geosearchstore",
+    "get",
+    "getbit",
+    "getdel",
+    "getex",
+    "getrange",
+    "getset",
+    "hdel",
+    "hello",
+    "hexists",
+    "hexpire",
+    "hexpireat",
+    "hexpiretime",
+    "hget",
+    "hgetall",
+    "hgetdel",
+    "hgetex",
+    "hincrby",
+    "hincrbyfloat",
+    "hkeys",
+    "hlen",
+    "hmget",
+    "hmset",
+    "hpersist",
+    "hpexpire",
+    "hpexpireat",
+    "hpexpiretime",
+    "hpttl",
+    "hscan",
+    "hset",
+    "hsetex",
+    "hsetnx",
+    "hstrlen",
+    "httl",
+    "hvals",
+    "incr",
+    "incrby",
+    "incrbyfloat",
+    "info",
+    "keys",
+    "lastsave",
+    "latency",
+    "latency|doctor",
+    "latency|graph",
+    "latency|help",
+    "latency|histogram",
+    "latency|history",
+    "latency|latest",
+    "latency|reset",
+    "lcs",
+    "lindex",
+    "linsert",
+    "llen",
+    "lmove",
+    "lmpop",
+    "lpop",
+    "lpos",
+    "lpush",
+    "lpushx",
+    "lrange",
+    "lrem",
+    "lset",
+    "ltrim",
+    "memory",
+    "memory|doctor",
+    "memory|help",
+    "memory|malloc-stats",
+    "memory|purge",
+    "memory|stats",
+    "memory|usage",
+    "mget",
+    "monitor",
+    "mset",
+    "msetnx",
+    "multi",
+    "object",
+    "object|encoding",
+    "object|freq",
+    "object|help",
+    "object|idletime",
+    "object|refcount",
+    "persist",
+    "pexpire",
+    "pexpireat",
+    "pexpiretime",
+    "pfadd",
+    "pfcount",
+    "pfmerge",
+    "ping",
+    "psetex",
+    "psubscribe",
+    "pttl",
+    "publish",
+    "pubsub",
+    "pubsub|channels",
+    "pubsub|help",
+    "pubsub|numpat",
+    "pubsub|numsub",
+    "pubsub|shardchannels",
+    "pubsub|shardnumsub",
+    "punsubscribe",
+    "quit",
+    "rename",
+    "renamenx",
+    "restore",
+    "rpop",
+    "rpoplpush",
+    "rpush",
+    "rpushx",
+    "rvbackup",
+    "rvbigkeys",
+    "rvcas",
+    "rvchanges",
+    "rvelemchanges",
+    "rvelemrev",
+    "rvelemsnapshot",
+    "rvget",
+    "rvhotkeys",
+    "rvlease",
+    "rvrev",
+    "rvsnapshot",
+    "rvvalidate",
+    "sadd",
+    "save",
+    "scan",
+    "scard",
+    "script",
+    "script|debug",
+    "script|exists",
+    "script|flush",
+    "script|help",
+    "script|kill",
+    "script|load",
+    "sdiff",
+    "sdiffstore",
+    "select",
+    "set",
+    "setbit",
+    "setex",
+    "setnx",
+    "setrange",
+    "sinter",
+    "sintercard",
+    "sinterstore",
+    "sismember",
+    "slowlog",
+    "slowlog|get",
+    "slowlog|help",
+    "slowlog|len",
+    "slowlog|reset",
+    "smembers",
+    "smismember",
+    "smove",
+    "sort",
+    "sort_ro",
+    "spublish",
+    "srem",
+    "sscan",
+    "ssubscribe",
+    "strlen",
+    "subscribe",
+    "sunion",
+    "sunionstore",
+    "sunsubscribe",
+    "time",
+    "ttl",
+    "type",
+    "unlink",
+    "unsubscribe",
+    "unwatch",
+    "waitaof",
+    "watch",
+    "xack",
+    "xadd",
+    "xautoclaim",
+    "xclaim",
+    "xdel",
+    "xgroup",
+    "xgroup|create",
+    "xgroup|createconsumer",
+    "xgroup|delconsumer",
+    "xgroup|destroy",
+    "xgroup|help",
+    "xgroup|setid",
+    "xinfo",
+    "xinfo|consumers",
+    "xinfo|groups",
+    "xinfo|help",
+    "xinfo|stream",
+    "xlen",
+    "xpending",
+    "xrange",
+    "xread",
+    "xreadgroup",
+    "xrevrange",
+    "xsetid",
+    "xtrim",
+    "zadd",
+    "zcard",
+    "zcount",
+    "zdiff",
+    "zdiffstore",
+    "zincrby",
+    "zinter",
+    "zintercard",
+    "zinterstore",
+    "zlexcount",
+    "zmpop",
+    "zmscore",
+    "zpopmax",
+    "zpopmin",
+    "zrandmember",
+    "zrange",
+    "zrangebylex",
+    "zrangebyscore",
+    "zrangestore",
+    "zrank",
+    "zrem",
+    "zremrangebylex",
+    "zremrangebyrank",
+    "zremrangebyscore",
+    "zrevrange",
+    "zrevrangebylex",
+    "zrevrangebyscore",
+    "zrevrank",
+    "zscan",
+    "zscore",
+    "zunion",
+    "zunionstore",
+];
