@@ -11,6 +11,7 @@ pub(super) fn data_command(op: Op) -> bool {
             op,
             Tscreate
                 | Bfreserve
+                | Rvcrdt
                 | Bfadd
                 | Bfmadd
                 | Bfinsert

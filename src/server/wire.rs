@@ -329,7 +329,10 @@ commands!(
     Bfcard = "BF.CARD",
     Bfinfo = "BF.INFO",
     Bfscandump = "BF.SCANDUMP",
-    Bfloadchunk = "BF.LOADCHUNK"
+    Bfloadchunk = "BF.LOADCHUNK",
+    Rvcrdt,
+    Rvcrdtread,
+    Rvcrdtpage
 );
 #[derive(Clone, Debug)]
 pub struct Request {

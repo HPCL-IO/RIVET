@@ -73,6 +73,7 @@ pub(in crate::server) fn targets<'a>(
         | Op::Scan
         | Op::Dbsize
         | Op::Rvchanges
+        | Op::Rvcrdtpage
         | Op::Rvsnapshot
         | Op::Rvbackup
         | Op::Rvrepl
