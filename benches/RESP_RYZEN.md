@@ -569,3 +569,21 @@ Each of two opposite-order rounds attached six Linux userspace hardware counters
 The running-to-enabled time ratio was at least 99.9% for every hardware event in every measured interval. Linux generic cache misses describe the events exposed by this guest PMU. The raw samples also contain cache references, total branches, software context switches and CPU time.
 
 [P1 samples](results/ryzen-7945hx/counters-2efcd96a-p1.json) · [P16 samples](results/ryzen-7945hx/counters-2efcd96a-p16.json) · [P64 samples](results/ryzen-7945hx/counters-2efcd96a-p64.json)
+
+## Six-round P16 control after compacting keys
+
+The compact-key build 2efcd96a used 300 µs polling, and archived RC2 ran with its default settings. Each fresh server processed one million SETs and one million GETs after filling all 1,024 keys. Six balanced rounds placed each build in every position once and covered every distinct adjacent ordering once. The four competitor profiles included Redis at standard and 100 Hz settings, Valkey and Dragonfly.
+
+| Server | SET/s [min–max] | GET/s [min–max] | p99 SET/GET (ms) |
+|---|---:|---:|---:|
+| Compact | 552,957 [524,109–558,659] | 657,679 [637,349–679,348] | 0.339 / 0.295 |
+| Archived | 465,350 [449,640–477,783] | 557,035 [543,478–581,395] | 0.459 / 0.375 |
+| Redis | 476,712 [465,549–496,278] | 496,149 [488,281–552,486] | 0.455 / 0.459 |
+| Valkey | 471,476 [461,467–484,496] | 484,202 [455,788–507,099] | 0.475 / 0.479 |
+| Dragonfly | 360,167 [351,000–369,413] | 372,927 [355,872–379,795] | 0.743 / 0.703 |
+| Redis100 | 473,822 [451,060–489,237] | 489,000 [472,144–526,593] | 0.455 / 0.463 |
+
+SET exceeded the fastest peer median (Redis) by 16.0%. The compact build reached the 20% margin against the fastest peer in 0 of six individual rounds. The 20% throughput threshold in this comparison was 572,055 requests/s.
+GET exceeded the fastest peer median (Redis) by 32.6%. The compact build reached the 20% margin against the fastest peer in 5 of six individual rounds. The 20% throughput threshold in this comparison was 595,379 requests/s.
+
+[All 36 server runs](results/ryzen-7945hx/control-2efcd96a-p16.json)
