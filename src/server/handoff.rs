@@ -1,7 +1,11 @@
 use super::{Config, listener::Listener, tenants::Router};
 use std::{future::pending, io};
+#[cfg(unix)]
+pub(super) mod sessions;
 
 pub(super) struct Control {
+    #[cfg(unix)]
+    pub links: Option<std::sync::Arc<sessions::Links>>,
     #[cfg(unix)]
     channel: Option<unix::Channel>,
 }
@@ -17,6 +21,8 @@ pub(super) async fn listeners(
         Listener::bind(cfg.redis_bind, cfg.uring_network).await?,
         Listener::bind(cfg.native_bind, cfg.uring_network).await?,
         Control {
+            #[cfg(unix)]
+            links: None,
             #[cfg(unix)]
             channel: None,
         },
@@ -42,7 +48,14 @@ impl Control {
         if let Some(channel) = &mut self.channel {
             use tokio::io::AsyncReadExt;
             match channel.socket.read_u8().await {
-                Ok(b'D') => channel.deadline = Some(std::time::Instant::now() + channel.grace),
+                Ok(b'D') => {
+                    channel.deadline = Some(std::time::Instant::now() + channel.grace);
+                    self.links
+                        .as_ref()
+                        .unwrap()
+                        .phase
+                        .send_replace(sessions::Phase::Freeze);
+                }
                 Ok(_) => channel.send(b'B').await?,
                 Err(_) => self.channel = None,
             }
@@ -50,29 +63,56 @@ impl Control {
         }
         pending().await
     }
-    pub async fn step(&mut self, _router: &Router, _idle: bool) -> io::Result<bool> {
+    pub async fn step(&mut self, _router: &Router, _active: usize) -> io::Result<bool> {
         #[cfg(unix)]
         if let Some(c) = &mut self.channel {
-            if _idle {
-                let result = unix::transfer(_router, &c.directory, false);
+            let links = self.links.as_ref().unwrap();
+            if _active == links.count() {
+                let result =
+                    unix::transfer(_router, &c.directory, false).and_then(|()| links.checkpoint());
                 if let Err(error) = result {
                     eprintln!("upgrade checkpoint: {error}");
                 } else {
-                    if c.send(b'A').await.is_err() {
+                    use tokio::io::AsyncReadExt;
+                    if c.send(b'P').await.is_err()
+                        || !matches!(
+                            tokio::time::timeout(
+                                std::time::Duration::from_secs(10),
+                                c.socket.read_u8()
+                            )
+                            .await,
+                            Ok(Ok(b'Y'))
+                        )
+                    {
+                        links.phase.send_replace(sessions::Phase::Serving);
                         self.channel = None;
                         return Ok(false);
                     }
+                    links.phase.send_replace(sessions::Phase::Retire);
                     return Ok(true);
                 }
             } else if c.deadline.is_some_and(|t| std::time::Instant::now() < t) {
                 return Ok(false);
             }
             c.deadline = None;
+            links.phase.send_replace(sessions::Phase::Serving);
             if c.send(b'B').await.is_err() {
                 self.channel = None;
             }
         }
         Ok(false)
+    }
+    pub async fn finish(&mut self) -> io::Result<()> {
+        #[cfg(unix)]
+        if let Some(links) = &self.links
+            && *links.phase.borrow() == sessions::Phase::Retire
+        {
+            if let Some(c) = &mut self.channel {
+                c.send(b'A').await?;
+            }
+            links.finish().await;
+        }
+        Ok(())
     }
 }
 
@@ -158,6 +198,7 @@ mod unix {
             Listener::inherited(redis, cfg.uring_network).await?,
             Listener::inherited(native, cfg.uring_network).await?,
             Control {
+                links: Some(sessions::Links::new(directory.clone())),
                 channel: Some(Channel {
                     socket: tokio::net::UnixStream::from_std(socket)?,
                     directory,

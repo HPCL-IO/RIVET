@@ -47,18 +47,43 @@ pub(super) struct Hub {
     patterns: Channels,
     shards: Channels,
 }
-#[derive(Default)]
+#[derive(Default, Clone, serde::Serialize, serde::Deserialize)]
 pub(super) struct Membership {
     pub channels: HashSet<Bytes>,
     pub patterns: HashSet<Bytes>,
     shards: HashSet<Bytes>,
 }
 impl Membership {
+    #[cfg(unix)]
+    pub fn reauthorize(&mut self, acl: &super::acl::Registry, user: &Bytes) {
+        for (names, op) in [
+            (&mut self.channels, Op::Subscribe),
+            (&mut self.patterns, Op::Psubscribe),
+            (&mut self.shards, Op::Ssubscribe),
+        ] {
+            names.retain(|name| acl.inspect(user, op, std::slice::from_ref(name)));
+        }
+    }
     pub fn count(&self) -> usize {
         self.channels.len() + self.patterns.len() + self.shards.len()
     }
 }
 impl Hub {
+    #[cfg(unix)]
+    pub fn restore_members(&mut self, m: &Membership, id: u64, peer: &Peer) {
+        for (members, peers) in [
+            (&m.channels, &mut self.channels),
+            (&m.patterns, &mut self.patterns),
+            (&m.shards, &mut self.shards),
+        ] {
+            for name in members {
+                peers
+                    .entry(name.clone())
+                    .or_default()
+                    .insert(id, peer.clone());
+            }
+        }
+    }
     pub fn subscribed(&self, id: u64, name: &[u8]) -> bool {
         self.channels
             .get(name)

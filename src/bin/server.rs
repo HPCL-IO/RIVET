@@ -126,6 +126,10 @@ fn main() -> io::Result<()> {
 #[tokio::main]
 async fn console() -> io::Result<()> {
     match env::args().nth(1).as_deref() {
+        Some("--handoff-version") => {
+            println!("2");
+            return Ok(());
+        }
         Some("--encrypt-snapshot") => {
             let args: Vec<_> = env::args_os().skip(2).collect();
             let [source, output] = &args[..] else {
