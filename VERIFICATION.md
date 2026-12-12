@@ -37,6 +37,8 @@ Callgrind counted the server's userspace instructions for 20,000 SET requests an
 
 The compiler training run used 129,600 verified responses across 15 commands and three wire protocols. On the intermediate `5c5d4c0` revision, the median pipelined P16 SET rate rose from 210,927 to 365,512 requests/s with profile feedback. GET rose from 428,272 to 500,107. Median P16 GET p99 also increased from 0.663 to 1.287 ms. At depth one, the two paired runs disagreed on the faster build. [Compiler experiments](benches/PROFILING.md#profile-guided-optimization-trial)
 
+The Windows comparison used a single response-validating client for both RESP2 and RVT/1. The ordinary MSVC server shipped in RC2. A separate comparison tested compiler profile feedback with the same source revision, target and client. Native GET at depth 64 improved in one pair and regressed in the other. [Windows RC1 versus RC2](SERVER.md#windows-wire-protocols) · [Windows compiler trial and raw samples](benches/WINDOWS_PGO.md)
+
 ### Earlier benchmark configurations
 
 The earlier 0.3.0-rc.1 comparison ran on WSL2 with the server pinned to CPU 0 and the Redis benchmark client pinned to CPU 1. These logical CPUs share one physical core on the test host. Each of three runs issued one million requests per operation using eight connections, a pipeline depth of 16, 1,024 warm keys and 64-byte values. The table gives the median requests per second. The report records individual latencies, image identifiers and the SHA-256 of the measured executable. [Release candidate measurements](benches/results/resp-9a6b625.json) · [Reproduction instructions](SERVER.md#standalone-server-comparison)
