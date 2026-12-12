@@ -71,6 +71,20 @@ def compare(r, ref):
         same("RENAMENX", dest, other)
         same("RENAME", dest, source)
         same("DEL", source, other)
+        same("RPUSH", source, "11", "2", "-3", "2")
+        for opts in [(), ("ALPHA",), ("DESC", "LIMIT", 1, 2), ("BY", "nosort", "DESC")]:
+            same("SORT", source, *opts)
+            same("SORT_RO", source, *opts)
+        pattern = prefix + "-sort:*"
+        for member in ["11", "-3"]:
+            name = pattern.replace("*", member)
+            keys.append(name)
+            same("HSET", name, "weight", 12 - int(member))
+        for opts in [(), ("LIMIT", 1, 2), ("STORE", dest)]:
+            same("SORT", source, "BY", pattern + "->weight", "GET", "#", "GET", pattern + "->weight", *opts)
+        same("LRANGE", dest, 0, -1)
+        same("SORT", source, "BY", "nosort", "LIMIT", 0, 0, "STORE", dest)
+        same("DEL", source, other)
         for count in [0, 3, 90, 600, 2500]:
             members = [rng.randbytes(12) for _ in range(count)]
             same("PFADD", source, *members)

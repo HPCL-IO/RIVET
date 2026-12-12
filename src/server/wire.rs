@@ -230,7 +230,9 @@ commands!(
     Xclaim,
     Xautoclaim,
     Xackdel,
-    Xdelex
+    Xdelex,
+    Sort,
+    SortRo = "SORT_RO"
 );
 #[derive(Clone, Debug)]
 pub struct Request {

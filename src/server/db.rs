@@ -7,6 +7,7 @@ mod hll;
 mod lcs;
 pub(super) mod list;
 pub(super) mod pop;
+mod sort;
 pub(super) mod sorted;
 pub(super) mod stream;
 mod transaction;
@@ -279,6 +280,7 @@ impl Db {
             self.expire_key(k, now);
         }
         match op {
+            Sort | SortRo => self.sort(op, a, now),
             Rvget if a.len() == 1 => {
                 let entry = self.data.entries.get(&a[0]);
                 Ok(Reply::Array(vec![

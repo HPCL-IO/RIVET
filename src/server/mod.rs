@@ -609,6 +609,7 @@ fn bounds(op: Op) -> (usize, usize) {
         Config | Slowlog | Latency => (1, any),
         Xadd => (4, any),
         Xlen => (1, 1),
+        Sort | SortRo => (1, any),
         Xrange | Xrevrange | Xtrim | Xread | Xack => (3, any),
         Xdel | Xsetid | Xinfo | Xgroup | Xpending => (2, any),
         Xreadgroup => (6, any),
@@ -764,6 +765,7 @@ fn read_only(op: Op) -> bool {
             | Pfcount
             | Rvrev
             | Rvget
+            | SortRo
             | Rvvalidate
             | Rvchanges
             | Rvsnapshot

@@ -2,7 +2,7 @@ use super::{Result, eq};
 
 const INVALID: &str = "ERR value is not a valid float";
 
-pub(super) fn score(raw: &[u8]) -> Result<f64> {
+pub(in crate::server::db) fn score(raw: &[u8]) -> Result<f64> {
     let negative = raw.starts_with(b"-");
     let magnitude = raw
         .strip_prefix(b"-")
