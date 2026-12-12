@@ -11,7 +11,22 @@ local t=redis.call('TYPE',k).ok
 if t=='none' then return {} end
 local v
 if t=='string' then v=redis.call('GET',k)
-elseif t=='hash' then v=redis.call('HGETALL',k)
+elseif t=='hash' then
+    local entries=redis.call('HGETALL',k)
+    local expires={}
+    for pos=1,#entries,512 do
+        local fields={}
+        for i=pos,math.min(pos+511,#entries),2 do fields[#fields+1]=entries[i] end
+        local times=redis.pcall('HPEXPIRETIME',k,'FIELDS',#fields,unpack(fields))
+        if times.err then
+            if string.find(string.lower(times.err),'unknown') then break end
+            return redis.error_reply(times.err)
+        end
+        for j,at in ipairs(times) do
+            if at>=0 then expires[#expires+1]=fields[j] expires[#expires+1]=at end
+        end
+    end
+    v={entries,expires}
 elseif t=='set' then v=redis.call('SMEMBERS',k)
 elseif t=='list' then v=redis.call('LRANGE',k,0,-1)
 elseif t=='zset' then v=redis.call('ZRANGE',k,0,-1,'WITHSCORES')
@@ -125,7 +140,7 @@ def read(client, key):
         raise ValueError(f"unsupported key type {item[0]!r} for {key!r}")
     kind, expires, val = item
     if kind == b"hash":
-        val = dict(zip(val[::2], val[1::2]))
+        val = (properties(val[0]), properties(val[1]))
     elif kind == b"set":
         val = set(val)
     elif kind == b"zset":
@@ -137,8 +152,16 @@ def read(client, key):
 
 def copy(source, target):
     count = 0
+    can_expire_fields = None
     for key in source.scan_iter():
-        read(source, key)
+        record = read(source, key)
+        if record and record[0] == b"hash" and record[2][1] and can_expire_fields is None:
+            probe = b"__rivet_migration__:" + secrets.token_hex(24).encode()
+            try:
+                target.execute_command("HPEXPIRETIME", probe, "FIELDS", 1, b"probe")
+            except redis.ResponseError as error:
+                raise ValueError("destination requires hash field expiration support") from error
+            can_expire_fields = True
     for key in target.scan_iter():
         current = read(target, key)
         if current is not None and current != read(source, key):
@@ -162,7 +185,12 @@ def copy(source, target):
             if kind == b"string":
                 tx.set(key, value)
             elif kind == b"hash":
-                tx.hset(key, mapping=value)
+                entries, deadlines = value
+                items = list(entries.items())
+                for start in range(0, len(items), 512):
+                    tx.hset(key, mapping=dict(items[start:start + 512]))
+                for field, deadline in deadlines.items():
+                    tx.execute_command("HPEXPIREAT", key, deadline, "FIELDS", 1, field)
             elif kind == b"set":
                 tx.sadd(key, *value)
             elif kind == b"list":

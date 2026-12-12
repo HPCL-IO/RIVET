@@ -616,6 +616,8 @@ fn bounds(op: Op) -> (usize, usize) {
         Xreadgroup => (6, any),
         Xclaim | Xautoclaim | Xackdel => (5, any),
         Xdelex => (4, any),
+        Hexpire | Hpexpire | Hexpireat | Hpexpireat | Hsetex => (5, any),
+        Httl | Hpttl | Hexpiretime | Hpexpiretime | Hpersist | Hgetex | Hgetdel => (4, any),
         Info => (0, any),
         Rvbackup => (0, 3),
         Dump => (1, 1),
@@ -768,6 +770,10 @@ fn read_only(op: Op) -> bool {
             | Pfcount
             | Rvrev
             | Rvget
+            | Httl
+            | Hpttl
+            | Hexpiretime
+            | Hpexpiretime
             | SortRo
             | Dump
             | Rvvalidate

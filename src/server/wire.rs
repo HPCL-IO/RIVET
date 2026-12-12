@@ -234,7 +234,19 @@ commands!(
     Sort,
     SortRo = "SORT_RO",
     Dump,
-    Restore
+    Restore,
+    Hexpire,
+    Hpexpire,
+    Hexpireat,
+    Hpexpireat,
+    Httl,
+    Hpttl,
+    Hexpiretime,
+    Hpexpiretime,
+    Hpersist,
+    Hgetex,
+    Hsetex,
+    Hgetdel
 );
 #[derive(Clone, Debug)]
 pub struct Request {

@@ -70,6 +70,7 @@ RESP2 and RESP3 support binary bulk arguments, pipelined requests, typed replies
 | Strings and keys | GET, SET, SETNX, SETEX, PSETEX, GETDEL, GETEX, GETSET, MGET, MSET, MSETNX, APPEND, STRLEN, INCR, DECR, INCRBY, DECRBY, DEL, UNLINK, EXISTS, TYPE |
 | Expiration | EXPIRE, PEXPIRE, EXPIREAT, PEXPIREAT, EXPIRETIME, PEXPIRETIME, TTL, PTTL, PERSIST. SET supports NX, XX, GET, KEEPTTL, EX, PX, EXAT and PXAT. |
 | Hashes and sets | HSET, HMSET, HSETNX, HGET, HMGET, HGETALL, HDEL, HKEYS, HVALS, HLEN, HEXISTS, HINCRBY, SADD, SREM, SMEMBERS, SISMEMBER, SCARD |
+| Hash field expiration | HEXPIRE, HPEXPIRE, HEXPIREAT, HPEXPIREAT, HTTL, HPTTL, HEXPIRETIME, HPEXPIRETIME, HPERSIST, HGETEX, HSETEX, HGETDEL |
 | String ranges and arithmetic | GETRANGE, SETRANGE, LCS, INCRBYFLOAT, HINCRBYFLOAT, HSTRLEN |
 | Set operations | SMOVE, SMISMEMBER, SINTER, SUNION, SDIFF, SINTERSTORE, SUNIONSTORE, SDIFFSTORE, SINTERCARD |
 | Key operations | RENAME, RENAMENX, COPY with DB and REPLACE |
@@ -187,6 +188,8 @@ The reader accepts RDB versions 5 through 15 for strings, lists, sets, hashes an
 
 Use `tools/migrate.py` with Python and redis-py 8.2.0. It migrates strings, hashes, sets, lists, sorted sets and streams with their exact absolute expiration times, and works with Redis 7 or later. Choose a maintenance window, drain clients and stop writes for the duration of copying and verification. Synchronize host clocks.
 
+The migration preserves absolute hash field expiration times when both endpoints support the Redis 7.4 field expiration commands. HSET clears the deadline of each field it overwrites. HSETEX with KEEPTTL and numeric increments retain the field deadline. The server expires fields on access and in the background. Removing the final field deletes the key.
+
 The migration reconstructs each stream under a temporary key and checks its entries, group cursors, consumer membership, pending ownership, delivery counts and timestamps before renaming it into place. It preserves pending references to deleted entries. Consumer activity clocks start at the migration time. Migration rejects streams containing producer deduplication records or unowned pending messages during inventory.
 
 1. Start a fresh RIVET with a writable snapshot path. Keep the Redis instance available.
@@ -206,6 +209,7 @@ python tests/verify_network.py --server target/release/rivet-server --cli target
 python tests/verify_migration.py --server target/release/rivet-server --reference-port 16379
 python tests/verify_sorted.py --server target/release/rivet-server --reference-port 16379
 python tests/verify_streams.py --server target/release/rivet-server --reference-port 16379
+python tests/verify_field_expiry.py --server target/release/rivet-server --reference-port 16379
 ~~~
 
 The migration test requires a **disposable** Redis 7+ on loopback, with empty databases 13 and 14. The network test runs two LiveKit nodes, a RIVET instance and clients on temporary local ports, and verifies the room lifecycle through both nodes.

@@ -38,6 +38,11 @@ def main():
         source.xtrim("activity", minid="2-0", approximate=False)
         source.xgroup_createconsumer("activity", "workers", "idle")
         source.pexpireat("activity", source.pexpiretime("absolute-ttl"))
+        field_time = source.pexpiretime("absolute-ttl") - 10_000
+        hfe = tuple(map(int, source.info("server")["redis_version"].split(".")[:2])) >= (7, 4)
+        if hfe:
+            source.hset("field-times", mapping={b"keep": b"v", b"clock\xff": b"\x00"})
+            source.execute_command("HPEXPIREAT", "field-times", field_time, "FIELDS", 1, b"clock\xff")
         assert copy(source, target) > 0
         assert copy(source, target) == 0
         assert copy(target, rollback) > 0
@@ -47,6 +52,8 @@ def main():
         assert rollback.pexpiretime("activity") == source.pexpiretime("activity")
         assert rollback.xpending("activity", "workers") == source.xpending("activity", "workers")
         assert rollback.xack("activity", "workers", "1-0", "2-0") == 2
+        if hfe:
+            assert rollback.execute_command("HPEXPIRETIME", "field-times", "FIELDS", 2, b"keep", b"clock\xff") == [-1, field_time]
         assert source.pexpiretime("absolute-ttl") == target.pexpiretime("absolute-ttl") == rollback.pexpiretime("absolute-ttl")
         target.set("cas", "different")
         try:

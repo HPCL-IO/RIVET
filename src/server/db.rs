@@ -2,6 +2,7 @@ use super::wire::{Op, Reply};
 mod bitmap;
 pub(super) mod data_commands;
 mod decimal;
+pub(super) mod field_expiry;
 mod geo;
 mod hll;
 mod lcs;
@@ -30,12 +31,13 @@ pub(super) enum Object {
     List(imbl::Vector<Bytes>),
     Sorted(sorted::SortedSet),
     Stream(Box<stream::Stream>),
+    HashWithExpiry(Box<field_expiry::FieldHash>),
 }
 impl Object {
     fn name(&self) -> &'static str {
         match self {
             Self::String(_) => "string",
-            Self::Hash(_) => "hash",
+            Self::Hash(_) | Self::HashWithExpiry(_) => "hash",
             Self::Set(_) => "set",
             Self::List(_) => "list",
             Self::Sorted(_) => "zset",
@@ -54,6 +56,7 @@ impl Object {
             Self::List(items) => collection(items.iter().cloned()),
             Self::Sorted(z) => z.reply(),
             Self::Stream(s) => s.entries_reply(),
+            Self::HashWithExpiry(h) => Self::Hash(h.values.clone()).reply(),
         }
     }
 }
@@ -62,6 +65,7 @@ pub(super) struct Db {
     pub data: State<Bytes, Object>,
     pub deadlines: HashMap<Bytes, i64>,
     due: BTreeSet<(i64, Bytes)>,
+    field_due: BTreeSet<(i64, Bytes)>,
     watches: HashMap<Bytes, Weak<AtomicBool>>,
     pub(super) blocked: super::blocking::Blocked,
     pub(super) journal_keys: Option<std::collections::HashSet<Bytes>>,
@@ -168,6 +172,7 @@ impl Db {
             },
             deadlines: HashMap::new(),
             due: BTreeSet::new(),
+            field_due: BTreeSet::new(),
             watches: HashMap::new(),
             blocked: Default::default(),
             journal_keys: None,
@@ -212,6 +217,12 @@ impl Db {
     }
     pub fn store(&mut self, k: &Bytes, v: Object, until: Option<i64>) {
         self.capture(k);
+        if let Some(old) = self.get(k).and_then(Object::first_field_deadline) {
+            self.field_due.remove(&(old, k.clone()));
+        }
+        if let Some(new) = v.first_field_deadline() {
+            self.field_due.insert((new, k.clone()));
+        }
         self.set_deadline(k, until);
         self.changed(k);
         self.data.put(k.clone(), v);
@@ -229,6 +240,9 @@ impl Db {
         if self.transaction.is_some() && self.data.entries.contains_key(k) {
             self.capture(k);
         }
+        if let Some(old) = self.get(k).and_then(Object::first_field_deadline) {
+            self.field_due.remove(&(old, k.clone()));
+        }
         if self.data.take(k).is_none() {
             return false;
         }
@@ -239,9 +253,21 @@ impl Db {
     pub fn expire_key(&mut self, k: &Bytes, now: i64) {
         if self.deadlines.get(k).is_some_and(|d| *d <= now) {
             self.delete(k);
+        } else {
+            self.expire_fields(k, now);
         }
     }
     pub fn expire_due(&mut self, now: i64, max: usize) {
+        for _ in 0..max {
+            let Some((at, key)) = self.field_due.first() else {
+                break;
+            };
+            if *at > now {
+                break;
+            }
+            let key = key.clone();
+            self.expire_key(&key, now);
+        }
         for _ in 0..max {
             match self.due.first() {
                 Some((at, k)) if *at <= now => {
@@ -305,6 +331,8 @@ impl Db {
                     Reply::Int(self.data.revision as i64),
                 ]))
             }
+            Hexpire | Hpexpire | Hexpireat | Hpexpireat | Httl | Hpttl | Hexpiretime
+            | Hpexpiretime | Hpersist | Hgetex | Hsetex | Hgetdel => self.field_command(op, a, now),
             Xadd | Xlen | Xrange | Xrevrange | Xdel | Xtrim | Xsetid | Xgroup | Xinfo | Xread
             | Xreadgroup | Xack | Xpending | Xclaim | Xautoclaim | Xackdel | Xdelex => {
                 self.stream_command(op, a, now)
@@ -636,11 +664,8 @@ impl Db {
     fn hash(&mut self, op: Op, a: &[Bytes]) -> Result<Reply> {
         use Op::*;
         let k = a.first().ok_or(ARITY)?;
-        let h = match self.get(k) {
-            None => Fields::new(),
-            Some(Object::Hash(h)) => h.clone(),
-            _ => return Err(WRONG),
-        };
+        let mut hash = self.field_hash(k)?;
+        let h = &hash.values;
         match op {
             Hget | Hexists if a.len() == 2 => Ok(if op == Hget {
                 optional(h.get(&a[1]).cloned())
@@ -650,7 +675,7 @@ impl Db {
             Hmget if a.len() >= 2 => Ok(Reply::Array(
                 a[1..].iter().map(|f| optional(h.get(f).cloned())).collect(),
             )),
-            Hgetall if a.len() == 1 => Ok(Object::Hash(h).reply()),
+            Hgetall if a.len() == 1 => Ok(Object::Hash(h.clone()).reply()),
             Hkeys if a.len() == 1 => Ok(collection(h.keys().cloned())),
             Hvals if a.len() == 1 => Ok(collection(h.values().cloned())),
             Hlen if a.len() == 1 => Ok(Reply::Int(h.len() as i64)),
@@ -660,12 +685,12 @@ impl Db {
                 if op == Hsetnx && h.contains_key(&a[1]) {
                     return Ok(Reply::Int(0));
                 }
-                let mut h = h;
                 let mut added = 0;
                 for p in a[1..].chunks_exact(2) {
-                    added += i64::from(h.insert(p[0].clone(), p[1].clone()).is_none());
+                    hash.set_expiry(&p[0], None);
+                    added += i64::from(hash.values.insert(p[0].clone(), p[1].clone()).is_none());
                 }
-                self.update(k, Object::Hash(h));
+                self.store_hash(k, hash);
                 Ok(if op == Hmset {
                     Reply::ok()
                 } else {
@@ -680,20 +705,14 @@ impl Db {
                     .unwrap_or(0)
                     .checked_add(integer(&a[2])?)
                     .ok_or(INTEGER)?;
-                let mut h = h;
-                h.insert(a[1].clone(), next.to_string().into());
-                self.update(k, Object::Hash(h));
+                hash.values.insert(a[1].clone(), next.to_string().into());
+                self.store_hash(k, hash);
                 Ok(Reply::Int(next))
             }
             Hdel if a.len() >= 2 => {
-                let mut h = h;
-                let n = a[1..].iter().filter(|f| h.remove(*f).is_some()).count() as i64;
+                let n = a[1..].iter().filter(|f| hash.remove(f).is_some()).count() as i64;
                 if n > 0 {
-                    if h.is_empty() {
-                        self.delete(k);
-                    } else {
-                        self.update(k, Object::Hash(h));
-                    }
+                    self.store_hash(k, hash);
                 }
                 Ok(Reply::Int(n))
             }

@@ -47,6 +47,15 @@ impl Db {
         } else {
             for (key, (old, ttl)) in tx.previous {
                 self.set_deadline(&key, ttl);
+                if let Some(at) = self.get(&key).and_then(Object::first_field_deadline) {
+                    self.field_due.remove(&(at, key.clone()));
+                }
+                if let Some(at) = old
+                    .as_ref()
+                    .and_then(|entry| entry.value.first_field_deadline())
+                {
+                    self.field_due.insert((at, key.clone()));
+                }
                 match old {
                     Some(entry) => {
                         self.data.entries.insert(key, entry);

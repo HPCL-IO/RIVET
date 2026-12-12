@@ -105,6 +105,14 @@ fn data_command(op: Op) -> bool {
                 | Xdelex
                 | Rvlease
                 | Sort
+                | Hsetex
+                | Hgetex
+                | Hexpire
+                | Hpexpire
+                | Hexpireat
+                | Hpexpireat
+                | Hpersist
+                | Hgetdel
                 | Restore
                 | Rvcas
         )

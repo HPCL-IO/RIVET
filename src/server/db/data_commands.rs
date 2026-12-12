@@ -1,6 +1,6 @@
 use super::{
-    ARITY, Db, Fields, INTEGER, Members, Object, Op, Reply, Result, SYNTAX, WRONG,
-    bitmap::byte_range, eq, integer, string,
+    ARITY, Db, INTEGER, Members, Object, Op, Reply, Result, SYNTAX, WRONG, bitmap::byte_range, eq,
+    integer, string,
 };
 use bytes::Bytes;
 
@@ -149,17 +149,13 @@ impl Db {
                 Ok(Reply::Bulk(new))
             }
             Hincrbyfloat | Hstrlen => {
-                let mut h = match self.get(key) {
-                    None => Fields::new(),
-                    Some(Object::Hash(h)) => h.clone(),
-                    _ => return Err(WRONG),
-                };
+                let mut h = self.field_hash(key)?;
                 if op == Hstrlen {
-                    return Ok(Reply::Int(h.get(&a[1]).map_or(0, Bytes::len) as i64));
+                    return Ok(Reply::Int(h.values.get(&a[1]).map_or(0, Bytes::len) as i64));
                 }
-                let new = add_float(h.get(&a[1]), &a[2])?;
-                h.insert(a[1].clone(), new.clone());
-                self.update(key, Object::Hash(h));
+                let new = add_float(h.values.get(&a[1]), &a[2])?;
+                h.values.insert(a[1].clone(), new.clone());
+                self.store_hash(key, h);
                 Ok(Reply::Bulk(new))
             }
             Rename | Renamenx | Copy => {

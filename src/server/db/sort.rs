@@ -18,6 +18,7 @@ impl Db {
         match (self.get(&key)?, field) {
             (Object::String(value), None) => Some(value.clone()),
             (Object::Hash(values), Some(at)) => values.get(&suffix[at + 2..]).cloned(),
+            (Object::HashWithExpiry(hash), Some(at)) => hash.values.get(&suffix[at + 2..]).cloned(),
             _ => None,
         }
     }
