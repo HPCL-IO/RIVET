@@ -32,6 +32,18 @@ fn to_lua(lua: &Lua, r: Reply) -> mlua::Result<Value> {
             Value::Table(t)
         }
         Reply::Int(n) => Value::Integer(n as _),
+        Reply::Double(n) => Value::String(lua.create_string(super::wire::double_text(n))?),
+        Reply::Scored(items) => {
+            let t = lua.create_table()?;
+            for (i, (member, score)) in items.into_iter().enumerate() {
+                t.raw_set(2 * i + 1, lua.create_string(member)?)?;
+                t.raw_set(
+                    2 * i + 2,
+                    lua.create_string(super::wire::double_text(score))?,
+                )?;
+            }
+            Value::Table(t)
+        }
         Reply::Bulk(b) => Value::String(lua.create_string(b)?),
         Reply::Array(a) | Reply::Set(a) | Reply::Push(a) => {
             let t = lua.create_table()?;

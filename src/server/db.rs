@@ -1,5 +1,13 @@
 use super::wire::{Op, Reply};
+mod bitmap;
+pub(super) mod data_commands;
+mod decimal;
+mod geo;
+mod hll;
+mod lcs;
 pub(super) mod list;
+pub(super) mod pop;
+pub(super) mod sorted;
 use crate::State;
 use bytes::Bytes;
 use imbl::{HashMap as Fields, HashSet as Members};
@@ -16,6 +24,7 @@ pub(super) enum Object {
     Hash(Fields<Bytes, Bytes>),
     Set(Members<Bytes>),
     List(imbl::Vector<Bytes>),
+    Sorted(sorted::SortedSet),
 }
 impl Object {
     fn name(&self) -> &'static str {
@@ -24,6 +33,7 @@ impl Object {
             Self::Hash(_) => "hash",
             Self::Set(_) => "set",
             Self::List(_) => "list",
+            Self::Sorted(_) => "zset",
         }
     }
     fn reply(&self) -> Reply {
@@ -36,6 +46,7 @@ impl Object {
             ),
             Self::Set(s) => Reply::Set(s.iter().cloned().map(Reply::Bulk).collect()),
             Self::List(items) => collection(items.iter().cloned()),
+            Self::Sorted(z) => z.reply(),
         }
     }
 }
@@ -178,7 +189,7 @@ impl Db {
         }
     }
     pub fn store(&mut self, k: &Bytes, v: Object, until: Option<i64>) {
-        if matches!(v, Object::List(_)) {
+        if matches!(v, Object::List(_) | Object::Sorted(_)) {
             self.blocked.mark_ready(k);
         }
         self.set_deadline(k, until);
@@ -228,6 +239,15 @@ impl Db {
             self.expire_key(k, now);
         }
         match op {
+            Getrange | Setrange | Incrbyfloat | Hincrbyfloat | Hstrlen | Lcs | Sunion | Sinter
+            | Sdiff | Sunionstore | Sinterstore | Sdiffstore | Sintercard | Smove | Smismember
+            | Rename | Renamenx | Copy => self.data_command(op, a, now),
+            Getbit | Setbit | Bitcount | Bitpos | Bitop | Bitfield | BitfieldRo => {
+                self.bitmap(op, a, now)
+            }
+            Pfadd | Pfcount | Pfmerge => self.hyperloglog(op, a, now),
+            Geoadd | Geopos | Geohash | Geodist | Geosearch | Geosearchstore | Georadius
+            | Georadiusbymember | GeoradiusRo | GeoradiusbymemberRo => self.geo(op, a, now),
             Dbsize if a.is_empty() => {
                 self.expire_due(now, usize::MAX);
                 Ok(Reply::Int(self.data.entries.len() as i64))
@@ -420,6 +440,14 @@ impl Db {
             Lpush | Rpush | Lpushx | Rpushx | Lpop | Rpop | Lrange | Llen | Lindex | Lset
             | Ltrim | Lrem | Linsert | Lpos | Lmove | Rpoplpush | Blpop | Brpop | Blmove
             | Brpoplpush | Lmpop | Blmpop => self.list_command(op, a, now),
+            Zadd | Zincrby | Zscore | Zmscore | Zcard | Zrank | Zrevrank | Zrange | Zrevrange
+            | Zrangebyscore | Zrevrangebyscore | Zrangebylex | Zrevrangebylex | Zcount
+            | Zlexcount | Zrem | Zremrangebyrank | Zremrangebyscore | Zremrangebylex
+            | Zrangestore | Zpopmin | Zpopmax | Zunion | Zinter | Zdiff | Zunionstore
+            | Zinterstore | Zdiffstore | Zintercard | Zscan | Zrandmember => {
+                self.sorted_command(op, a, now)
+            }
+            Bzpopmin | Bzpopmax | Zmpop | Bzmpop => self.list_command(op, a, now),
             Rvrev if a.is_empty() => Ok(Reply::Array(vec![
                 Reply::Bulk(self.epoch.clone()),
                 Reply::Int(self.data.revision as i64),

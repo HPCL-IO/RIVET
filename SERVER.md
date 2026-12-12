@@ -51,7 +51,14 @@ RESP2 and RESP3 support binary bulk arguments, pipelined requests, typed replies
 | Strings and keys | GET, SET, SETNX, SETEX, PSETEX, GETDEL, GETEX, GETSET, MGET, MSET, MSETNX, APPEND, STRLEN, INCR, DECR, INCRBY, DECRBY, DEL, UNLINK, EXISTS, TYPE |
 | Expiration | EXPIRE, PEXPIRE, EXPIREAT, PEXPIREAT, EXPIRETIME, PEXPIRETIME, TTL, PTTL, PERSIST. SET supports NX, XX, GET, KEEPTTL, EX, PX, EXAT and PXAT. |
 | Hashes and sets | HSET, HMSET, HSETNX, HGET, HMGET, HGETALL, HDEL, HKEYS, HVALS, HLEN, HEXISTS, HINCRBY, SADD, SREM, SMEMBERS, SISMEMBER, SCARD |
+| String ranges and arithmetic | GETRANGE, SETRANGE, LCS, INCRBYFLOAT, HINCRBYFLOAT, HSTRLEN |
+| Set operations | SMOVE, SMISMEMBER, SINTER, SUNION, SDIFF, SINTERSTORE, SUNIONSTORE, SDIFFSTORE, SINTERCARD |
+| Key operations | RENAME, RENAMENX, COPY with DB and REPLACE |
+| Bitmaps | SETBIT, GETBIT, BITCOUNT, BITPOS, BITOP, BITFIELD, BITFIELD_RO |
+| HyperLogLog | PFADD, PFCOUNT, PFMERGE. Sparse and dense values can be transferred as Redis binary strings. |
+| Geospatial | GEOADD, GEOPOS, GEOHASH, GEODIST, GEOSEARCH, GEOSEARCHSTORE, GEORADIUS, GEORADIUSBYMEMBER and their read-only variants |
 | Lists | LPUSH, RPUSH, LPUSHX, RPUSHX, LPOP, RPOP, LRANGE, LLEN, LINDEX, LSET, LTRIM, LREM, LINSERT, LPOS, LMOVE, RPOPLPUSH, LMPOP, BLPOP, BRPOP, BLMOVE, BRPOPLPUSH, BLMPOP |
+| Sorted sets | ZADD, ZINCRBY, ZSCORE, ZMSCORE, ZCARD, ZRANK, ZREVRANK, ZRANGE, ZREVRANGE, ZRANGEBYSCORE, ZREVRANGEBYSCORE, ZRANGEBYLEX, ZREVRANGEBYLEX, ZRANGESTORE, ZCOUNT, ZLEXCOUNT, ZREM, ZREMRANGEBYRANK, ZREMRANGEBYSCORE, ZREMRANGEBYLEX, ZPOPMIN, ZPOPMAX, BZPOPMIN, BZPOPMAX, ZMPOP, BZMPOP, ZUNION, ZINTER, ZDIFF, ZUNIONSTORE, ZINTERSTORE, ZDIFFSTORE, ZINTERCARD, ZSCAN, ZRANDMEMBER |
 | Pub/Sub | PUBLISH, SUBSCRIBE, UNSUBSCRIBE, PSUBSCRIBE, PUNSUBSCRIBE, PUBSUB NUMSUB / NUMPAT / CHANNELS |
 | Transactions and scripts | WATCH, UNWATCH, MULTI, EXEC, DISCARD, EVAL, EVALSHA, SCRIPT LOAD / EXISTS / FLUSH |
 | Discovery and administration | SCAN, HSCAN, SSCAN, KEYS, DBSIZE, SELECT, FLUSHDB, SAVE, LASTSAVE, TIME, INFO, PING, ECHO, QUIT, HELLO, AUTH, CLIENT ID / SETNAME / GETNAME / SETINFO, COMMAND / COUNT / INFO |
@@ -61,6 +68,8 @@ Strings, hash fields, set members, Pub/Sub payloads and keys are binary-safe. SC
 RIVET works as a standalone Redis for LiveKit: two LiveKit nodes sharing one RIVET register independently, and rooms created on one node can be listed and deleted through the other.
 
 ### Persistence and Pub/Sub
+
+GEO stores each location as a sorted-set score. Radius and box searches scan the set and can return distances, coordinates or scores. BITFIELD supports signed and unsigned fields, scaled offsets and WRAP, SAT and FAIL overflow handling. Bitmap writes and SETRANGE can grow a value to 16 MiB. LCS permits up to 16,777,216 cells in its comparison table.
 
 Manual SAVE, periodic saves and graceful shutdown write a temporary file, sync it to disk and atomically replace the previous snapshot. An exclusive lock keeps two servers from sharing one snapshot file. On start, the server restores values, types and absolute TTLs. A shorter `RIVET_SNAPSHOT_SECONDS` keeps the snapshot closer to live state.
 
@@ -100,7 +109,7 @@ For a consistent view and subsequent changes, call RVSNAPSHOT once. It returns `
 
 ## Migrate from Redis
 
-Use `tools/migrate.py` with Python and redis-py 8.2.0. It migrates strings, hashes, sets and lists with their exact absolute expiration times, and works with Redis 7 or later. Choose a maintenance window, drain clients and stop writes for the duration of copying and verification. Synchronize host clocks.
+Use `tools/migrate.py` with Python and redis-py 8.2.0. It migrates strings, hashes, sets, lists and sorted sets with their exact absolute expiration times, and works with Redis 7 or later. Choose a maintenance window, drain clients and stop writes for the duration of copying and verification. Synchronize host clocks.
 
 1. Start a fresh RIVET with a writable snapshot path. Keep the Redis instance available.
 2. Set `RIVET_SOURCE_URL` and `RIVET_TARGET_URL` to the Redis endpoint and the RIVET RESP endpoint. Use environment variables for credentials.
@@ -117,6 +126,7 @@ cargo build --locked --release --features server,client --bins
 python -m pip install redis==8.2.0
 python tests/verify_network.py --server target/release/rivet-server --cli target/release/rivet-cli --livekit /path/to/livekit-server
 python tests/verify_migration.py --server target/release/rivet-server --reference-port 16379
+python tests/verify_sorted.py --server target/release/rivet-server --reference-port 16379
 ~~~
 
 The migration test requires a **disposable** Redis 7+ on loopback, with empty databases 13 and 14. The network test runs two LiveKit nodes, a RIVET instance and clients on temporary local ports, and verifies the room lifecycle through both nodes.

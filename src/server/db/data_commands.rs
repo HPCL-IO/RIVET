@@ -1,0 +1,236 @@
+use super::{
+    ARITY, Db, Fields, INTEGER, Members, Object, Op, Reply, Result, SYNTAX, WRONG,
+    bitmap::byte_range, eq, integer, string,
+};
+use bytes::Bytes;
+
+pub(in crate::server) fn copy_options(a: &[Bytes]) -> Result<(Option<usize>, bool)> {
+    let mut options = a.iter();
+    let (mut db, mut replace) = (None, false);
+    while let Some(opt) = options.next() {
+        if eq(opt, b"REPLACE") {
+            replace = true;
+        } else if eq(opt, b"DB") {
+            db = Some(
+                usize::try_from(integer(options.next().ok_or(SYNTAX)?)?)
+                    .ok()
+                    .filter(|v| *v < 16)
+                    .ok_or("ERR DB index is out of range")?,
+            );
+        } else {
+            return Err(SYNTAX);
+        }
+    }
+    Ok((db, replace))
+}
+
+use super::decimal::add_float;
+
+impl Db {
+    pub(in crate::server) fn copy_value(
+        &mut self,
+        key: &Bytes,
+        now: i64,
+    ) -> Option<(Object, Option<i64>)> {
+        self.expire_key(key, now);
+        Some((self.get(key)?.clone(), self.deadlines.get(key).copied()))
+    }
+
+    pub(in crate::server) fn paste_value(
+        &mut self,
+        key: &Bytes,
+        value: (Object, Option<i64>),
+        replace: bool,
+        now: i64,
+    ) -> Reply {
+        self.expire_key(key, now);
+        if !replace && self.get(key).is_some() {
+            return Reply::Int(0);
+        }
+        self.store(key, value.0, value.1);
+        Reply::Int(1)
+    }
+
+    fn members(&mut self, key: &Bytes, now: i64) -> Result<Members<Bytes>> {
+        self.expire_key(key, now);
+        match self.get(key) {
+            None => Ok(Members::new()),
+            Some(Object::Set(set)) => Ok(set.clone()),
+            _ => Err(WRONG),
+        }
+    }
+
+    fn set_algebra(&mut self, op: Op, a: &[Bytes], now: i64) -> Result<Reply> {
+        use Op::*;
+        let store = matches!(op, Sunionstore | Sdiffstore | Sinterstore);
+        let (keys, limit) = if op == Sintercard {
+            let n = usize::try_from(integer(&a[0])?)
+                .ok()
+                .filter(|n| *n > 0 && *n < a.len())
+                .ok_or("ERR numkeys out of range")?;
+            let limit = match &a[n + 1..] {
+                [] => 0,
+                [opt, v] if eq(opt, b"LIMIT") => {
+                    usize::try_from(integer(v)?).map_err(|_| INTEGER)?
+                }
+                _ => return Err(SYNTAX),
+            };
+            (&a[1..=n], limit)
+        } else {
+            (&a[usize::from(store)..], 0)
+        };
+        let mut sets = keys
+            .iter()
+            .map(|k| self.members(k, now))
+            .collect::<Result<Vec<_>>>()?;
+        if matches!(op, Sinter | Sinterstore | Sintercard) {
+            sets.sort_unstable_by_key(|s| s.len());
+        }
+        let mut sets = sets.into_iter();
+        let mut result = sets.next().ok_or(ARITY)?;
+        for set in sets {
+            match op {
+                Sunion | Sunionstore => result = result.union(set),
+                Sdiff | Sdiffstore => result.retain(|v| !set.contains(v)),
+                _ => result.retain(|v| set.contains(v)),
+            }
+        }
+        let len = result.len();
+        if op == Sintercard {
+            return Ok(Reply::Int(
+                if limit == 0 { len } else { limit.min(len) } as i64
+            ));
+        }
+        if store {
+            if result.is_empty() {
+                self.delete(&a[0]);
+            } else {
+                self.store(&a[0], Object::Set(result), None);
+            }
+            Ok(Reply::Int(len as i64))
+        } else {
+            Ok(Object::Set(result).reply())
+        }
+    }
+
+    pub(super) fn data_command(&mut self, op: Op, a: &[Bytes], now: i64) -> Result<Reply> {
+        use Op::*;
+        if !super::super::arity(op, a.len()) {
+            return Err(ARITY);
+        }
+        let key = &a[0];
+        match op {
+            Getrange => {
+                let val = string(self.get(key))?.unwrap_or_default();
+                let span = byte_range(integer(&a[1])?, integer(&a[2])?, val.len(), true);
+                Ok(Reply::Bulk(val.slice(span)))
+            }
+            Setrange => {
+                let offset =
+                    usize::try_from(integer(&a[1])?).map_err(|_| "ERR offset is out of range")?;
+                let val = string(self.get(key))?.unwrap_or_default();
+                if a[2].is_empty() {
+                    return Ok(Reply::Int(val.len() as i64));
+                }
+                let end = offset
+                    .checked_add(a[2].len())
+                    .filter(|n| *n <= crate::protocol::MAX_FRAME)
+                    .ok_or("ERR string exceeds size limit")?;
+                let mut value = val.to_vec();
+                value.resize(value.len().max(end), 0);
+                value[offset..end].copy_from_slice(&a[2]);
+                let len = value.len();
+                self.update(key, Object::String(value.into()));
+                Ok(Reply::Int(len as i64))
+            }
+            Incrbyfloat => {
+                let new = add_float(string(self.get(key))?.as_ref(), &a[1])?;
+                self.update(key, Object::String(new.clone()));
+                Ok(Reply::Bulk(new))
+            }
+            Hincrbyfloat | Hstrlen => {
+                let mut h = match self.get(key) {
+                    None => Fields::new(),
+                    Some(Object::Hash(h)) => h.clone(),
+                    _ => return Err(WRONG),
+                };
+                if op == Hstrlen {
+                    return Ok(Reply::Int(h.get(&a[1]).map_or(0, Bytes::len) as i64));
+                }
+                let new = add_float(h.get(&a[1]), &a[2])?;
+                h.insert(a[1].clone(), new.clone());
+                self.update(key, Object::Hash(h));
+                Ok(Reply::Bulk(new))
+            }
+            Rename | Renamenx | Copy => {
+                let (db, replace) = if op == Copy {
+                    copy_options(&a[2..])?
+                } else {
+                    (None, op == Rename)
+                };
+                if db.is_some() {
+                    return Err("ERR cross-database COPY unavailable in this context");
+                }
+                if key == &a[1] && op == Copy {
+                    return Err("ERR source and destination objects are the same");
+                }
+                let Some(value) = self.copy_value(key, now) else {
+                    return if op == Copy {
+                        Ok(Reply::Int(0))
+                    } else {
+                        Err("ERR no such key")
+                    };
+                };
+                if key == &a[1] {
+                    return Ok(if op == Rename {
+                        Reply::ok()
+                    } else {
+                        Reply::Int(0)
+                    });
+                }
+                let pasted = self.paste_value(&a[1], value, replace, now);
+                if op != Copy && pasted == Reply::Int(1) {
+                    self.delete(key);
+                }
+                Ok(if op == Rename { Reply::ok() } else { pasted })
+            }
+            Smismember => {
+                let s = self.members(key, now)?;
+                Ok(Reply::Array(
+                    a[1..]
+                        .iter()
+                        .map(|m| Reply::Int(i64::from(s.contains(m))))
+                        .collect(),
+                ))
+            }
+            Smove => {
+                let mut src = self.members(key, now)?;
+                let mut dst = self.members(&a[1], now)?;
+                if !src.contains(&a[2]) {
+                    return Ok(Reply::Int(0));
+                }
+                if key != &a[1] {
+                    src.remove(&a[2]);
+                    if src.is_empty() {
+                        self.delete(key);
+                    } else {
+                        self.update(key, Object::Set(src));
+                    }
+                    if dst.insert(a[2].clone()).is_none() {
+                        self.update(&a[1], Object::Set(dst));
+                    }
+                }
+                Ok(Reply::Int(1))
+            }
+            Lcs => {
+                self.expire_key(&a[1], now);
+                super::lcs::run(
+                    string(self.get(key))?.unwrap_or_default(),
+                    string(self.get(&a[1]))?.unwrap_or_default(),
+                    &a[2..],
+                )
+            }
+            _ => self.set_algebra(op, a, now),
+        }
+    }
+}

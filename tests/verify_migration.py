@@ -29,6 +29,8 @@ def main():
         wait_for(target.ping, [child])
         source.set(b"absolute-ttl", b"survives", ex=120)
         source.rpush(b"ordered", b"a", b"\x00\xff", b"a")
+        source.zadd(b"ranks", {b"\xff": 1e-10, b"a": 3.5, b"b": 3.5})
+        source.pexpireat(b"ranks", source.pexpiretime("absolute-ttl"))
         source.xadd(b"unsupported-stream", {b"k": b"v"})
         try:
             copy(source, target)
@@ -41,6 +43,8 @@ def main():
         assert copy(source, target) == 0
         assert copy(target, rollback) > 0
         assert rollback.lrange(b"ordered", 0, -1) == [b"a", b"\x00\xff", b"a"]
+        assert rollback.zrange(b"ranks", 0, -1, withscores=True) == [(b"\xff", 1e-10), (b"a", 3.5), (b"b", 3.5)]
+        assert rollback.pexpiretime(b"ranks") == source.pexpiretime(b"ranks")
         assert source.pexpiretime("absolute-ttl") == target.pexpiretime("absolute-ttl") == rollback.pexpiretime("absolute-ttl")
         target.set("cas", "different")
         try:

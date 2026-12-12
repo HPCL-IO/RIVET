@@ -1,7 +1,7 @@
 use super::{
     db::{
         Db, Object,
-        list::{ListRequest, Take},
+        pop::{PopRequest, Take},
     },
     wire::Reply,
 };
@@ -38,11 +38,13 @@ impl Blocked {
         self.clients.len()
     }
 
-    pub fn register(&mut self, id: u64, request: ListRequest<'_>) -> Waiting {
+    pub fn register(&mut self, id: u64, request: PopRequest<'_>) -> Waiting {
         let (tx, rx) = oneshot::channel();
-        let mut keys = HashSet::new();
+        let mut seen = HashSet::new();
+        let mut keys = Vec::new();
         for key in request.keys {
-            if keys.insert(key.clone()) {
+            if seen.insert(key) {
+                keys.push(key.clone());
                 self.queues.entry(key.clone()).or_default().push_back(id);
             }
         }
@@ -50,7 +52,7 @@ impl Blocked {
         self.clients.insert(
             id,
             Waiter {
-                keys: keys.into_iter().collect(),
+                keys,
                 take: request.take,
                 deadline: request.deadline,
                 response: tx,
@@ -96,19 +98,18 @@ impl Db {
         while let Some(key) = self.blocked.ready.pop_front() {
             self.blocked.marked.remove(&key);
             self.expire_key(&key, now);
-            while matches!(
-                self.data.entries.get(&key).map(|e| &e.value),
-                Some(Object::List(_))
-            ) {
-                let Some(id) = self
-                    .blocked
-                    .queues
-                    .get(&key)
-                    .and_then(|q| q.front())
-                    .copied()
-                else {
+            let queue = self.blocked.queues.get(&key).cloned().unwrap_or_default();
+            for id in queue {
+                let Some(entry) = self.data.entries.get(&key) else {
                     break;
                 };
+                let sorted = matches!(&entry.value, Object::Sorted(_));
+                if !(sorted || matches!(&entry.value, Object::List(_))) {
+                    break;
+                }
+                if matches!(self.blocked.clients[&id].take, Take::Sorted { .. }) != sorted {
+                    continue;
+                }
                 let waiter = self.blocked.clients.remove(&id).unwrap();
                 self.blocked.unlink(id, &waiter.keys);
                 if waiter.response.is_closed() {
@@ -117,9 +118,12 @@ impl Db {
                 let reply = if waiter.deadline.is_some_and(|end| Instant::now() >= end) {
                     waiter.take.empty()
                 } else {
-                    self.take_list(&key, &waiter.take, now)
-                        .map(|v| v.unwrap_or_else(|| waiter.take.empty()))
-                        .unwrap_or_else(Reply::error)
+                    waiter
+                        .keys
+                        .iter()
+                        .find_map(|k| self.take_ready(k, &waiter.take, now).transpose())
+                        .map(|result| result.unwrap_or_else(Reply::error))
+                        .unwrap_or_else(|| waiter.take.empty())
                 };
                 let _ = waiter.response.send(reply);
             }

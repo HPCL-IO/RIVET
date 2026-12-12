@@ -1,10 +1,10 @@
+use super::pop::{Take, blocking, request};
 use super::{
     ARITY, Db, INTEGER, Object, Op, Reply, Result, SYNTAX, WRONG, collection, eq, integer, optional,
 };
 use bytes::Bytes;
 use imbl::Vector;
 use std::ops::Range;
-use std::time::{Duration, Instant};
 
 #[derive(Clone, Copy)]
 pub(in crate::server) enum End {
@@ -13,7 +13,7 @@ pub(in crate::server) enum End {
 }
 
 impl End {
-    fn parse(value: &[u8]) -> Result<Self> {
+    pub(super) fn parse(value: &[u8]) -> Result<Self> {
         if eq(value, b"LEFT") {
             Ok(Self::Left)
         } else if eq(value, b"RIGHT") {
@@ -36,113 +36,6 @@ impl End {
             Self::Right => list.push_back(value),
         }
     }
-}
-
-pub(in crate::server) enum Take {
-    Single(End),
-    Multiple(End, usize),
-    Move { target: Bytes, from: End, to: End },
-}
-
-pub(in crate::server) struct ListRequest<'a> {
-    pub keys: &'a [Bytes],
-    pub take: Take,
-    pub deadline: Option<Instant>,
-}
-
-impl Take {
-    pub(in crate::server) fn empty(&self) -> Reply {
-        match self {
-            Self::Move { .. } => Reply::Null,
-            _ => Reply::NullArray,
-        }
-    }
-}
-
-pub(in crate::server) fn blocking(op: Op) -> bool {
-    matches!(
-        op,
-        Op::Blpop | Op::Brpop | Op::Blmove | Op::Brpoplpush | Op::Blmpop
-    )
-}
-
-fn deadline(raw: &[u8]) -> Result<Option<Instant>> {
-    let seconds: f64 = std::str::from_utf8(raw)
-        .ok()
-        .and_then(|s| s.parse().ok())
-        .filter(|s: &f64| s.is_finite())
-        .ok_or("ERR timeout is not a float or out of range")?;
-    if seconds < 0.0 {
-        return Err("ERR timeout is negative");
-    }
-    if seconds == 0.0 {
-        return Ok(None);
-    }
-    let duration =
-        Duration::try_from_secs_f64(seconds).map_err(|_| "ERR timeout is out of range")?;
-    Instant::now()
-        .checked_add(duration)
-        .map(Some)
-        .ok_or("ERR timeout is out of range")
-}
-
-pub(in crate::server) fn list_request(op: Op, a: &[Bytes]) -> Result<ListRequest<'_>> {
-    use Op::*;
-    if !super::super::arity(op, a.len()) {
-        return Err(ARITY);
-    }
-    let (args, timeout) = match op {
-        Blmpop => (&a[1..], deadline(&a[0])?),
-        _ if blocking(op) => (&a[..a.len() - 1], deadline(&a[a.len() - 1])?),
-        _ => (a, None),
-    };
-    let (keys, take) = match op {
-        Blpop | Brpop => (
-            args,
-            Take::Single(if op == Blpop { End::Left } else { End::Right }),
-        ),
-        Lmove | Blmove | Rpoplpush | Brpoplpush => {
-            let (from, to) = if args.len() == 4 {
-                (End::parse(&args[2])?, End::parse(&args[3])?)
-            } else {
-                (End::Right, End::Left)
-            };
-            (
-                &args[..1],
-                Take::Move {
-                    target: args[1].clone(),
-                    from,
-                    to,
-                },
-            )
-        }
-        Lmpop | Blmpop => {
-            let n = usize::try_from(integer(&args[0])?)
-                .ok()
-                .filter(|n| *n > 0)
-                .ok_or("ERR numkeys should be greater than 0")?;
-            if n >= args.len() - 1 {
-                return Err(SYNTAX);
-            }
-            let keys = &args[1..=n];
-            let end = End::parse(&args[1 + n])?;
-            let count = match &args[2 + n..] {
-                [] => 1,
-                [c, value] if eq(c, b"COUNT") => usize::try_from(integer(value)?)
-                    .ok()
-                    .filter(|n| *n > 0)
-                    .ok_or("ERR COUNT should be greater than 0")?,
-                _ => return Err(SYNTAX),
-            };
-            (keys, Take::Multiple(end, count))
-        }
-        _ => return Err(SYNTAX),
-    };
-    Ok(ListRequest {
-        keys,
-        take,
-        deadline: timeout,
-    })
 }
 
 fn index(value: i64, len: usize) -> i64 {
@@ -178,18 +71,22 @@ impl Db {
         }
     }
 
-    pub(in crate::server) fn take_list(
+    pub(in crate::server) fn take_ready(
         &mut self,
         key: &Bytes,
         take: &Take,
         now: i64,
     ) -> Result<Option<Reply>> {
         self.expire_key(key, now);
+        if let Take::Sorted { maximum, count } = take {
+            return self.take_sorted(key, *maximum, *count);
+        }
         let mut list = self.list(key)?;
         if list.is_empty() {
             return Ok(None);
         }
         let reply = match take {
+            Take::Sorted { .. } => unreachable!(),
             Take::Single(end) => {
                 Reply::Array(vec![Reply::Bulk(key.clone()), optional(end.pop(&mut list))])
             }
@@ -221,10 +118,10 @@ impl Db {
         if !super::super::arity(op, a.len()) {
             return Err(ARITY);
         }
-        if blocking(op) || matches!(op, Lmpop | Lmove | Rpoplpush) {
-            let request = list_request(op, a)?;
+        if blocking(op) || matches!(op, Lmpop | Lmove | Rpoplpush | Zmpop) {
+            let request = request(op, a)?;
             for key in request.keys {
-                if let Some(reply) = self.take_list(key, &request.take, now)? {
+                if let Some(reply) = self.take_ready(key, &request.take, now)? {
                     return Ok(reply);
                 }
             }

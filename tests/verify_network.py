@@ -222,6 +222,9 @@ def verify(server, cli, livekit):
             test_redis(r, r3)
             test_lists(r, r3)
             assert native("LINDEX", "list", "-1") == b"last"
+            assert native("ZADD", "board", "3.75", "member") == b"1"
+            assert native("ZSCORE", "board", "member") == b"3.75"
+            assert r.zrange("board", 0, -1, withscores=True) == [(b"member", 3.75)]
             assert native("SET", "shared", "native") == b"OK" and r.get("shared") == b"native"
             r3.set("shared", "resp3")
             assert native("GET", "shared") == b"resp3"

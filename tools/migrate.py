@@ -13,6 +13,7 @@ if t=='string' then v=redis.call('GET',k)
 elseif t=='hash' then v=redis.call('HGETALL',k)
 elseif t=='set' then v=redis.call('SMEMBERS',k)
 elseif t=='list' then v=redis.call('LRANGE',k,0,-1)
+elseif t=='zset' then v=redis.call('ZRANGE',k,0,-1,'WITHSCORES')
 else return {t} end
 return {t,redis.call('PEXPIRETIME',k),v}
 """
@@ -29,6 +30,8 @@ def read(client, key):
         val = dict(zip(val[::2], val[1::2]))
     elif kind == b"set":
         val = set(val)
+    elif kind == b"zset":
+        val = [(member, float(score)) for member, score in zip(val[::2], val[1::2], strict=True)]
     return kind, expires, val
 
 
@@ -62,6 +65,9 @@ def copy(source, target):
             elif kind == b"list":
                 for start in range(0, len(value), 1024):
                     tx.rpush(key, *value[start:start + 1024])
+            elif kind == b"zset":
+                for start in range(0, len(value), 1024):
+                    tx.zadd(key, dict(value[start:start + 1024]))
             if expires >= 0:
                 tx.pexpireat(key, expires)
             tx.execute()

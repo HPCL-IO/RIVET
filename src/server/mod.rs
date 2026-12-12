@@ -187,6 +187,20 @@ impl Engine {
                     (Reply::text("modules"), Reply::Array(vec![])),
                 ])
             }
+            Copy => {
+                let (db, replace) = match db::data_commands::copy_options(&a[2..]) {
+                    Ok(v) => v,
+                    Err(e) => return Reply::error(e),
+                };
+                let dst = db.unwrap_or(s.db);
+                if dst == s.db && a[0] == a[1] {
+                    return Reply::error("ERR source and destination objects are the same");
+                }
+                match self.dbs[s.db].copy_value(&a[0], now) {
+                    Some(v) => self.dbs[dst].paste_value(&a[1], v, replace, now),
+                    None => Reply::Int(0),
+                }
+            }
             Select => match integer(&a[0]) {
                 Ok(v) if (0..16).contains(&v) => {
                     s.db = v as usize;
@@ -376,10 +390,10 @@ impl Engine {
     fn execute(&mut self, s: &mut Session, r: Request) -> (Vec<Reply>, Option<blocking::Waiting>) {
         let initial = s.db;
         let op = r.op;
-        let pending = (db::list::blocking(op) && s.queue.is_none()).then(|| r.clone());
+        let pending = (db::pop::blocking(op) && s.queue.is_none()).then(|| r.clone());
         let replies = self.dispatch(s, r);
         let now = self.now();
-        if op == Op::Exec {
+        if matches!(op, Op::Exec | Op::Copy) {
             for db in &mut self.dbs {
                 db.serve_blocked(now);
             }
@@ -388,7 +402,7 @@ impl Engine {
         }
         if let Some(r) = pending
             && matches!(replies.as_slice(), [Reply::Null | Reply::NullArray])
-            && let Ok(request) = db::list::list_request(op, &r.args)
+            && let Ok(request) = db::pop::request(op, &r.args)
         {
             return (
                 Vec::new(),
@@ -468,6 +482,37 @@ fn bounds(op: Op) -> (usize, usize) {
         Blmove => (5, 5),
         Lmpop => (3, any),
         Blmpop => (4, any),
+        Zadd | Zunionstore | Zinterstore | Zdiffstore => (3, any),
+        Zincrby | Zcount | Zlexcount | Zremrangebyrank | Zremrangebyscore | Zremrangebylex => {
+            (3, 3)
+        }
+        Zscore => (2, 2),
+        Zrank | Zrevrank => (2, 3),
+        Zmscore | Zrem | Bzpopmin | Bzpopmax | Zunion | Zinter | Zdiff | Zintercard => (2, any),
+        Zcard => (1, 1),
+        Zrange | Zrevrange | Zrangebyscore | Zrevrangebyscore | Zrangebylex | Zrevrangebylex => {
+            (3, any)
+        }
+        Zrangestore => (4, any),
+        Zpopmin | Zpopmax => (1, 2),
+        Zscan => (2, any),
+        Zrandmember => (1, 3),
+        Zmpop => (3, any),
+        Bzmpop => (4, any),
+        Getrange | Setrange | Hincrbyfloat | Smove | Setbit => (3, 3),
+        Incrbyfloat | Hstrlen | Rename | Renamenx | Getbit => (2, 2),
+        Copy | Lcs | Bitpos => (2, any),
+        Sunion | Sinter | Sdiff | Bitfield | BitfieldRo => (1, any),
+        Sunionstore | Sinterstore | Sdiffstore | Sintercard | Smismember => (2, any),
+        Bitop => (3, any),
+        Bitcount => (1, 4),
+        Pfadd | Pfcount | Pfmerge => (1, any),
+        Geoadd | Georadiusbymember | GeoradiusbymemberRo => (4, any),
+        Geopos | Geohash => (2, any),
+        Geodist => (3, 4),
+        Geosearch => (6, any),
+        Geosearchstore => (7, any),
+        Georadius | GeoradiusRo => (5, any),
         _ => (0, 0),
     }
 }

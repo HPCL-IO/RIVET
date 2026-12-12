@@ -14,12 +14,14 @@ categories = ["database-implementations", "caching"]
 [features]
 default = []
 client = ["dep:smallvec"]
-server = ["dep:smallvec", "dep:getrandom", "dep:tokio", "dep:mlua", "dep:sha1", "dep:imbl", "dep:tempfile", "dep:bincode", "dep:serde", "bytes/serde", "imbl/serde"]
+server = ["dep:smallvec", "dep:getrandom", "dep:tokio", "dep:mlua", "dep:sha1", "dep:imbl", "dep:tempfile", "dep:bincode", "dep:serde", "bytes/serde", "imbl/serde", "dep:rustc_apfloat", "dep:num-bigint"]
 http = ["dep:actix-web", "dep:serde", "dep:serde_json", "dep:utoipa", "dep:utoipa-actix-web"]
 uring = ["dep:io-uring"]
 
 [dependencies]
 itoa = "1"
+rustc_apfloat = { version = "0.2.3", optional = true }
+num-bigint = { version = "0.4", optional = true }
 smallvec = { version = "1", optional = true }
 getrandom = { version = "0.4", optional = true }
 tokio = { version = "1", features = ["full"], optional = true }

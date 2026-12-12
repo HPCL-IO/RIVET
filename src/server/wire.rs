@@ -7,17 +7,19 @@ pub const MAX_ARGS: usize = 4096;
 pub const MAGIC: &[u8] = b"RVT\x01";
 
 macro_rules! commands {
-    ($($op:ident),+ $(,)?) => {
+    (@name $op:ident) => { stringify!($op) };
+    (@name $op:ident $name:literal) => { $name };
+    ($($op:ident $(= $name:literal)?),+ $(,)?) => {
         #[derive(Clone, Copy, Debug, PartialEq, Eq)]
         #[repr(u8)]
         pub enum Op { Unknown, $($op),+ }
         impl Op {
             pub const ALL: &'static [Self] = &[$(Self::$op),+];
             pub fn name(self) -> &'static str {
-                match self { Self::Unknown => "UNKNOWN", $(Self::$op => stringify!($op)),+ }
+                match self { Self::Unknown => "UNKNOWN", $(Self::$op => commands!(@name $op $($name)?)),+ }
             }
             pub fn parse(name: &[u8]) -> Self {
-                $(if name.eq_ignore_ascii_case(stringify!($op).as_bytes()) {return Self::$op;})+
+                $(if name.eq_ignore_ascii_case(commands!(@name $op $($name)?).as_bytes()) {return Self::$op;})+
                 Self::Unknown
             }
         }
@@ -127,7 +129,80 @@ commands!(
     Blmove,
     Brpoplpush,
     Lmpop,
-    Blmpop
+    Blmpop,
+    Zadd,
+    Zincrby,
+    Zscore,
+    Zmscore,
+    Zcard,
+    Zrank,
+    Zrevrank,
+    Zrange,
+    Zrevrange,
+    Zrangebyscore,
+    Zrevrangebyscore,
+    Zrangebylex,
+    Zrevrangebylex,
+    Zcount,
+    Zlexcount,
+    Zrem,
+    Zremrangebyrank,
+    Zremrangebyscore,
+    Zremrangebylex,
+    Zrangestore,
+    Zpopmin,
+    Zpopmax,
+    Bzpopmin,
+    Bzpopmax,
+    Zunion,
+    Zinter,
+    Zdiff,
+    Zunionstore,
+    Zinterstore,
+    Zdiffstore,
+    Zintercard,
+    Getrange,
+    Setrange,
+    Incrbyfloat,
+    Hincrbyfloat,
+    Hstrlen,
+    Lcs,
+    Sunion,
+    Sinter,
+    Sdiff,
+    Sunionstore,
+    Sinterstore,
+    Sdiffstore,
+    Sintercard,
+    Smove,
+    Smismember,
+    Rename,
+    Renamenx,
+    Copy,
+    Getbit,
+    Setbit,
+    Bitcount,
+    Bitpos,
+    Bitop,
+    Bitfield,
+    BitfieldRo = "BITFIELD_RO",
+    Pfadd,
+    Pfcount,
+    Pfmerge,
+    Zscan,
+    Zrandmember,
+    Zmpop,
+    Bzmpop,
+    Geoadd,
+    Geopos,
+    Geohash,
+    Geodist,
+    Geosearch,
+    Geosearchstore,
+    Georadius,
+    Georadiusbymember,
+    GeoradiusRo = "GEORADIUS_RO",
+    GeoradiusbymemberRo = "GEORADIUSBYMEMBER_RO"
 );
 #[derive(Clone, Debug)]
 pub struct Request {
@@ -140,6 +215,8 @@ pub enum Reply {
     Status(String),
     Error(String),
     Int(i64),
+    Double(f64),
+    Scored(Vec<(Bytes, f64)>),
     Bulk(Bytes),
     Null,
     NullArray,
@@ -300,6 +377,9 @@ fn fits(reply: &Reply, remaining: &mut usize) -> bool {
         Reply::Simple(s) => s.len(),
         Reply::Error(s) | Reply::Status(s) => s.len(),
         Reply::Bulk(value) => value.len(),
+        Reply::Scored(items) => items.iter().fold(0usize, |n, (m, _)| {
+            n.saturating_add(m.len()).saturating_add(80)
+        }),
         _ => 0,
     };
     let Some(left) = remaining.checked_sub(size.saturating_add(24)) else {
@@ -314,6 +394,24 @@ fn fits(reply: &Reply, remaining: &mut usize) -> bool {
             .iter()
             .all(|(k, v)| fits(k, remaining) && fits(v, remaining)),
         _ => true,
+    }
+}
+pub(crate) fn double_text(value: f64) -> String {
+    if !value.is_finite() || value == 0.0 {
+        return value.to_string().to_ascii_lowercase();
+    }
+    if value.fract() == 0.0 && value.abs() <= (1u64 << 62) as f64 {
+        return (value as i64).to_string();
+    }
+    let scientific = format!("{value:e}");
+    let (mantissa, exponent) = scientific.split_once('e').unwrap();
+    let digits = mantissa.bytes().filter(u8::is_ascii_digit).count() as i32;
+    let exponent: i32 = exponent.parse().unwrap();
+    let scale = exponent + 1 - digits;
+    if (0..=7).contains(&scale) || scale < 0 && (scale >= -6 || exponent.abs() < 4) {
+        value.to_string()
+    } else {
+        format!("{mantissa}e{exponent:+}")
     }
 }
 pub fn encode(reply: &Reply, format: Format, out: &mut Vec<u8>) {
@@ -337,6 +435,35 @@ fn encode_reply(reply: &Reply, format: Format, out: &mut Vec<u8>) {
         Int(n) if native => {
             out.push(3);
             out.put_i64(*n);
+        }
+        Double(n) => {
+            let number = double_text(*n);
+            if format == Format::Resp3 {
+                out.push(b',');
+                out.extend_from_slice(number.as_bytes());
+                out.extend_from_slice(b"\r\n");
+            } else {
+                encode_reply(&Bulk(number.into()), format, out);
+            }
+        }
+        Scored(items) => {
+            let flat = format == Format::Resp2;
+            if native {
+                out.push(5);
+                out.put_u32(items.len() as u32);
+            } else {
+                line(out, b'*', (items.len() * if flat { 2 } else { 1 }) as i64);
+            }
+            for (member, score) in items {
+                if native {
+                    out.push(5);
+                    out.put_u32(2);
+                } else if !flat {
+                    line(out, b'*', 2);
+                }
+                encode_reply(&Bulk(member.clone()), format, out);
+                encode_reply(&Double(*score), format, out);
+            }
         }
         Bulk(b) if native => native_bytes(out, 4, b),
         Null | NullArray if native => out.push(0),
