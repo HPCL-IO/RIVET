@@ -111,6 +111,12 @@ rivet-server --recover-journal data.rvlog 42 recovered.rvt
 
 The command creates a new snapshot and refuses to replace an existing file. It preserves absolute TTLs from the recovery point. To run the recovered state, start the server with `RIVET_SNAPSHOT` pointing to that file and a fresh journal path.
 
+#### Storage encryption
+
+Set `RIVET_STORAGE_KEY_FILE` to a file containing exactly 32 cryptographically random bytes. Give the service account read access and retain a separate protected copy for recovery. With this setting, RIVET streams snapshots and journal frames through XChaCha20-Poly1305 using the RustCrypto STREAM construction. File headers, sizes and journal frame boundaries remain visible on disk. Values, keys and expiry times are encrypted. S3 backups preserve these encrypted bytes. An incorrect key or a mismatch between the configured key and file format prevents startup.
+
+With the source stopped and `RIVET_STORAGE_KEY_FILE` set, use `rivet-server --encrypt-snapshot old.rvt new.rvt` to migrate an existing plaintext snapshot to a new file. For a plaintext journal, first export its chosen revision with the key variable unset. Start from the converted snapshot with a fresh journal path. Encrypted journal recovery uses the same key file and produces an encrypted snapshot.
+
 #### Incremental S3 backup
 
 Install `boto3` and `redis` for `tools/backup.py`. Set `RIVET_BACKUP_URL` to the source Redis connection URL and configure the AWS credential chain for the backup bucket. Use `--endpoint` for an S3-compatible service. The source server must have journaling enabled.

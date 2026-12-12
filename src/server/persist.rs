@@ -1,4 +1,8 @@
-use super::{Engine, db::Object};
+use super::{
+    Engine,
+    db::Object,
+    encryption::{Decoder, Encoder, Key},
+};
 use bincode::Options;
 use bytes::Bytes;
 use serde::{Deserialize, Serialize};
@@ -16,6 +20,7 @@ struct Row {
     expires: Option<i64>,
 }
 const HEADER: &[u8] = b"RIVETDB\x01";
+const ENCRYPTED: &[u8] = b"RIVETDB\x02";
 fn lock_path(path: &Path) -> PathBuf {
     let mut name = path.as_os_str().to_owned();
     name.push(".lock");
@@ -98,21 +103,16 @@ pub(super) fn write_snapshot(
         for db in &mut engine.dbs {
             db.expire_due(now, usize::MAX);
         }
-        out.write_all(HEADER)?;
-        let count: usize = engine.dbs.iter().map(|db| db.data.entries.len()).sum();
-        out.write_all(&(count as u64).to_be_bytes())?;
-        for (index, db) in engine.dbs.iter().enumerate() {
-            for (key, entry) in &db.data.entries {
-                let row = Row {
-                    db: index as u8,
-                    key: key.clone(),
-                    object: entry.value.clone(),
-                    expires: db.deadlines.get(key).copied(),
-                };
-                codec().serialize_into(&mut out, &row).map_err(invalid)?;
-            }
+        if let Some(key) = &engine.storage_key {
+            out.write_all(ENCRYPTED)?;
+            let mut encoder = Encoder::new(out, key, ENCRYPTED)?;
+            write_rows(&mut encoder, engine)?;
+            encoder.finish()?;
+        } else {
+            out.write_all(HEADER)?;
+            write_rows(&mut out, engine)?;
+            out.flush()?;
         }
-        out.flush()?;
     }
     tmp.as_file().sync_all()?;
     if replace {
@@ -125,18 +125,54 @@ pub(super) fn write_snapshot(
     engine.lastsave = now / 1000;
     Ok(())
 }
+fn write_rows(mut out: impl Write, engine: &Engine) -> io::Result<()> {
+    let count: usize = engine.dbs.iter().map(|db| db.data.entries.len()).sum();
+    out.write_all(&(count as u64).to_be_bytes())?;
+    for (index, db) in engine.dbs.iter().enumerate() {
+        for (key, entry) in &db.data.entries {
+            let row = Row {
+                db: index as u8,
+                key: key.clone(),
+                object: entry.value.clone(),
+                expires: db.deadlines.get(key).copied(),
+            };
+            codec().serialize_into(&mut out, &row).map_err(invalid)?;
+        }
+    }
+    Ok(())
+}
+
+pub fn encrypt_snapshot(source: &Path, output: &Path, key: &Path) -> io::Result<()> {
+    let _source = lock(source)?;
+    let _target = lock(output)?;
+    let mut engine = Engine::new(&super::Config::default())?;
+    File::open(source)?;
+    load(source, &mut engine)?;
+    engine.storage_key = Some(Key::load(key)?);
+    let now = engine.now();
+    write_snapshot(output, &mut engine, now, false)
+}
+
 pub(super) fn load(path: &Path, engine: &mut Engine) -> io::Result<()> {
     let file = match File::open(path) {
         Ok(f) => f,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
         Err(e) => return Err(e),
     };
-    let mut r = BufReader::new(file);
+    let len = file.metadata()?.len();
+    let mut input = BufReader::new(file);
     let mut h = [0; 8];
-    r.read_exact(&mut h)?;
-    if h != HEADER {
-        return Err(invalid("invalid RIVET snapshot header"));
-    }
+    input.read_exact(&mut h)?;
+    let mut r: Box<dyn Read> = match (h.as_slice(), &engine.storage_key) {
+        (HEADER, None) => Box::new(input),
+        (ENCRYPTED, Some(key)) => Box::new(Decoder::new(input, len - 8, key, ENCRYPTED)?),
+        (HEADER | ENCRYPTED, _) => {
+            return Err(invalid(
+                "snapshot encryption setting does not match storage key",
+            ));
+        }
+        _ => return Err(invalid("invalid RIVET snapshot header")),
+    };
     r.read_exact(&mut h)?;
     let count = u64::from_be_bytes(h);
     let now = engine.now();

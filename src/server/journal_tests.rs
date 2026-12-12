@@ -115,3 +115,95 @@ fn journal_bootstraps_once_and_exports_a_transaction_boundary() {
     assert!(recover_journal(&path, 99, &missing).is_err());
     assert!(!missing.exists());
 }
+
+#[test]
+fn encrypted_journal_and_snapshots_require_the_original_key() {
+    use super::{encrypt_snapshot, recover_with_key};
+    let dir = tempdir().unwrap();
+    let clear = dir.path().join("legacy.rvt");
+    let protected = dir.path().join("protected.rvt");
+    let key = dir.path().join("storage.key");
+    let mut raw = [0u8; 32];
+    getrandom::fill(&mut raw).unwrap();
+    fs::write(&key, raw).unwrap();
+    let marker = b"private collection record";
+    let value = Bytes::from(marker.repeat(7000));
+    let mut source = Engine::new(&Config {
+        snapshot: Some(clear.clone()),
+        ..Default::default()
+    })
+    .unwrap();
+    source.dbs[0].store(
+        &Bytes::from_static(marker),
+        super::db::Object::String(value.clone()),
+        None,
+    );
+    source.save().unwrap();
+    drop(source);
+    encrypt_snapshot(&clear, &protected, &key).unwrap();
+    let log = dir.path().join("protected.rvlog");
+    let cfg = Config {
+        storage_key_file: Some(key.clone()),
+        snapshot: Some(protected.clone()),
+        journal: Some(log.clone()),
+        ..Default::default()
+    };
+    let mut boot = Engine::new(&cfg).unwrap();
+    assert_eq!(
+        run(&mut boot, 0, Op::Get, &[marker]),
+        Reply::Bulk(value.clone())
+    );
+    run(&mut boot, 2, Op::Set, &[marker, marker]);
+    boot.commit_journal().unwrap();
+    drop(boot);
+    for path in [&protected, &log] {
+        assert!(
+            !fs::read(path)
+                .unwrap()
+                .windows(marker.len())
+                .any(|b| b == marker)
+        );
+    }
+    let exported = dir.path().join("revision.rvt");
+    recover_with_key(&log, 1, &exported, Some(&key)).unwrap();
+    let snapshot_config = Config {
+        storage_key_file: Some(key.clone()),
+        snapshot: Some(exported.clone()),
+        ..Default::default()
+    };
+    let mut restored = Engine::new(&snapshot_config).unwrap();
+    assert_eq!(
+        run(&mut restored, 0, Op::Get, &[marker]),
+        Reply::Bulk(value)
+    );
+    assert_eq!(
+        run(&mut restored, 2, Op::Get, &[marker]),
+        Reply::Bulk(Bytes::from_static(marker))
+    );
+    drop(restored);
+    raw[1] ^= 1;
+    fs::write(&key, raw).unwrap();
+    assert!(Engine::new(&snapshot_config).is_err());
+    assert!(Engine::new(&cfg).is_err());
+    raw[1] ^= 1;
+    fs::write(&key, raw).unwrap();
+    let mut bytes = fs::read(&exported).unwrap();
+    bytes.pop();
+    fs::write(&exported, bytes).unwrap();
+    assert!(Engine::new(&snapshot_config).is_err());
+    assert!(
+        Engine::new(&Config {
+            journal: Some(log),
+            ..Default::default()
+        })
+        .is_err()
+    );
+    assert!(
+        Engine::new(&Config {
+            snapshot: Some(clear),
+            storage_key_file: Some(key),
+            ..Default::default()
+        })
+        .is_err()
+    );
+}

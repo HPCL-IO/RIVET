@@ -1,6 +1,7 @@
 use super::{
     Config, Engine,
     db::{Db, Object},
+    encryption::{Decoder, Encoder, Key, ciphertext_size},
     persist,
 };
 use bincode::Options;
@@ -9,12 +10,29 @@ use serde::{Deserialize, Serialize};
 use sha1::{Digest, Sha1};
 use std::{
     fs::File,
-    io::{self, BufReader, BufWriter, Read, Seek, SeekFrom, Write},
+    io::{self, BufRead, BufReader, BufWriter, Read, Seek, SeekFrom, Write},
     path::Path,
     str::FromStr,
 };
 
 const MAGIC: &[u8; 8] = b"RIVETJL\x01";
+const ENCRYPTED: &[u8; 8] = b"RIVETJL\x02";
+
+#[derive(Clone)]
+struct FrameKey {
+    file_id: [u8; 16],
+    key: Key,
+}
+
+impl FrameKey {
+    fn context(&self, revision: u64) -> [u8; 32] {
+        let mut context = [0u8; 32];
+        context[..8].copy_from_slice(ENCRYPTED);
+        context[8..24].copy_from_slice(&self.file_id);
+        context[24..].copy_from_slice(&revision.to_be_bytes());
+        context
+    }
+}
 
 impl Engine {
     pub(super) fn backup_chunk(&mut self, args: &[Bytes]) -> io::Result<super::Reply> {
@@ -192,12 +210,13 @@ pub(super) struct Journal {
     pub policy: Fsync,
     pub revision: u64,
     pub synced: u64,
+    encryption: Option<FrameKey>,
 }
 
 impl Journal {
     pub fn open(path: &Path, policy: Fsync, engine: &mut Engine) -> io::Result<Self> {
         let lock = persist::lock(path)?;
-        let (file, revision) = match File::options().read(true).write(true).open(path) {
+        let (file, revision, encryption) = match File::options().read(true).write(true).open(path) {
             Ok(mut file) => {
                 file.try_lock().map_err(io::Error::other)?;
                 let result = replay(&mut file, engine, None)?;
@@ -206,7 +225,7 @@ impl Journal {
                 }
                 file.sync_all()?;
                 file.seek(SeekFrom::End(0))?;
-                (file, result.revision)
+                (file, result.revision, result.encryption)
             }
             Err(e) if e.kind() == io::ErrorKind::NotFound => {
                 if let Some(snapshot) = engine.snapshot.clone() {
@@ -215,18 +234,36 @@ impl Journal {
                 let parent = persist::parent(path);
                 let mut tmp = tempfile::NamedTempFile::new_in(parent)?;
                 tmp.as_file().try_lock().map_err(io::Error::other)?;
-                tmp.write_all(MAGIC)?;
+                let encryption = if let Some(key) = &engine.storage_key {
+                    let mut file_id = [0u8; 16];
+                    getrandom::fill(&mut file_id).map_err(io::Error::other)?;
+                    tmp.write_all(ENCRYPTED)?;
+                    tmp.write_all(&file_id)?;
+                    Some(FrameKey {
+                        file_id,
+                        key: key.clone(),
+                    })
+                } else {
+                    tmp.write_all(MAGIC)?;
+                    None
+                };
                 let baseline = engine.dbs.iter().enumerate().flat_map(|(i, db)| {
                     db.data
                         .entries
                         .keys()
                         .map(move |key| Effect::read(db, i, key))
                 });
-                write_frame(tmp.as_file_mut(), 0, engine.now(), baseline)?;
+                write_frame(
+                    tmp.as_file_mut(),
+                    0,
+                    engine.now(),
+                    baseline,
+                    encryption.as_ref(),
+                )?;
                 tmp.as_file().sync_all()?;
                 let file = tmp.persist_noclobber(path).map_err(|e| e.error)?;
                 persist::sync_directory(parent)?;
-                (file, 0)
+                (file, 0, encryption)
             }
             Err(e) => return Err(e),
         };
@@ -239,6 +276,7 @@ impl Journal {
             policy,
             revision,
             synced: revision,
+            encryption,
         })
     }
 
@@ -256,7 +294,13 @@ impl Journal {
                 .flatten()
                 .map(move |key| Effect::read(db, i, key))
         });
-        write_frame(&mut self.file, revision, now, effects)?;
+        write_frame(
+            &mut self.file,
+            revision,
+            now,
+            effects,
+            self.encryption.as_ref(),
+        )?;
         self.revision = revision;
         if self.policy == Fsync::Always {
             self.sync()?;
@@ -282,7 +326,13 @@ fn invalid(error: impl std::fmt::Display) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, error.to_string())
 }
 
-fn write_frame<I>(file: &mut File, revision: u64, time: i64, effects: I) -> io::Result<()>
+fn write_frame<I>(
+    file: &mut File,
+    revision: u64,
+    time: i64,
+    effects: I,
+    encryption: Option<&FrameKey>,
+) -> io::Result<()>
 where
     I: Iterator<Item = Effect> + Clone,
 {
@@ -293,6 +343,9 @@ where
             .checked_add(size)
             .ok_or_else(|| invalid("journal frame too large"))?;
     }
+    if encryption.is_some() {
+        len = ciphertext_size(len)?;
+    }
     let mut out = BufWriter::new(file);
     out.write_all(&len.to_be_bytes())?;
     out.write_all(&(!len).to_be_bytes())?;
@@ -300,6 +353,25 @@ where
         io: &mut out,
         hash: Sha1::new(),
     };
+    if let Some(key) = encryption {
+        let context = key.context(revision);
+        let mut encoder = Encoder::new(&mut sink, &key.key, &context)?;
+        write_effects(&mut encoder, revision, time, effects)?;
+        encoder.finish()?;
+    } else {
+        write_effects(&mut sink, revision, time, effects)?;
+    }
+    let checksum = sink.hash.finalize();
+    out.write_all(&checksum)?;
+    out.flush()
+}
+
+fn write_effects(
+    mut sink: impl Write,
+    revision: u64,
+    time: i64,
+    effects: impl Iterator<Item = Effect>,
+) -> io::Result<()> {
     sink.write_all(&revision.to_be_bytes())?;
     sink.write_all(&time.to_be_bytes())?;
     for effect in effects {
@@ -307,15 +379,14 @@ where
             .serialize_into(&mut sink, &effect)
             .map_err(invalid)?;
     }
-    let checksum = sink.hash.finalize();
-    out.write_all(&checksum)?;
-    out.flush()
+    Ok(())
 }
 
 struct Replayed {
     revision: u64,
     time: i64,
     valid_end: u64,
+    encryption: Option<FrameKey>,
 }
 
 fn replay(file: &mut File, engine: &mut Engine, target: Option<u64>) -> io::Result<Replayed> {
@@ -323,10 +394,24 @@ fn replay(file: &mut File, engine: &mut Engine, target: Option<u64>) -> io::Resu
     let mut input = BufReader::new(file);
     let mut word = [0; 8];
     input.read_exact(&mut word)?;
-    if &word != MAGIC {
-        return Err(invalid("invalid journal header"));
-    }
-    let mut offset = 8u64;
+    let encryption = match (&word, &engine.storage_key) {
+        (MAGIC, None) => None,
+        (ENCRYPTED, Some(key)) => {
+            let mut file_id = [0u8; 16];
+            input.read_exact(&mut file_id)?;
+            Some(FrameKey {
+                file_id,
+                key: key.clone(),
+            })
+        }
+        (MAGIC | ENCRYPTED, _) => {
+            return Err(invalid(
+                "journal encryption setting does not match storage key",
+            ));
+        }
+        _ => return Err(invalid("invalid journal header")),
+    };
+    let mut offset = input.stream_position()?;
     let mut next = 0u64;
     let mut last = None;
     while size - offset >= 16 {
@@ -350,36 +435,22 @@ fn replay(file: &mut File, engine: &mut Engine, target: Option<u64>) -> io::Resu
             return Err(invalid("invalid journal frame checksum"));
         }
         input.seek(SeekFrom::Start(offset + 16))?;
-        let mut body = (&mut input).take(len);
-        body.read_exact(&mut word)?;
-        let revision = u64::from_be_bytes(word);
-        if revision != next {
-            return Err(invalid("unexpected journal revision"));
-        }
-        body.read_exact(&mut word)?;
-        let time = i64::from_be_bytes(word);
-        while body.limit() > 0 {
-            let effect: Effect = persist::codec()
-                .deserialize_from(&mut body)
-                .map_err(invalid)?;
-            let db = engine
-                .dbs
-                .get_mut(effect.db as usize)
-                .ok_or_else(|| invalid("invalid journal database"))?;
-            match effect.value {
-                Some(value) => db.store(&effect.key, value, effect.expires),
-                None if effect.expires.is_none() => {
-                    db.delete(&effect.key);
-                }
-                None => return Err(invalid("deadline on deleted journal key")),
-            }
-        }
+        let source = (&mut input).take(len);
+        let time = if let Some(key) = &encryption {
+            let context = key.context(next);
+            let decoder = Decoder::new(source, len, &key.key, &context)?;
+            read_effects(decoder, engine, next)?
+        } else {
+            read_effects(source, engine, next)?
+        };
+        let revision = next;
         input.seek_relative(20)?;
         offset += length;
         last = Some(Replayed {
             revision,
             time,
             valid_end: offset,
+            encryption: encryption.clone(),
         });
         if target == Some(revision) {
             break;
@@ -395,10 +466,51 @@ fn replay(file: &mut File, engine: &mut Engine, target: Option<u64>) -> io::Resu
     Ok(result)
 }
 
+fn read_effects(source: impl Read, engine: &mut Engine, next: u64) -> io::Result<i64> {
+    let mut word = [0u8; 8];
+    let mut body = BufReader::new(source);
+    body.read_exact(&mut word)?;
+    let revision = u64::from_be_bytes(word);
+    if revision != next {
+        return Err(invalid("unexpected journal revision"));
+    }
+    body.read_exact(&mut word)?;
+    let time = i64::from_be_bytes(word);
+    while !body.fill_buf()?.is_empty() {
+        let effect: Effect = persist::codec()
+            .deserialize_from(&mut body)
+            .map_err(invalid)?;
+        let db = engine
+            .dbs
+            .get_mut(effect.db as usize)
+            .ok_or_else(|| invalid("invalid journal database"))?;
+        match effect.value {
+            Some(value) => db.store(&effect.key, value, effect.expires),
+            None if effect.expires.is_none() => {
+                db.delete(&effect.key);
+            }
+            None => return Err(invalid("deadline on deleted journal key")),
+        }
+    }
+    Ok(time)
+}
+
 pub fn recover_journal(journal: &Path, revision: u64, output: &Path) -> io::Result<()> {
+    recover_with_key(journal, revision, output, None)
+}
+
+pub fn recover_with_key(
+    journal: &Path,
+    revision: u64,
+    output: &Path,
+    key_file: Option<&Path>,
+) -> io::Result<()> {
     let _reader = persist::lock(journal)?;
     let _target = persist::lock(output)?;
-    let mut engine = Engine::new(&Config::default())?;
+    let mut engine = Engine::new(&Config {
+        storage_key_file: key_file.map(Path::to_path_buf),
+        ..Default::default()
+    })?;
     let mut file = File::open(journal)?;
     file.try_lock_shared().map_err(io::Error::other)?;
     let result = replay(&mut file, &mut engine, Some(revision))?;

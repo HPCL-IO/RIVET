@@ -19,13 +19,14 @@ resolver = "3"
 [features]
 default = []
 client = ["dep:smallvec", "dep:rustls", "dep:zeroize"]
-server = ["dep:rustls", "dep:tokio-rustls", "dep:zeroize", "dep:smallvec", "dep:getrandom", "dep:tokio", "dep:mlua", "dep:sha1", "dep:imbl", "dep:tempfile", "dep:bincode", "dep:serde", "bytes/serde", "imbl/serde", "dep:rustc_apfloat", "dep:num-bigint"]
+server = ["dep:chacha20poly1305", "dep:rustls", "dep:tokio-rustls", "dep:zeroize", "dep:smallvec", "dep:getrandom", "dep:tokio", "dep:mlua", "dep:sha1", "dep:imbl", "dep:tempfile", "dep:bincode", "dep:serde", "bytes/serde", "imbl/serde", "dep:rustc_apfloat", "dep:num-bigint"]
 http = ["dep:actix-web", "dep:serde", "dep:serde_json", "dep:utoipa", "dep:utoipa-actix-web"]
 uring = ["dep:io-uring"]
 
 [dependencies]
 rustls = { version = "0.23", default-features = false, features = ["std", "aws_lc_rs", "prefer-post-quantum", "tls12"], optional = true }
 tokio-rustls = { version = "0.26", default-features = false, features = ["aws_lc_rs", "tls12"], optional = true }
+chacha20poly1305 = { version = "0.10", features = ["stream"], optional = true }
 zeroize = { version = "1", optional = true }
 itoa = "1"
 rustc_apfloat = { version = "0.2.3", optional = true }

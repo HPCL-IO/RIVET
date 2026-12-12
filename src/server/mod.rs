@@ -1,6 +1,7 @@
 mod admin;
 mod blocking;
 mod db;
+mod encryption;
 mod info;
 mod journal;
 #[cfg(test)]
@@ -17,7 +18,8 @@ use self::{
     wire::{Format, Op, Reply, Request},
 };
 use bytes::Bytes;
-pub use journal::{Fsync, recover_journal};
+pub use journal::{Fsync, recover_journal, recover_with_key};
+pub use persist::encrypt_snapshot;
 use std::{
     collections::HashMap,
     path::PathBuf,
@@ -46,12 +48,23 @@ struct Engine {
     journal: Option<journal::Journal>,
     journal_error: Option<String>,
     admin: admin::Admin,
+    storage_key: Option<encryption::Key>,
 }
 impl Engine {
     fn new(cfg: &Config) -> std::io::Result<Self> {
         if let Some(path) = &cfg.config_file {
             for other in [&cfg.snapshot, &cfg.journal].into_iter().flatten() {
                 persist::separate(path, other)?;
+            }
+        }
+        if let Some(key) = &cfg.storage_key_file {
+            for path in cfg
+                .snapshot
+                .iter()
+                .chain(&cfg.journal)
+                .chain(&cfg.config_file)
+            {
+                persist::separate(key, path)?;
             }
         }
         if let (Some(snapshot), Some(journal)) = (&cfg.snapshot, &cfg.journal) {
@@ -87,6 +100,11 @@ impl Engine {
             journal: None,
             journal_error: None,
             admin: admin::Admin::new(cfg)?,
+            storage_key: cfg
+                .storage_key_file
+                .as_deref()
+                .map(encryption::Key::load)
+                .transpose()?,
         };
         if let Some(path) = &cfg.journal {
             e.journal = Some(journal::Journal::open(path, cfg.journal_fsync, &mut e)?);

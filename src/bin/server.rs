@@ -1,5 +1,5 @@
 use rivet_kv::{
-    server::{Config, ServerTls, recover_journal, serve, serve_with_tls},
+    server::{Config, ServerTls, encrypt_snapshot, recover_with_key, serve, serve_with_tls},
     tls::Identity,
 };
 use std::{env, io, path::PathBuf, time::Duration};
@@ -25,6 +25,7 @@ fn config() -> io::Result<Config> {
     c.snapshot = env::var_os("RIVET_SNAPSHOT").map(PathBuf::from);
     c.config_file = env::var_os("RIVET_CONFIG").map(PathBuf::from);
     c.journal = env::var_os("RIVET_JOURNAL").map(PathBuf::from);
+    c.storage_key_file = env::var_os("RIVET_STORAGE_KEY_FILE").map(PathBuf::from);
     if let Ok(value) = env::var("RIVET_FSYNC") {
         c.journal_fsync = value.parse()?;
     }
@@ -43,6 +44,17 @@ fn config() -> io::Result<Config> {
 #[tokio::main]
 async fn main() -> io::Result<()> {
     match env::args().nth(1).as_deref() {
+        Some("--encrypt-snapshot") => {
+            let args: Vec<_> = env::args_os().skip(2).collect();
+            let [source, output] = &args[..] else {
+                return Err(io::Error::other(
+                    "expected --encrypt-snapshot <snapshot> <new-encrypted-snapshot>",
+                ));
+            };
+            let key = env::var_os("RIVET_STORAGE_KEY_FILE")
+                .ok_or_else(|| io::Error::other("set RIVET_STORAGE_KEY_FILE"))?;
+            return encrypt_snapshot(source.as_ref(), output.as_ref(), key.as_ref());
+        }
         Some("--recover-journal") => {
             let args: Vec<_> = env::args_os().skip(2).collect();
             let [source, revision, output] = &args[..] else {
@@ -54,7 +66,8 @@ async fn main() -> io::Result<()> {
                 .to_str()
                 .and_then(|s| s.parse().ok())
                 .ok_or_else(|| io::Error::other("invalid journal revision"))?;
-            return recover_journal(source.as_ref(), revision, output.as_ref());
+            let key = env::var_os("RIVET_STORAGE_KEY_FILE").map(PathBuf::from);
+            return recover_with_key(source.as_ref(), revision, output.as_ref(), key.as_deref());
         }
         Some("--version") => {
             println!("rivet-server {}", env!("CARGO_PKG_VERSION"));
@@ -62,7 +75,7 @@ async fn main() -> io::Result<()> {
         }
         Some("--help") => {
             println!(
-                "rivet-server\nRIVET_REDIS_BIND=127.0.0.1:6379\nRIVET_NATIVE_BIND=127.0.0.1:6380\nRIVET_PASSWORD or RIVET_PASSWORD_FILE\nRIVET_SNAPSHOT=<file> RIVET_SNAPSHOT_SECONDS=60\nRIVET_JOURNAL=<file> RIVET_FSYNC=always|everysec|no\nRIVET_RING_CAPACITY=4096 RIVET_MAX_CLIENTS=4096\nrivet-server --recover-journal <journal> <revision> <new-snapshot>\nTLS: RIVET_TLS_CERT=<chain.pem> RIVET_TLS_KEY=<key.pem> [RIVET_TLS_CLIENT_CA=<roots.pem>]"
+                "rivet-server\nRIVET_REDIS_BIND=127.0.0.1:6379\nRIVET_NATIVE_BIND=127.0.0.1:6380\nRIVET_PASSWORD or RIVET_PASSWORD_FILE\nRIVET_SNAPSHOT=<file> RIVET_SNAPSHOT_SECONDS=60\nRIVET_JOURNAL=<file> RIVET_FSYNC=always|everysec|no\nRIVET_STORAGE_KEY_FILE=<32-byte-key-file>\nRIVET_RING_CAPACITY=4096 RIVET_MAX_CLIENTS=4096\nrivet-server --recover-journal <journal> <revision> <new-snapshot>\nrivet-server --encrypt-snapshot <snapshot> <new-encrypted-snapshot>\nRIVET_CONFIG=<runtime-settings-file>\nTLS: RIVET_TLS_CERT=<chain.pem> RIVET_TLS_KEY=<key.pem> [RIVET_TLS_CLIENT_CA=<roots.pem>]"
             );
             return Ok(());
         }
