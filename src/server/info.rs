@@ -68,10 +68,12 @@ impl Engine {
         let named = |name: &[u8]| sections.iter().any(|s| eq(s, name));
         let include = |name: &[u8]| all || default || named(name);
         let mut out = String::new();
+        // Redis clients filter command metadata by the interface version.
+        // Keep the product identity and release number independent.
         if include(b"server") {
             write!(
                 out,
-                "# Server\r\nrivet_version:{0}\r\nredis_version:{0}\r\nrun_id:{1}\r\nredis_mode:{2}\r\nuptime_in_seconds:{3}\r\n",
+                "# Server\r\nserver_name:rivet\r\nrivet_version:{0}\r\nredis_version:8.0.0\r\nredis_git_sha1:00000000\r\nrun_id:{1}\r\nredis_mode:{2}\r\nuptime_in_seconds:{3}\r\n",
                 env!("CARGO_PKG_VERSION"),String::from_utf8_lossy(&self.replication.id),
                 if self.cluster.is_some(){"cluster"}else{"standalone"}, self.started.elapsed().as_secs()
             )

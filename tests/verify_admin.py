@@ -60,6 +60,9 @@ def verify(executable):
         with process(executable, [], env, root / "first.log") as child:
             control = redis.Redis(port=rp, protocol=3, socket_timeout=4)
             wait_for(control.ping, [child])
+            info = control.info("server")
+            assert info["server_name"] == "rivet" and info["redis_version"] == "8.0.0"
+            assert info["rivet_version"] and info["rivet_version"] != info["redis_version"]
             verify_pipeline(rp, control)
             assert control.get("batch") == b"80"
             control.config_resetstat()
