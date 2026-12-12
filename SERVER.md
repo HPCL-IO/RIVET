@@ -271,7 +271,9 @@ rivet-server --import-rdb dump.rdb imported.rvt
 rivet-server --export-rdb imported.rvt exported.rdb
 ```
 
-The reader accepts RDB versions 5 through 15 for strings, lists, sets, hashes and sorted sets, including integer and LZF string encodings, intset, zipmap, ziplist, listpack and both quicklist formats. It checks Redis CRC64 when present. The writer uses version 9 with ordinary collection encodings and binary floating-point scores. Both directions preserve binary values, database numbers and absolute key expiry times. Auxiliary information about the source and eviction history is ignored. An unsupported object or function library stops the conversion before publication.
+The reader accepts RDB versions 5 through 15. It reads strings, lists, sets, hashes and sorted sets in ordinary and compact formats including intset, zipmap, ziplist, listpack and both quicklists. It verifies Redis CRC64 when present. Basic objects use a version 9 footer. An exported file uses the lowest version required by its contents. Database selection, binary values and absolute expirations survive the round trip.
+
+Streams use object types 15, 19 and 21 according to their metadata. Imports also accept types 26 and 27 with default producer settings, no producer records and no unowned pending entries. Conversion preserves entries, consumer groups, pending ownership including references to deleted entries, delivery counts and consumer clocks. Hash field expiry imports types 22 through 25 and exports type 24 with absolute field deadlines. Lua libraries are validated, installed and emitted as Redis FUNCTION2 records. Unsupported encodings stop conversion before the destination file is published.
 
 `DUMP key` and `RESTORE key ttl payload [REPLACE] [ABSTTL]` use the same object encodings and a Redis-compatible version and checksum footer. A TTL of zero creates a persistent key. RESTORE validates the entire value before replacing an existing key. Encoded payloads must fit the protocol frame limit. The decoded-object budgets are 64 MiB for RESTORE and 256 MiB for files.
 

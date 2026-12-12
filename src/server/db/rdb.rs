@@ -12,15 +12,27 @@ use std::{
 };
 
 mod encoding;
+mod hash_fields;
 mod json;
 mod packed;
-use encoding::{CheckedIo, Reader, crc64, write_len, write_string};
+use encoding::{CheckedIo, crc64};
+pub(in crate::server::db) use encoding::{Reader, write_len, write_number, write_string};
 
-const VERSION: u16 = 9;
+fn version_for(object: &Object) -> u16 {
+    match object {
+        Object::HashWithExpiry(_) => 12,
+        Object::Stream(s) => match s.rdb_kind() {
+            15 => 9,
+            19 => 10,
+            _ => 11,
+        },
+        _ => 9,
+    }
+}
 const OBJECT_LIMIT: usize = 256 * 1024 * 1024;
 const RESTORE_LIMIT: usize = 64 * 1024 * 1024;
 
-fn invalid(message: impl std::fmt::Display) -> io::Error {
+pub(in crate::server::db) fn invalid(message: impl std::fmt::Display) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, message.to_string())
 }
 
@@ -31,6 +43,8 @@ fn object_type(object: &Object) -> io::Result<u8> {
         Object::List(_) => Ok(1),
         Object::Set(_) => Ok(2),
         Object::Hash(_) => Ok(4),
+        Object::HashWithExpiry(_) => Ok(24),
+        Object::Stream(s) => Ok(s.rdb_kind()),
         Object::Sorted(_) => Ok(5),
         Object::Json(_) => Ok(7),
         _ => Err(invalid("unsupported object type in RDB export")),
@@ -42,6 +56,8 @@ fn encode(out: &mut impl Write, value: &Object) -> io::Result<()> {
     match value {
         Object::String(s) => write_string(out, s),
         Object::Json(doc) => json::encode(out, doc),
+        Object::Stream(s) => s.write_rdb(out),
+        Object::HashWithExpiry(hash) => hash_fields::encode(out, hash),
         Object::List(list) => {
             write_len(out, list.len())?;
             for item in list {
@@ -97,6 +113,10 @@ impl<R: Read> Reader<R> {
         match kind {
             0 => Ok(Object::String(self.string()?)),
             7 => json::decode(self),
+            15 | 19 | 21 | 26 | 27 => {
+                super::stream::Stream::read_rdb(self, kind).map(|s| Object::Stream(Box::new(s)))
+            }
+            22..=25 => hash_fields::decode(self, kind),
             1..=5 => {
                 let n = self.count(32)?;
                 if n == 0 {
@@ -180,7 +200,7 @@ impl Db {
                 object_type(obj).map_err(|_| "ERR unsupported DUMP type")?,
             ]);
             encode(&mut out, obj).map_err(|_| "ERR object exceeds DUMP limit")?;
-            out.0.extend_from_slice(&VERSION.to_le_bytes());
+            out.0.extend_from_slice(&version_for(obj).to_le_bytes());
             out.0.extend_from_slice(&crc64(0, &out.0).to_le_bytes());
             return Ok(Reply::Bulk(out.0.into()));
         }
@@ -273,6 +293,12 @@ pub fn import_file(source: &Path, output: &Path, cfg: Config) -> io::Result<()> 
                 data.len()?;
                 data.len()?;
             }
+            245 => {
+                let source = data.string()?;
+                engine
+                    .function_command(&["LOAD".into(), source])
+                    .map_err(invalid)?;
+            }
             248 => {
                 data.len()?;
             }
@@ -334,10 +360,32 @@ pub fn export_file(source: &Path, output: &Path, cfg: Config) -> io::Result<()> 
     let parent = persist::parent(output);
     let mut tmp = tempfile::NamedTempFile::new_in(parent)?;
     let mut out = CheckedIo::new(BufWriter::new(&mut tmp));
-    out.write_all(b"REDIS0009")?;
+    let private = crate::server::functions::CATALOG_DB;
+    let catalog = &engine.dbs[private];
+    crate::server::functions::Catalog::recover(catalog).map_err(invalid)?;
+    let mut version = if catalog.data.entries.is_empty() {
+        9
+    } else {
+        10
+    };
+    for db in &engine.dbs[..private] {
+        for row in db.data.entries.values() {
+            version = version.max(version_for(&row.value));
+        }
+    }
+    write!(out, "REDIS{version:04}")?;
+    let mut libraries = catalog.data.entries.iter().collect::<Vec<_>>();
+    libraries.sort_unstable_by_key(|(name, _)| *name);
+    for (_, entry) in libraries {
+        let Object::String(source) = &entry.value else {
+            return Err(invalid("invalid function source"));
+        };
+        out.write_all(&[245])?;
+        write_string(&mut out, source)?;
+    }
     for (index, db) in engine.dbs.iter_mut().enumerate() {
         db.expire_due(now, usize::MAX);
-        if db.data.entries.is_empty() {
+        if index == private || db.data.entries.is_empty() {
             continue;
         }
         if index >= 16 {

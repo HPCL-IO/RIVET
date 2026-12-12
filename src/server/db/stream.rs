@@ -7,6 +7,7 @@ use std::ops::Bound::{Excluded, Unbounded};
 mod groups;
 mod info;
 mod pending;
+mod rdb;
 pub(in crate::server) mod read;
 mod trim;
 
