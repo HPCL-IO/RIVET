@@ -121,9 +121,22 @@ fn main() -> io::Result<()> {
         }
         return windows::dispatch(&name);
     }
-    console()
+    runtime()?.block_on(console())
 }
-#[tokio::main]
+
+fn runtime() -> io::Result<tokio::runtime::Runtime> {
+    let single = match env::var_os("TOKIO_WORKER_THREADS") {
+        Some(workers) => workers.to_str().and_then(|n| n.parse::<usize>().ok()) == Some(1),
+        None => std::thread::available_parallelism().is_ok_and(|n| n.get() == 1),
+    };
+    let mut builder = if single {
+        tokio::runtime::Builder::new_current_thread()
+    } else {
+        tokio::runtime::Builder::new_multi_thread()
+    };
+    builder.enable_all().build()
+}
+
 async fn console() -> io::Result<()> {
     match env::args().nth(1).as_deref() {
         Some("--handoff-version") => {

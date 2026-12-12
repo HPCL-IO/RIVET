@@ -102,7 +102,7 @@ fn run(arguments: Vec<OsString>) {
                 health.heartbeat();
             }
         });
-        let result = tokio::runtime::Runtime::new().and_then(|rt| {
+        let result = super::runtime().and_then(|rt| {
             rt.block_on(super::run_server(
                 async {
                     let _ = stopped.wait_for(|v| *v).await;
