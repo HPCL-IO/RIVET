@@ -133,7 +133,7 @@ def probe(port, command):
             return stream.readline().strip()
 
 
-def verify_values(port, size):
+def verify_values(port, size, keys=None, changing=False):
     def bulk(stream):
         header = stream.readline()
         if not header.startswith(b"$"):
@@ -146,11 +146,14 @@ def verify_values(port, size):
             raise ValueError("incomplete bulk string")
         return value
 
+    values = {}
+    samples = (None,) * 8 if keys is None else keys
     with socket.create_connection(("127.0.0.1", port), timeout=3) as sock:
         with sock.makefile("rb") as stream:
-            for _ in range(8):
-                sock.sendall(b"*1\r\n$9\r\nRANDOMKEY\r\n")
-                key = bulk(stream)
+            for key in samples:
+                if key is None:
+                    sock.sendall(b"*1\r\n$9\r\nRANDOMKEY\r\n")
+                    key = bulk(stream)
                 sock.sendall(
                     b"*2\r\n$3\r\nGET\r\n$"
                     + str(len(key)).encode()
@@ -158,8 +161,15 @@ def verify_values(port, size):
                     + key
                     + b"\r\n"
                 )
-                if len(bulk(stream)) != size:
+                value = bulk(stream)
+                if len(value) != size:
                     raise ValueError("GET returned the wrong benchmark value size")
+                if changing and (
+                    value[:-12] != b"x" * (size - 12) or not value[-12:].isdigit()
+                ):
+                    raise ValueError("GET returned a malformed randomized value")
+                values[key] = value
+    return values
 
 
 def current_host_cpu(cpus):
@@ -289,8 +299,13 @@ def measure_one(args, label, base, command, reports):
                 raise RuntimeError(f"{label} did not bind its own loopback listener")
 
             def bench_run(ops, count, depth):
+                operation = ["-t", ops]
+                if args.changing_values:
+                    operation = [ops.upper(), "key:__rand_int__"]
+                    if ops == "set":
+                        operation.append("x" * (args.value_bytes - 12) + "__rand_int__")
                 return subprocess.run(
-                    [*bench, "-P", str(depth), "-t", ops, "-n", str(count)],
+                    [*bench, "-P", str(depth), "-n", str(count), *operation],
                     cwd=wd,
                     env=env,
                     capture_output=True,
@@ -322,6 +337,9 @@ def measure_one(args, label, base, command, reports):
             }
             if args.memory_samples:
                 sample["warm_process_memory_bytes"] = process_memory(proc.pid)
+            warm_values = None
+            if args.changing_values:
+                warm_values = verify_values(port, args.value_bytes, changing=True)
             for op in ("SET", "GET"):
                 before = resource.getrusage(resource.RUSAGE_CHILDREN)
                 prev = process_cpu(proc.pid)
@@ -342,7 +360,7 @@ def measure_one(args, label, base, command, reports):
                 now = process_cpu(proc.pid)
                 cpus_now = current_host_cpu(client_cpus | server_cpus)
                 rows = list(csv.DictReader(io.StringIO(run.stdout)))
-                if len(rows) != 1 or rows[0].pop("test") != op:
+                if len(rows) != 1 or rows[0].pop("test").split()[0].upper() != op:
                     raise RuntimeError(f"{label} unexpected CSV: {run.stdout}")
                 record = {key: float(value) for key, value in rows[0].items()}
                 if counter:
@@ -389,8 +407,18 @@ def measure_one(args, label, base, command, reports):
             ):
                 raise RuntimeError(f"{label} has no active io_uring descriptor")
             if args.verify_values:
-                verify_values(port, args.value_bytes)
+                checked = verify_values(
+                    port, args.value_bytes, warm_values, args.changing_values
+                )
                 sample["verified_value_reads"] = 8
+                if warm_values is not None:
+                    sample["verified_value_reads"] = len(checked)
+                    changed = sum(
+                        value != warm_values[key] for key, value in checked.items()
+                    )
+                    sample["changed_sampled_values"] = changed
+                    if not changed:
+                        raise RuntimeError("no sampled key changed value during SET")
             if args.idle_probe:
                 sample["idle_probe"] = idle_probe(proc.pid, port, client_cpus)
             if any(not set(mask) <= server_cpus for mask in sample["server_affinity"]):
@@ -437,6 +465,7 @@ def main():
     ap.add_argument("--idle-probe", action="store_true")
     ap.add_argument("--warmup-pipeline", type=int)
     ap.add_argument("--full-warmup", action="store_true")
+    ap.add_argument("--changing-values", action="store_true")
     ap.add_argument("--rivet-poll-us", action="append", default=[], metavar="LABEL=US")
     ap.add_argument("--rivet-network", action="append", default=[], metavar="LABEL=BACKEND")
     ap.add_argument(
@@ -552,6 +581,10 @@ def main():
             peer_options[label] = (engine, [option, str(int(count))])
     if not config:
         ap.error("at least one server is required")
+    if args.changing_values and (
+        args.value_bytes < 12 or args.keys < 2 or not args.verify_values
+    ):
+        ap.error("changing values require at least 12 bytes, two keys and value verification")
     args.warmup = max(args.warmup, args.keys * 12)
     field_names = (
         "pipeline",
@@ -567,6 +600,7 @@ def main():
         "memory_gib",
         "warmup_pipeline",
         "full_warmup",
+        "changing_values",
     )
     data = {
         "parameters": {name: getattr(args, name) for name in field_names},

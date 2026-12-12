@@ -711,3 +711,34 @@ Throughput and p99 are medians. The client always used eight live connections.
 | 64 | f38207d5 | 1,503,859 | 1,602,678 | 0.463 / 0.459 | 8.50 |
 
 [P1 samples](results/ryzen-7945hx/revisions-f38207d5-p1.json) · [P16 samples](results/ryzen-7945hx/revisions-f38207d5-p16.json) · [P64 samples](results/ryzen-7945hx/revisions-f38207d5-p64.json)
+
+## Independent random key and value suffixes
+
+The stock Redis Benchmark custom SET command randomized the key and the final 12 ASCII digits of its payload independently. The ordinary GET command used the same key template. Values kept their canonical total lengths. Before timing, the driver saved eight random key/value reads. After timing, it re-read those keys, checked the expected data format and counted the keys with new values. The two rounds used exact opposite participant orders and included all three default peer servers.
+
+Throughput and p99 are medians. The client always used eight live connections.
+
+| Depth | Revision or peer | SET/s | GET/s | p99 SET/GET (ms) | Peak RSS (MiB) |
+|---:|---|---:|---:|---:|---:|
+| 1 | 36b63b3c | 43,554 | 43,441 | 0.275 / 0.267 | 49.70 |
+| 1 | 91fd370f | 44,140 | 44,042 | 0.271 / 0.271 | 49.82 |
+| 1 | f38207d5 | 42,956 | 43,491 | 0.279 / 0.271 | 49.71 |
+| 1 | Redis | 34,683 | 36,180 | 0.399 / 0.379 | 38.27 |
+| 1 | Valkey | 36,880 | 34,452 | 0.387 / 0.403 | 31.66 |
+| 1 | Dragonfly | 36,079 | 37,238 | 0.383 / 0.367 | 45.74 |
+| 16 | 36b63b3c | 531,763 | 686,049 | 0.351 / 0.283 | 8.81 |
+| 16 | 91fd370f | 529,932 | 658,528 | 0.371 / 0.303 | 9.01 |
+| 16 | f38207d5 | 553,714 | 656,356 | 0.339 / 0.291 | 8.82 |
+| 16 | Redis | 487,980 | 522,999 | 0.443 / 0.471 | 13.84 |
+| 16 | Valkey | 470,760 | 494,324 | 0.475 / 0.491 | 7.94 |
+| 16 | Dragonfly | 351,695 | 352,823 | 0.791 / 0.739 | 27.58 |
+| 64 | 36b63b3c | 1,489,673 | 1,628,202 | 0.451 / 0.439 | 8.89 |
+| 64 | 91fd370f | 1,417,214 | 1,622,499 | 0.515 / 0.471 | 9.04 |
+| 64 | f38207d5 | 1,464,488 | 1,570,368 | 0.491 / 0.467 | 8.85 |
+| 64 | Redis | 1,233,593 | 1,331,803 | 0.771 / 0.695 | 13.89 |
+| 64 | Valkey | 1,172,636 | 1,281,321 | 0.851 / 0.739 | 7.93 |
+| 64 | Dragonfly | 693,789 | 857,655 | 1.431 / 1.151 | 27.66 |
+
+The randomly selected keys changed payload in 273 of 287 before/after checks. Duplicate keys in one random sample were counted once.
+
+[P1 samples](results/ryzen-7945hx/changing-f38207d5-p1.json) · [P16 samples](results/ryzen-7945hx/changing-f38207d5-p16.json) · [P64 samples](results/ryzen-7945hx/changing-f38207d5-p64.json)
