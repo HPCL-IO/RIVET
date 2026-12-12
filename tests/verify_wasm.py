@@ -1,6 +1,7 @@
 """Compile a freestanding Rust guest and exercise its ABI and durable effects."""
 import argparse
 import os
+import shutil
 import subprocess
 import tempfile
 from pathlib import Path
@@ -85,6 +86,9 @@ def check(server, directory):
             assert limited.execute_command("RVWCALL_RO", "reader", 1, "shared", "r") == value
             fails("permission", lambda: limited.execute_command("RVWCALL_RO", "reader", 1, "title", "r"))
         r.save()
+        # A graceful stop after journal replay can replace the live snapshot.
+        saved = directory / "before-replay.snap"
+        shutil.copyfile(env["RIVET_SNAPSHOT"], saved)
         assert cmd("RVWCALL", "test", 1, "title", "d") == 1 and r.get("title") is None
         cmd("RVWASM", "DELETE", "upper")
         child.kill()
@@ -95,6 +99,7 @@ def check(server, directory):
         assert r.execute_command("RVWCALL_RO", "reader", 1, "shared", "r") == value
         assert r.get("title") is None
     del env["RIVET_JOURNAL"]
+    env["RIVET_SNAPSHOT"] = str(saved)
     with process(server, [], env, directory / "snapshot.log") as child, redis.Redis(**opts) as r:
         wait_for(r.ping, [child])
         assert r.execute_command("RVWASM", "LIST") == [b"reader", b"test", b"upper"]

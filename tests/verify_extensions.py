@@ -1,6 +1,7 @@
 """Exercise a separately linked Rust extension through RESP and RVT/1."""
 import argparse
 import os
+import shutil
 import sys
 import tempfile
 from pathlib import Path
@@ -51,6 +52,9 @@ def check(extension, server, root):
             fails("permission", lambda: reader.execute_command("sample.count", "other"))
             fails("permission", lambda: reader.execute_command("sample.add", "ledger", 1))
         db.save()
+        # A graceful stop after journal replay can replace the live snapshot.
+        saved = root / "before-replay.snap"
+        shutil.copyfile(env["RIVET_SNAPSHOT"], saved)
         cmd("sample.add", "ledger", 3)
         child.kill()
         child.wait(5)
@@ -58,6 +62,7 @@ def check(extension, server, root):
         wait_for(db.ping, [child])
         assert db.execute_command("sample.count", "ledger") == 29
     del env["RIVET_JOURNAL"]
+    env["RIVET_SNAPSHOT"] = str(saved)
     with process(server, [], env, root / "opaque.log") as child, redis.Redis(**options) as db:
         wait_for(db.ping, [child])
         assert db.type("ledger") == b"sample.counter"
