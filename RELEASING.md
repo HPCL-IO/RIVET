@@ -11,7 +11,16 @@ $source = (Get-Location).Path
 $cargo = [IO.Path]::GetFullPath(($env:CARGO_HOME ?? (Join-Path $env:USERPROFILE '.cargo')))
 $rustup = [IO.Path]::GetFullPath(($env:RUSTUP_HOME ?? (Join-Path $env:USERPROFILE '.rustup')))
 $target = [IO.Path]::GetFullPath(($env:CARGO_TARGET_DIR ?? (Join-Path $source 'target')))
-$mappings = @("$source=/src/rivet", "$cargo=/cargo", "$rustup=/rustup", "$target=/build")
+New-Item -ItemType Directory -Force -Path $target | Out-Null
+$paths = [ordered]@{ $source='/src/rivet'; $cargo='/cargo'; $rustup='/rustup'; $target='/build' }
+$filesystem = New-Object -ComObject Scripting.FileSystemObject
+$mappings = foreach ($entry in $paths.GetEnumerator()) {
+    "$($entry.Key)=$($entry.Value)"
+    if (Test-Path -LiteralPath $entry.Key) {
+        $short = $filesystem.GetFolder($entry.Key).ShortPath
+        if ($short -ne $entry.Key) { "$short=$($entry.Value)" }
+    }
+}
 $flags = @('-Ctarget-feature=+crt-static', '-Cstrip=symbols', '-Clink-arg=/PDBALTPATH:%_PDB%')
 $env:CARGO_ENCODED_RUSTFLAGS = ($flags + @($mappings | ForEach-Object { "--remap-path-prefix=$_" })) -join [char]31
 $env:_CL_ = '/experimental:deterministic ' + (($mappings | ForEach-Object { '"/pathmap:' + $_ + '"' }) -join ' ')
@@ -20,7 +29,7 @@ $env:CXXFLAGS_x86_64_pc_windows_msvc = '/experimental:deterministic'
 cargo build --locked --release --target x86_64-pc-windows-msvc --features server,client --bins
 ```
 
-The two executables are under `$env:CARGO_TARGET_DIR/x86_64-pc-windows-msvc/release`, or under `target/x86_64-pc-windows-msvc/release` with the default target directory.
+MSVC dependencies can also use DOS short names. The mappings include both forms. Use a new target directory when changing the remapping flags so all native objects are rebuilt. The two executables are under `$env:CARGO_TARGET_DIR/x86_64-pc-windows-msvc/release`, or under `target/x86_64-pc-windows-msvc/release` with the default target directory.
 
 ## Linux amd64
 
