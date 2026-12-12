@@ -295,7 +295,10 @@ commands!(
     Wait,
     Rvrepl,
     Rvreplrev,
-    Rvwaitrev
+    Rvwaitrev,
+    Rvwasm,
+    Rvwcall,
+    RvwcallRo = "RVWCALL_RO"
 );
 #[derive(Clone, Debug)]
 pub struct Request {

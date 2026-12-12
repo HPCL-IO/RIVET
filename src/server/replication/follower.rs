@@ -86,7 +86,7 @@ fn read_batch(source: impl Read) -> io::Result<Vec<Change>> {
             .with_limit(super::HISTORY_LIMIT as u64)
             .deserialize_from(&mut source)
             .map_err(io::Error::other)?;
-        if usize::from(change.db) > functions::CATALOG_DB
+        if usize::from(change.db) > crate::server::wasm::PROGRAM_DB
             || (change.value.is_none() && change.expires.is_some())
         {
             return Err(io::Error::other("invalid replicated change"));
@@ -166,6 +166,10 @@ impl Connection {
         )?;
         let catalog = functions::Catalog::recover(&staging.dbs[functions::CATALOG_DB])
             .map_err(io::Error::other)?;
+        staging
+            .wasm
+            .validate_catalog(&staging.dbs[crate::server::wasm::PROGRAM_DB])
+            .map_err(io::Error::other)?;
         staging.track_memory(true);
         if let Some(old) = old {
             for (next, previous) in staging.dbs.iter_mut().zip(old) {
@@ -242,16 +246,14 @@ impl Connection {
         if link.epoch != epoch || link.applied.checked_add(1) != Some(revision) {
             return Err(io::Error::other("gap in replication history"));
         }
-        let catalog_changed = changes
-            .iter()
-            .any(|c| usize::from(c.db) == functions::CATALOG_DB);
-        if catalog_changed {
+        let stage_catalog = |index: usize| {
+            if !changes.iter().any(|c| usize::from(c.db) == index) {
+                return None;
+            }
             let mut catalog = Db::new(1, Bytes::new());
-            catalog.data.entries = engine.dbs[functions::CATALOG_DB].data.entries.clone();
-            for c in changes
-                .iter()
-                .filter(|c| usize::from(c.db) == functions::CATALOG_DB)
-            {
+            catalog.data.entries = engine.dbs[index].data.entries.clone();
+            catalog.deadlines = engine.dbs[index].deadlines.clone();
+            for c in changes.iter().filter(|c| usize::from(c.db) == index) {
                 match &c.value {
                     Some(v) => catalog.store(&c.key, v.clone(), c.expires),
                     None => {
@@ -259,6 +261,15 @@ impl Connection {
                     }
                 }
             }
+            Some(catalog)
+        };
+        if let Some(catalog) = stage_catalog(crate::server::wasm::PROGRAM_DB) {
+            engine
+                .wasm
+                .validate_catalog(&catalog)
+                .map_err(io::Error::other)?;
+        }
+        if let Some(catalog) = stage_catalog(functions::CATALOG_DB) {
             engine.functions = functions::Catalog::recover(&catalog).map_err(io::Error::other)?;
             engine.functions.publish_counts(&engine.running);
         }

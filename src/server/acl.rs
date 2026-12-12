@@ -296,6 +296,7 @@ pub(super) fn name(op: Op, args: &[Bytes]) -> String {
     let container = matches!(
         op,
         Op::Acl
+            | Op::Rvwasm
             | Op::Function
             | Op::Script
             | Op::Pubsub
