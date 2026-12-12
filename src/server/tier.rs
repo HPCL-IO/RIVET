@@ -335,7 +335,7 @@ mod tests {
                 file.seek(SeekFrom::Start(record.offset)).unwrap();
                 let mut raw = Vec::new();
                 file.read_to_end(&mut raw).unwrap();
-                assert_eq!(raw.windows(64).any(|w| w == &[0xb6; 64]), !encrypted);
+                assert_eq!(raw.windows(64).any(|w| w == [0xb6; 64]), !encrypted);
             }
             assert_eq!(tier.cache.lock().bytes, 0);
             assert_eq!(first.read().unwrap(), data);
