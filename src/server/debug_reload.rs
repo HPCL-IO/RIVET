@@ -70,13 +70,7 @@ impl Engine {
             let restored = &incoming.dbs[id];
             let live = &mut self.dbs[id];
             if !no_flush {
-                let remove: Vec<_> = live
-                    .data
-                    .entries
-                    .keys()
-                    .filter(|k| !restored.data.entries.contains_key(k))
-                    .cloned()
-                    .collect();
+                let remove: Vec<_> = live.data.entries.keys().cloned().collect();
                 for key in remove {
                     live.delete(&key);
                 }

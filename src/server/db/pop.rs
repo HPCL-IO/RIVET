@@ -42,9 +42,17 @@ pub(in crate::server) fn blocking(op: Op) -> bool {
 fn deadline(raw: &[u8]) -> Result<Option<Instant>> {
     let seconds: f64 = std::str::from_utf8(raw)
         .ok()
-        .and_then(|s| s.parse().ok())
+        .and_then(
+            |s| match s.strip_prefix("0x").or_else(|| s.strip_prefix("0X")) {
+                Some(hex) => u64::from_str_radix(hex, 16).ok().map(|v| v as f64),
+                None => s.parse().ok(),
+            },
+        )
         .filter(|s: &f64| s.is_finite())
         .ok_or("ERR timeout is not a float or out of range")?;
+    if seconds >= (i64::MAX / 1000) as f64 {
+        return Err("ERR timeout is out of range");
+    }
     if seconds < 0.0 {
         return Err("ERR timeout is negative");
     }

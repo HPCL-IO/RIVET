@@ -177,7 +177,13 @@ impl Replication {
         !self.redis_peers.is_empty()
     }
 
-    pub(in crate::server) fn redis_hint(&mut self, db: usize, r: &Request, reply: &Reply) {
+    pub(in crate::server) fn redis_hint(
+        &mut self,
+        db: usize,
+        r: &Request,
+        reply: &Reply,
+        lazy: bool,
+    ) {
         use Op::*;
         let a = &r.args;
         let Some(key) = a.first() else { return };
@@ -187,6 +193,10 @@ impl Replication {
             | Lset | Persist => {
                 args.push(r.op.name().to_ascii_uppercase().into());
                 args.extend_from_slice(a);
+            }
+            Spop if lazy => {
+                args.push("UNLINK".into());
+                args.push(key.clone());
             }
             Hgetdel => {
                 args.push("HDEL".into());
@@ -289,6 +299,7 @@ impl Replication {
                         (true, None) => Ok(vec!["PERSIST".into(), change.key.clone()]),
                         _ => effect(change),
                     },
+                    b"UNLINK" if change.value.is_some() => effect(change),
                     b"RESTORE" if change.value.is_some() => {
                         let mut args = h.args.clone();
                         if let Some(at) = change.expires {

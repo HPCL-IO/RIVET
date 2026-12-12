@@ -771,6 +771,15 @@ impl Engine {
                 .unwrap_or_else(Reply::error),
         }
     }
+    fn queue_oom(&self, session: &Session) -> bool {
+        let (max, policy) = self.admin.memory_limit();
+        max > 0
+            && policy == "noeviction"
+            && self
+                .live_bytes()
+                .saturating_add(session.queued_bytes as u64)
+                > max
+    }
     fn dispatch(&mut self, s: &mut Session, r: &Request, now: i64) -> Replies {
         use Op::*;
         let op = r.op;
@@ -873,6 +882,10 @@ impl Engine {
                     .any(|r| self.readonly_replica(r.op, &r.args))
                 {
                     Reply::error("READONLY You can't write against a read only replica.")
+                } else if self.queue_oom(s) && commands.iter().any(|cmd| queue_allocates(cmd.op)) {
+                    Reply::error(
+                        "EXECABORT OOM command not allowed when used memory > 'maxmemory'.",
+                    )
                 } else if s.rollback {
                     self.atomic(s, &commands, now)
                 } else if self.replication.has_redis_readers() {
@@ -880,6 +893,10 @@ impl Engine {
                 } else {
                     Reply::Array(commands.iter().map(|r| self.command(s, r, now)).collect())
                 }
+            }
+            _ if s.queue.is_some() && queue_allocates(op) && self.queue_oom(s) => {
+                s.dirty = true;
+                Reply::error("OOM command not allowed when used memory > 'maxmemory'.")
             }
             _ if s.queue.is_some() => {
                 let q = s.queue.as_mut().unwrap();
@@ -985,6 +1002,7 @@ impl Engine {
                 if s.queue.is_some() {
                     s.dirty = true;
                 }
+                self.admin.reject(r);
                 let _ = self.acl.audit(s, op, &r.args, "denied");
                 return (smallvec::smallvec![Reply::Error(error)], None);
             }
@@ -1050,7 +1068,8 @@ impl Engine {
             && let [reply] = replies.as_slice()
             && reply.error_message().is_none()
         {
-            self.replication.redis_hint(initial, r, reply);
+            self.replication
+                .redis_hint(initial, r, reply, self.dbs[initial].lazy_server_del);
         }
         let committed = match self.commit_request(op, initial) {
             Ok(revision) => revision,
@@ -1175,6 +1194,33 @@ struct Session {
     queued_bytes: usize,
     dirty: bool,
     rollback: bool,
+}
+fn queue_allocates(op: Op) -> bool {
+    use Op::*;
+    matches!(
+        op,
+        Set | Setnx
+            | Setex
+            | Psetex
+            | Mset
+            | Msetnx
+            | Append
+            | Setrange
+            | Setbit
+            | Lpush
+            | Rpush
+            | Lpushx
+            | Rpushx
+            | Linsert
+            | Hset
+            | Hsetnx
+            | Hmset
+            | Sadd
+            | Zadd
+            | Xadd
+            | Restore
+            | Copy
+    )
 }
 fn bounds(op: Op) -> (usize, usize) {
     use Op::*;

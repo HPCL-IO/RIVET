@@ -23,7 +23,8 @@ impl Engine {
         }
         if include(b"clients") {
             let clients = self.tracking.counts().0;
-            let blocked: usize = self.dbs.iter().map(|db| db.blocked.len()).sum();
+            let blocked = self.dbs.iter().map(|db| db.blocked.len()).sum::<usize>()
+                + self.admin.paused_count();
             write!(
                 out,
                 "# Clients\r\nconnected_clients:{}\r\nmaxclients:{}\r\nblocked_clients:{}\r\ntracking_clients:{clients}\r\n",

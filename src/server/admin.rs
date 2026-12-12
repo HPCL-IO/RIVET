@@ -369,6 +369,17 @@ impl Admin {
             self.settings.save(path, role)
         }
     }
+    pub(super) fn paused_count(&self) -> usize {
+        self.pause.as_ref().map_or(0, |p| p.receiver_count())
+    }
+    pub(super) fn reject(&mut self, r: &Request) {
+        if let Some(i) = super::acl::stats_index(r.op, &r.args) {
+            if i >= self.stats.len() {
+                self.stats.resize_with(i + 1, || None);
+            }
+            self.stats[i].get_or_insert_with(Box::default).reject();
+        }
+    }
     pub(super) fn has_pause(&self) -> bool {
         self.pause.as_ref().is_some_and(|pause| {
             pause
