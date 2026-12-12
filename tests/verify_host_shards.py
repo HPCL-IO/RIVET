@@ -5,12 +5,17 @@ import base64
 import json
 import os
 import secrets
+import select
+import socket
+import socketserver
 import sqlite3
 import subprocess
 import sys
 import tempfile
+import threading
 import urllib.request
-from contextlib import ExitStack
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 
 import redis
@@ -19,6 +24,142 @@ from verify_network import port, process, wait_for
 from verify_replication import relay
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+@contextmanager
+def after_fetch(upstream):
+    armed = threading.Event()
+    fired = threading.Event()
+    actions = []
+
+    class Forward(socketserver.BaseRequestHandler):
+        def handle(self):
+            try:
+                with socket.create_connection(
+                    ("127.0.0.1", upstream), timeout=4
+                ) as inner:
+                    previous = b""
+                    watched = False
+                    while True:
+                        ready, _, _ = select.select([inner, self.request], [], [], 2)
+                        for sock in ready:
+                            data = sock.recv(65536)
+                            if not data:
+                                return
+                            if sock is self.request:
+                                watched |= (
+                                    armed.is_set()
+                                    and b"$5\r\nFETCH\r\n" in (previous + data).upper()
+                                )
+                                previous = data[-16:]
+                                inner.sendall(data)
+                            else:
+                                self.request.sendall(data)
+                                if watched and armed.is_set():
+                                    armed.clear()
+                                    for call in actions:
+                                        call()
+                                    fired.set()
+            except OSError:
+                return
+
+    class Listener(socketserver.ThreadingTCPServer):
+        daemon_threads = True
+
+    with Listener(("127.0.0.1", 0), Forward) as server:
+        t = threading.Thread(target=server.serve_forever, daemon=True)
+        t.start()
+        try:
+            yield server.server_address[1], armed, fired, actions
+        finally:
+            server.shutdown()
+            t.join()
+
+
+def distributed(clients, keys, cluster, split, armed, fired, restart):
+    a, b = keys[0], keys[2]
+    start = clients[0].execute_command("RVCLUSTER", "CURSOR")
+    left = clients[2].execute_command("RVCLUSTER", "GET", a)
+    right = clients[1].execute_command("RVCLUSTER", "GET", b)
+    guard = ["RVCAS", start[0], 2, a, left[1], b, right[1], "MSET", a, "50", b, "50"]
+
+    def race(c):
+        try:
+            return c.execute_command(*guard) in (b"OK", True)
+        except redis.ResponseError as e:
+            assert "STALE" in str(e)
+            return False
+
+    with ThreadPoolExecutor(2) as pool:
+        assert sum(pool.map(race, clients[:2])) == 1
+    rows = clients[1].execute_command("RVCLUSTER", "CHANGES", *start, 20)
+    assert len(rows) == 1 and dict(
+        zip(rows[0][1][::2], rows[0][1][1::2], strict=True)
+    ) == {a: b"50", b: b"50"}
+    with clients[0].client() as c:
+        c.execute_command("MULTI", "ROLLBACK")
+        c.execute_command("SET", a, "999")
+        c.execute_command("LPUSH", b, "bad")
+        try:
+            c.execute_command("EXEC")
+        except redis.ResponseError as e:
+            assert "WRONGTYPE" in str(e)
+        else:
+            raise AssertionError("failed cross-shard transaction committed")
+    assert cluster.get(a) == b"50"
+    cut = clients[0].execute_command("RVCLUSTER", "CURSOR")
+    with clients[1].client() as c:
+        c.execute_command("MULTI", "ROLLBACK")
+        c.execute_command("DECRBY", a, 5)
+        c.execute_command("INCRBY", b, 5)
+        c.execute_command("INCRBY", a, 5)
+        c.execute_command("DECRBY", b, 5)
+        assert c.execute_command("EXEC") == [45, 55, 50, 50]
+    assert len(clients[2].execute_command("RVCLUSTER", "CHANGES", *cut, 2)) == 1
+    for code in (
+        "redis.call('SET',KEYS[1],'999'); return redis.call('GET','undeclared')",
+        "redis.set_repl(redis.REPL_NONE); return redis.call('SET',KEYS[1],'999')",
+    ):
+        try:
+            clients[0].eval(code, 1, a)
+        except redis.ResponseError as e:
+            assert "declared" in str(e) or "propagation" in str(e)
+        else:
+            raise AssertionError("unsafe scoped script succeeded")
+    assert cluster.get(a) == b"50"
+    script = "local a=redis.call('INCRBY',KEYS[1],-1); local b=redis.call('INCRBY',KEYS[2],1); return {a,b}"
+    before = clients[0].execute_command("RVCLUSTER", "CURSOR")
+    with ThreadPoolExecutor(4) as pool:
+        replies = list(
+            pool.map(lambda i: clients[i % 3].eval(script, 2, a, b), range(12))
+        )
+    assert all(sum(row) == 100 for row in replies)
+    updates = clients[0].execute_command("RVCLUSTER", "CHANGES", *before, 32)
+    assert [r[0] for r in updates] == list(range(before[1] + 1, before[1] + 13))
+    assert all(sum(map(int, row[1][1::2])) == 100 for row in updates)
+    armed.set()
+    before = clients[0].execute_command("RVCLUSTER", "CURSOR")
+    assert clients[0].eval(script, 2, a, b) == [37, 63]
+    assert fired.is_set() and not split.is_set()
+    assert clients[1].get(a) == b"37"
+    try:
+        clients[2].get(b)
+    except redis.exceptions.TryAgainError:
+        pass
+    else:
+        raise AssertionError("isolated participant served obsolete data")
+    restart()
+    split.set()
+    wait_for(lambda: clients[2].get(b) == b"63", seconds=15)
+    last = clients[1].execute_command("RVCLUSTER", "CHANGES", *before, 32)
+    assert len(last) == 1 and dict(
+        zip(last[0][1][::2], last[0][1][1::2], strict=True)
+    ) == {a: b"37", b: b"63"}
+    assert (
+        clients[1].execute_command("RVCLUSTER", "GET", a)[1]
+        == clients[0].execute_command("RVCLUSTER", "GET", b)[1]
+        == last[0][0]
+    )
 
 
 def verify(server, runtime, image, root, stack, encrypted):
@@ -81,6 +222,8 @@ def verify(server, runtime, image, root, stack, encrypted):
 
     wait_for(ready, seconds=40)
     public = [allocate() for _ in range(3)]
+    bound = list(public)
+    public[2], armed, fired, actions = stack.enter_context(after_fetch(bound[2]))
     native = [allocate() for _ in range(3)]
     config = root / "nodes.json"
     config.write_text(
@@ -96,6 +239,7 @@ def verify(server, runtime, image, root, stack, encrypted):
     ap = root / "admin.key"
     ap.write_text(secrets.token_hex(20))
     routes = [stack.enter_context(relay(p)) for p in etcd]
+    actions.append(routes[2][1].clear)
     encryption = root / "storage.key"
     encryption.write_bytes(secrets.token_bytes(32))
 
@@ -114,6 +258,8 @@ def verify(server, runtime, image, root, stack, encrypted):
             ROOT / "ha/shards.py",
             "--node",
             str(i),
+            "--port",
+            str(bound[i]),
             "--members",
             config,
             "--volume",
@@ -178,6 +324,7 @@ def verify(server, runtime, image, root, stack, encrypted):
     for i, k in enumerate(keys):
         assert cluster.set(k, bytes([0, i, 255]))
         assert cluster.get(k) == bytes([0, i, 255])
+    key_cut = clients[2].execute_command("RVCLUSTER", "GET", keys[0])
     number = key_slot(keys[0])
     tagkey = keys[0] + b":hash"
     with clients[0].pipeline() as tx:
@@ -245,6 +392,7 @@ def verify(server, runtime, image, root, stack, encrypted):
 
     wait_for(receiving, seconds=25)
     assert clients[1].hget(tagkey, "a") == b"last"
+    assert clients[1].execute_command("RVCLUSTER", "GET", keys[0]) == key_cut
     assert clients[1].execute_command("RVCLUSTER", "CURSOR") == before_move
     workers[0], fronts[0] = worker(0), frontend(0)
     wait_for(
@@ -275,6 +423,12 @@ def verify(server, runtime, image, root, stack, encrypted):
     assert clients[2].mset(dict(pairs[:50]))
     assert clients[2].mset(dict(pairs[50:]))
     epoch, rev, stamp, now = clients[0].execute_command("RVCLUSTER", "SNAPSHOTCUT")
+    try:
+        clients[2].execute_command("RVCLUSTER", "FETCH", stamp, now, keys[2])
+    except redis.exceptions.NoPermissionError:
+        pass
+    else:
+        raise AssertionError("ordinary data principal fetched a raw participant image")
     snap = clients[1].execute_command("RVCLUSTER", "SNAPSHOT")
     values = dict(zip(snap[2][::2], snap[2][1::2], strict=True))
     assert (
@@ -311,6 +465,14 @@ def verify(server, runtime, image, root, stack, encrypted):
         [rev + 1, [expiring, b"soon"]],
         [rev + 2, [expiring, None]],
     ]
+
+    def restart_target():
+        for proc in (fronts[2], workers[2]):
+            proc.kill()
+            proc.wait(5)
+        workers[2], fronts[2] = worker(2), frontend(2)
+
+    distributed(clients, keys, cluster, routes[2][1], armed, fired, restart_target)
     if encrypted:
         prefix = f"/rivet/shards/{tag}/".encode()
         req = urllib.request.Request(
@@ -346,7 +508,7 @@ def verify(server, runtime, image, root, stack, encrypted):
 
     wait_for(refused, [stale], seconds=15)
     print(
-        "Three data processes and volumes, three etcd members, stock Redis Cluster reads, partitioned writes, interrupted slot migration, stable global cursor and cold process restart passed."
+        "Three shards and three consensus members passed stock client routing, slot migration, global snapshots, expiry, cross-shard CAS, rollback, concurrent Lua transfers and participant crash recovery."
     )
 
 

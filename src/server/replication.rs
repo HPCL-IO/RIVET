@@ -342,9 +342,16 @@ impl Engine {
 
     fn replication_rpc(&mut self, s: &mut Session, args: &[Bytes]) -> io::Result<Reply> {
         if args.first().is_some_and(|op| {
-            [b"PLAN".as_slice(), b"PATCH", b"ATTACH", b"RESET", b"VIEW"]
-                .iter()
-                .any(|name| eq(op, name))
+            [
+                b"PLAN".as_slice(),
+                b"PATCH",
+                b"ATTACH",
+                b"RESET",
+                b"VIEW",
+                b"STAGE",
+            ]
+            .iter()
+            .any(|name| eq(op, name))
         }) {
             return self.quorum(s.id, args);
         }
