@@ -706,7 +706,27 @@ impl Engine {
         if !session.authed
             || until <= Instant::now()
             || matches!(request.op, Op::Client | Op::Quit | Op::Auth | Op::Hello)
-            || writes && super::read_only(request.op)
+            || !super::arity(request.op, request.args.len())
+            || writes && {
+                let blocked = |r: &Request| match r.op {
+                    Op::Pfcount | Op::Publish | Op::Spublish => true,
+                    Op::Eval | Op::Evalsha | Op::Fcall | Op::Function => {
+                        self.requires_writable_db(r.op, &r.args)
+                    }
+                    Op::Select | Op::Multi | Op::Discard | Op::Watch | Op::Unwatch | Op::Script => {
+                        false
+                    }
+                    _ => !super::read_only(r.op),
+                };
+                if request.op == Op::Exec {
+                    !session
+                        .queue
+                        .as_ref()
+                        .is_some_and(|q| q.iter().any(blocked))
+                } else {
+                    session.queue.is_some() || !blocked(request)
+                }
+            }
         {
             return None;
         }
@@ -996,7 +1016,13 @@ impl Engine {
                 self.admin.stats.clear();
                 self.evicted_keys = 0;
                 self.released_functions.reset_stats();
-                for counters in self.dbs.iter().filter_map(|db|db.release_counters.as_deref()) {counters.reset_stats()}
+                for counters in self
+                    .dbs
+                    .iter()
+                    .filter_map(|db| db.release_counters.as_deref())
+                {
+                    counters.reset_stats()
+                }
                 self.total_connections = 0;
                 Ok(Reply::ok())
             }

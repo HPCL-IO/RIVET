@@ -100,6 +100,10 @@ def verify(executable):
                 assert writer.ping()
                 assert control.execute_command("CLIENT", "PAUSE", 2000, "WRITE")
                 assert control.execute_command("CLIENT", "PAUSE", 1, "WRITE")
+                assert writer.execute_command("SELECT", 0)
+                with writer.pipeline() as reads:
+                    assert reads.ping().get("during-pause").execute() == [True, None]
+                assert writer.eval("#!lua flags=no-writes\nreturn 9", 0) == 9
                 pending = pool.submit(writer.set, "during-pause", 1)
                 assert control.get("during-pause") is None
                 time.sleep(0.05)

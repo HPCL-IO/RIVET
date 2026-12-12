@@ -779,36 +779,39 @@ impl Engine {
     }
 
     pub(super) fn readonly_replica(&self, op: super::Op, args: &[Bytes]) -> bool {
+        self.replication.upstream.is_some() && self.requires_writable_db(op, args)
+    }
+
+    pub(super) fn requires_writable_db(&self, op: super::Op, args: &[Bytes]) -> bool {
         use super::Op::*;
-        self.replication.upstream.is_some()
-            && match op {
-                Rvtrigger => !args
-                    .first()
-                    .is_some_and(|v| eq(v, b"LIST") || eq(v, b"STATUS")),
-                Rvwasm => !args.first().is_some_and(|v| eq(v, b"LIST")),
-                Function => args.first().is_some_and(|v| {
-                    [b"LOAD".as_slice(), b"FLUSH", b"DELETE", b"RESTORE"]
-                        .iter()
-                        .any(|n| eq(v, n))
-                }),
-                Fcall => !args
-                    .first()
-                    .and_then(|name| self.functions.flags(name))
-                    .is_some_and(|flags| flags.contains("no-writes")),
-                Eval | Evalsha => {
-                    let source = args.first().and_then(|value| {
-                        if op == Eval {
-                            Some(value)
-                        } else {
-                            self.scripts.get(value.to_ascii_lowercase().as_slice())
-                        }
-                    });
-                    !source.is_some_and(|src| {
-                        matches!(super::scripts::eval_body(src), Ok((_, Some(true))))
-                    })
-                }
-                Swapdb | Flushall | Flushdb | Rvcas | Rvlease => true,
-                _ => super::transactions::data_command(op) && !super::read_only(op),
+        match op {
+            Rvtrigger => !args
+                .first()
+                .is_some_and(|v| eq(v, b"LIST") || eq(v, b"STATUS")),
+            Rvwasm => !args.first().is_some_and(|v| eq(v, b"LIST")),
+            Function => args.first().is_some_and(|v| {
+                [b"LOAD".as_slice(), b"FLUSH", b"DELETE", b"RESTORE"]
+                    .iter()
+                    .any(|n| eq(v, n))
+            }),
+            Fcall => !args
+                .first()
+                .and_then(|name| self.functions.flags(name))
+                .is_some_and(|flags| flags.contains("no-writes")),
+            Eval | Evalsha => {
+                let source = args.first().and_then(|value| {
+                    if op == Eval {
+                        Some(value)
+                    } else {
+                        self.scripts.get(value.to_ascii_lowercase().as_slice())
+                    }
+                });
+                !source.is_some_and(|src| {
+                    matches!(super::scripts::eval_body(src), Ok((_, Some(true))))
+                })
             }
+            Swapdb | Flushall | Flushdb | Rvcas | Rvlease => true,
+            _ => super::transactions::data_command(op) && !super::read_only(op),
+        }
     }
 }
