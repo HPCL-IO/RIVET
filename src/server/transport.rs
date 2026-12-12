@@ -122,8 +122,7 @@ pub(super) async fn listen_router(
         Some(settings) => Some(settings.start(stop.subscribe(), &mut tasks).await?),
         None => None,
     };
-    let mut redis = super::listener::Listener::bind(cfg.redis_bind, cfg.uring_network).await?;
-    let mut native = super::listener::Listener::bind(cfg.native_bind, cfg.uring_network).await?;
+    let (mut redis, mut native, mut handoff) = super::handoff::listeners(&cfg, &router).await?;
     let mut replica = cfg.replica.clone();
     if replica.password.is_none() {
         replica.password = cfg.password.clone();
@@ -135,6 +134,7 @@ pub(super) async fn listen_router(
         stop.subscribe(),
     ));
     ready()?;
+    handoff.ready().await?;
     eprintln!(
         "RIVET {} ready. Redis {}. Native {}.",
         env!("CARGO_PKG_VERSION"),
@@ -152,7 +152,17 @@ pub(super) async fn listen_router(
     save.tick().await;
     tokio::pin!(shutdown);
     loop {
+        let draining = handoff.draining();
+        if draining
+            && handoff
+                .step(&router, clients.available_permits() == cfg.max_clients)
+                .await?
+        {
+            break;
+        }
         let (conn, native) = tokio::select! {
+            result = handoff.request(), if !draining => { result?; continue; }
+            _ = time::sleep(Duration::from_millis(5)), if draining => continue,
             _ = &mut shutdown => break,
             _ = expire.tick() => {
                 for endpoint in router.endpoints() {
@@ -186,8 +196,8 @@ pub(super) async fn listen_router(
                 }
                 continue;
             }
-            result = redis.accept() => (result?, false),
-            result = native.accept() => (result?, true),
+            result = redis.accept(), if !draining => (result?, false),
+            result = native.accept(), if !draining => (result?, true),
             _ = tasks.join_next(), if !tasks.is_empty() => continue,
         };
         let Ok(limit) = clients.clone().try_acquire_owned() else {

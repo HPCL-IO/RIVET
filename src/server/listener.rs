@@ -16,6 +16,8 @@ pub(super) enum Listener {
     Tcp(TcpListener),
     #[cfg(all(target_os = "linux", feature = "uring-network"))]
     Ring(ring::Listener),
+    #[cfg(all(target_os = "linux", feature = "uring-network"))]
+    InheritedRing(TcpListener, ring::Streams),
 }
 
 impl Listener {
@@ -39,7 +41,22 @@ impl Listener {
             Self::Tcp(t) => t.local_addr(),
             #[cfg(all(target_os = "linux", feature = "uring-network"))]
             Self::Ring(r) => Ok(r.addr),
+            #[cfg(all(target_os = "linux", feature = "uring-network"))]
+            Self::InheritedRing(t, _) => t.local_addr(),
         }
+    }
+    #[cfg(unix)]
+    pub async fn inherited(socket: std::net::TcpListener, ring: bool) -> io::Result<Self> {
+        let listener = TcpListener::from_std(socket)?;
+        if ring {
+            #[cfg(all(target_os = "linux", feature = "uring-network"))]
+            return Ok(Self::InheritedRing(listener, ring::Streams::start().await?));
+            #[cfg(not(all(target_os = "linux", feature = "uring-network")))]
+            return Err(io::Error::other(
+                "io_uring networking requires a Linux build with uring-network",
+            ));
+        }
+        Ok(Self::Tcp(listener))
     }
     pub async fn accept(&mut self) -> io::Result<(Stream, SocketAddr)> {
         match self {
@@ -50,6 +67,11 @@ impl Listener {
             }
             #[cfg(all(target_os = "linux", feature = "uring-network"))]
             Self::Ring(r) => r.accept().await,
+            #[cfg(all(target_os = "linux", feature = "uring-network"))]
+            Self::InheritedRing(t, streams) => {
+                let (socket, peer) = t.accept().await?;
+                Ok((streams.attach(socket)?, peer))
+            }
         }
     }
 }

@@ -170,6 +170,24 @@ impl Admin {
             self.settings.memory = limit;
         }
     }
+    #[cfg(unix)]
+    pub(super) fn transfer(
+        &mut self,
+        path: &Path,
+        restore: bool,
+        role: Option<(&str, u16)>,
+    ) -> io::Result<()> {
+        if restore {
+            std::fs::metadata(path)?;
+            self.settings = Settings::load(path)?;
+            if let Some(limit) = self.memory_ceiling {
+                self.set_memory_ceiling(limit);
+            }
+            Ok(())
+        } else {
+            self.settings.save(path, role)
+        }
+    }
     pub(super) fn memory_limit(&self) -> (u64, &'static str) {
         (self.settings.memory, self.settings.policy)
     }
