@@ -20,7 +20,7 @@ Embed it in your process, or run it as a server that speaks Redis and its own bi
 [![Podman](https://img.shields.io/badge/Podman-rootless%20OCI-892CA0?style=flat-square&logo=podman&logoColor=white)](SERVER.md#podman-quadlet)
 [![io_uring](https://img.shields.io/badge/Linux-io__uring-FCC624?style=flat-square&logo=linux&logoColor=black)](LIBRARY.md#linux-worker-notifications)
 
-[Quick start](#quick-start) · [Server guide](SERVER.md) · [Library guide](LIBRARY.md) · [Performance](#performance) · [Releases](https://github.com/HPCL-IO/RIVET/releases)
+[Quick start](#quick-start) · [Server guide](SERVER.md) · [Library guide](LIBRARY.md) · [Performance](#performance) · [Verification](VERIFICATION.md) · [Releases](https://github.com/HPCL-IO/RIVET/releases)
 
 </div>
 
@@ -35,7 +35,7 @@ Every RIVET table keeps its keys together with an ordered ring of recent changes
 <td width="50%" valign="top">
 
 **🔌 Works with Redis clients**<br>
-RESP2 and RESP3 on port 6379 support strings, hashes, sets, lists, TTLs, `WATCH`/`MULTI`/`EXEC`, Pub/Sub, Lua 5.1 and 16 logical databases.
+RESP2 and RESP3 on port 6379 serve strings, lists, sets, hashes with field TTLs, sorted sets, streams, JSON, time series and probabilistic data structures.
 
 </td>
 <td width="50%" valign="top">
@@ -69,7 +69,7 @@ Periodic, manual and shutdown snapshots are synced to disk, atomically swapped i
 <td valign="top">
 
 **🛡️ Secure defaults**<br>
-Loopback listeners, password authentication from a file or the environment, a connection cap, and a heap and time budget for every Lua script.
+Loopback listeners, ACLs, TLS and mutual TLS, isolated tenant databases, connection and memory quotas, and an administrator audit log.
 
 </td>
 </tr>
@@ -97,7 +97,7 @@ A resumable tool copies from Redis with exact expiration times, verifies both di
 <td valign="top">
 
 **🌐 HTTP adapter**<br>
-A small REST service over an embedded table, with an OpenAPI description out of the box.
+An optional server gateway provides OpenAPI, WebSocket changes, gRPC and a web console. Memcached clients can use classic text, meta text and binary requests.
 
 </td>
 </tr>
@@ -141,6 +141,21 @@ One TCP client, 64-byte values, 1,024 warm keys, release build on Windows x64 wi
 | SET | 1 | 36,803 ops/s | **37,343 ops/s** |
 
 p99 batch latencies and the method to reproduce these numbers are in the [server guide](SERVER.md#benchmarks).
+
+## Server capabilities in this checkout
+
+| Workload | Entry point |
+| --- | --- |
+| Redis clients, functions, field expiration, vectors, revision checks and rollback | [Server command guide](SERVER.md#redis-compatibility) |
+| Journal, revision-based recovery, encrypted storage and incremental backups | [Persistence and server settings](SERVER.md) |
+| Multi-core workers, local cross-shard Lua and atomic slot transfers | [Local worker cluster](SERVER.md#local-worker-cluster) |
+| Replication and Sentinel, majority-committed writes, or regional CRDT data | [Server replication](SERVER.md#asynchronous-replication) · [Quorum endpoint](ha/README.md) · [Regional replication](ha/REGIONS.md) |
+| HTTP, WebSocket, gRPC, browser console and memcached | [Network gateways](gateway/README.md) |
+| Python, Go, Node.js, Java and embedded C applications | [Client and C bindings](bindings/README.md) |
+| Kubernetes reconciliation, Windows service lifecycle and Unix upgrades | [Kubernetes](SERVER.md#kubernetes-operator) · [Operation and upgrades](SERVER.md#unix-process-upgrades) |
+| Compatibility results, workload comparisons and reproduction | [Verification](VERIFICATION.md) |
+
+The downloadable v0.2.0 release predates these additions. The source build commands below use the features present in this checkout.
 
 ## Quick start
 
