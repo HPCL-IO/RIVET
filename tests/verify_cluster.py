@@ -213,7 +213,25 @@ def verify(exe):
         before = source.execute_command("RVCLUSTER", "CHANGES", epoch, revision, 4096)
         assert [rev for rev, _ in before] == list(range(revision + 1, pre_move[1] + 1))
         assert all(set(row[1][::2]) == {keys[0], keys[2]} for row in before[:17])
+        channel = keys[0] + b":news"
+        subscriber = Wire(ports[0])
+        cleanup.callback(subscriber.close)
+        assert subscriber.call("SSUBSCRIBE", channel) == [b"ssubscribe", channel, 1]
+        assert source.spublish(channel, "first") == 1
+        assert subscriber.reply() == [b"smessage", channel, b"first"]
+        try:
+            target.spublish(channel, "wrong owner")
+        except MovedError as move:
+            assert move.port == ports[0]
+        else:
+            raise AssertionError("non-owner published a shard message")
         source.execute_command("RVCLUSTER", "MOVE", slot, ids[2])
+        assert subscriber.stream.read(1) == b""
+        moved_subscriber = Wire(ports[2])
+        cleanup.callback(moved_subscriber.close)
+        assert moved_subscriber.call("SSUBSCRIBE", channel) == [b"ssubscribe", channel, 1]
+        assert target.spublish(channel, "second") == 1
+        assert moved_subscriber.reply() == [b"smessage", channel, b"second"]
         assert source.execute_command("RVCLUSTER", "CURSOR") == pre_move
         assert (
             source.execute_command("RVCLUSTER", "GET", keys[0]) == version_before_move

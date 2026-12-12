@@ -69,6 +69,17 @@ impl Membership {
     }
 }
 impl Hub {
+    pub(super) fn retire_slot(&mut self, slot: usize) {
+        self.shards.retain(|channel, peers| {
+            if super::cluster::slot(channel) != slot {
+                return true;
+            }
+            for peer in peers.values() {
+                peer.close.send_replace(true);
+            }
+            false
+        });
+    }
     #[cfg(unix)]
     pub fn restore_members(&mut self, m: &Membership, id: u64, peer: &Peer) {
         for (members, peers) in [

@@ -134,8 +134,14 @@ fn finish(state: &State, engines: &mut Engines<'_>, decision: &Decision) -> io::
             .iter()
             .map(|a| a.load(Ordering::Acquire))
             .collect();
+        let previous = slots[usize::from(s)];
         slots[usize::from(s)] = n;
         topology::save(&state.directory, &state.nodes, &slots)?;
+        if previous != n {
+            engines[usize::from(previous)]
+                .hub
+                .retire_slot(usize::from(s));
+        }
         state.owner[usize::from(s)].store(n, Ordering::Release);
         state.importing[usize::from(s)].store(NONE, Ordering::Release);
         state.migrating[usize::from(s)].store(NONE, Ordering::Release);

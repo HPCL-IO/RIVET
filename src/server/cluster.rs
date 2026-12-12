@@ -155,6 +155,25 @@ impl Local {
         if r.op == Op::Select && r.args.first().is_some_and(|db| db.as_ref() != b"0") {
             return Some(Reply::error("ERR SELECT is not allowed in cluster mode"));
         }
+        if matches!(r.op, Op::Spublish | Op::Ssubscribe) {
+            let s = slot(r.args.first()?);
+            let owner = self.owner(s);
+            let error = if r.op == Op::Ssubscribe && r.args.iter().any(|channel| slot(channel) != s)
+            {
+                Some(Reply::error(
+                    "CROSSSLOT Channels do not hash to the same slot",
+                ))
+            } else if owner != self.index {
+                Some(self.moved(s, owner, false))
+            } else {
+                None
+            };
+            if error.is_some() && session.queue.is_some() {
+                session.dirty = true;
+            }
+            session.asking = false;
+            return error;
+        }
         if session.queue.is_some() || matches!(r.op, Op::Asking | Op::Multi) {
             return None;
         }

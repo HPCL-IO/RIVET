@@ -410,6 +410,8 @@ Run `python tools/compare_servers.py --rivet-image <image> --valkey-image <image
 
 `SSUBSCRIBE`, `SUNSUBSCRIBE` and `SPUBLISH` share a separate channel namespace. `PUBSUB SHARDCHANNELS` and `PUBSUB SHARDNUMSUB` report shard subscriptions on this node.
 
+In the local worker cluster, shard channels use the same hash tags and slot owners as keys. The previous owner serves the channel until a slot transfer commits. Connections subscribed to a moved channel close at the ownership change. A subscriber reconnects to the current owner and subscribes again. Use a retained stream when messages must survive the reconnect.
+
 For replayable messages, publish using `XADD news * message payload` and read with `XREAD BLOCK 5000 STREAMS news last-delivered-id`. Each subscriber persists its last processed ID and can resume after disconnect or server restart. Enable the journal and select the fsync policy required by the publisher. Entries remain available until explicitly deleted or trimmed.
 
 `RVSNAPSHOT MATCH pattern` returns a filtered snapshot and an atomic starting cursor. Poll with `RVCHANGES epoch cursor scan-limit MATCH pattern`. The reply contains the next cursor and the matching changes. Advance to that cursor even for an empty batch. After `LAGGED`, take a fresh filtered snapshot. A connector checkpoint is tied to its logical `--source`, database, filter and sink. For automatic reconnection, pass a native `--alternate host:port` for each failover candidate. The connector selects a writable primary and preserves event IDs across the transition.
