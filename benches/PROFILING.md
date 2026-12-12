@@ -74,3 +74,12 @@ An exploratory comparison at `9429519` used one ordinary release and one profile
 | 16,384 keys, 256 bytes, P1, 150,000 per command | 2 | 43,148 | 61,685 | 57,585 | 63,726 |
 
 The two JSON files identify the ordinary image as `RIVET baseline` and the profile-guided image as `RIVET`. [P16 trial](results/pgo-9429519-p16.json) · [P1 trial](results/pgo-9429519-p1.json)
+
+At `5c5d4c0`, the same compilation trial yielded these medians. PGO won all four paired P16 SET samples and three of four GET samples. P16 median p99 fell from 4.391 to 1.071 ms for SET and rose from 0.663 to 1.287 ms for GET. The P1 trial had one win and one loss per command. Its PGO SET p99 ranged from 0.391 to 6.279 ms. [P16 samples](results/pgo-5c5d4c0-p16.json) · [P1 samples](results/pgo-5c5d4c0-p1.json)
+
+| Workload | Runs | Ordinary SET/s | Profile-guided SET/s | Ordinary GET/s | Profile-guided GET/s |
+|---|---:|---:|---:|---:|---:|
+| 1,024 keys, 64 bytes, P16, 500,000 per command | 4 | 210,927 | 365,512 | 428,272 | 500,107 |
+| 16,384 keys, 256 bytes, P1, 150,000 per command | 2 | 54,124 | 47,184 | 69,229 | 74,194 |
+
+Callgrind counted 106,276,583 ordinary and 77,696,226 PGO instructions for 20,000 SET requests. It counted 76,231,989 ordinary and 54,665,146 PGO instructions for the same number of GETs. The ordinary and PGO text sections matched their symbolized copies, with SHA-256 `9a111ac863986f136621be1e508886f4e497e4d7eb4ca87294b52fe808833479` and `e77f7f3b83ba9f2318a81fa0acd533aa044fbec340431e1608d5205d9c6666e6` respectively. [Ordinary SET](results/profile-5c5d4c0/ordinary-set.callgrind.gz) · [Ordinary GET](results/profile-5c5d4c0/ordinary-get.callgrind.gz) · [PGO SET](results/profile-5c5d4c0/pgo-set.callgrind.gz) · [PGO GET](results/profile-5c5d4c0/pgo-get.callgrind.gz)
