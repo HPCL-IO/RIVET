@@ -52,3 +52,5 @@ python3 benches/completion/matrix.py --server /tmp/completion-server --client /t
 Select a fresh output path and two CPUs assigned to different physical cores. Python 3.11 or later is required. Add `--backends epoll ring` to run just the single-shot comparison. Each raw document stores binary SHA-256 values, order, user and kernel CPU time, wall time, latency, host canaries, CPU pressure and kernel event counts. Use `gzip -dc` to read the archived JSON. The advanced probe rebuilt from the files here had the same ELF SHA-256 as the measured binary, `cf03be3c22e62ae2ff64c5eb17755dbb1563a95190e9cc206501c978555bf63e`, when linked with static liburing. The packaged benchmark client shares its request and validation routines with the scalar P1 client. Its executable differs from the original tested client, which also included the unused scalar entry point. Both implementations passed the complete reply checks.
 
 The [stock-client comparison](STOCK.md) uses an unmodified redis-benchmark with the standalone server, both direct loops and three peers.
+
+The [full-server scheduling comparison](GROUP.md) uses both socket schedulers in one RIVET executable.
