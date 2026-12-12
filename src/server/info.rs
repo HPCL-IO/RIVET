@@ -82,6 +82,10 @@ impl Engine {
                 .unwrap();
             }
         }
+        if include(b"commandstats") {
+            out.push_str("# Commandstats\r\n");
+            self.admin.command_stats(&mut out);
+        }
         if include(b"replication") {
             self.repl_info(&mut out);
         }

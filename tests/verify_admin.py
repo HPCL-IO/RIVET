@@ -22,6 +22,14 @@ def verify(executable):
         with process(executable, [], env, root / "first.log") as child:
             control = redis.Redis(port=rp, protocol=2, socket_timeout=4)
             wait_for(control.ping, [child])
+            control.config_resetstat()
+            control.set("histogram", "sample")
+            control.get("histogram")
+            hist = control.execute_command("LATENCY", "HISTOGRAM", "set", "get")
+            assert hist[b"set"][b"calls"] == hist[b"get"][b"calls"] == 1
+            assert list(hist[b"get"][b"histogram_usec"].values())[-1] == 1
+            stats = control.info("commandstats")
+            assert stats["cmdstat_get"]["calls"] == 1
             assert control.config_set("slowlog-log-slower-than", 0)
             assert control.config_set("slowlog-max-len", 4)
             control.set("watched", "x")

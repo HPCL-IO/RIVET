@@ -272,6 +272,11 @@ impl Engine {
         } else {
             self.command_inner(s, r, now)
         };
+        let reply = if matches!(&reply,Reply::Error(message) if message == ARITY) {
+            arity_reply(r.op)
+        } else {
+            reply
+        };
         if self.tracking.enabled() {
             let reads = if capture {
                 self.dbs[s.db].script_reads.take()
@@ -642,11 +647,11 @@ impl Engine {
             if s.queue.is_some() {
                 s.dirty = true;
             }
-            return vec![Reply::error(if op == Unknown {
-                "ERR unknown command"
+            return vec![if op == Unknown {
+                Reply::error("ERR unknown command")
             } else {
-                ARITY
-            })];
+                arity_reply(op)
+            }];
         }
         if let Some(c) = &self.cluster
             && let Some(reply) = c.redirect(&self.dbs[s.db], s, &r)
@@ -835,7 +840,10 @@ impl Engine {
         let observed = self.admin.begin(s, &r, self.now());
         self.tracking_writer = Some(s.id);
         let replies = self.dispatch(s, r);
-        self.admin.finish(observed);
+        self.admin.finish(
+            observed,
+            replies.iter().any(|reply| reply.error_message().is_some()),
+        );
         let now = self.now();
         let completed =
             self.wake_waiters(matches!(op, Op::Exec | Op::Copy | Op::Rvcas), initial, now);
@@ -1139,6 +1147,12 @@ fn bounds(op: Op) -> (usize, usize) {
         Georadius | GeoradiusRo => (5, any),
         _ => (0, 0),
     }
+}
+fn arity_reply(op: Op) -> Reply {
+    Reply::Error(format!(
+        "ERR wrong number of arguments for '{}' command",
+        op.name().to_ascii_lowercase()
+    ))
 }
 fn arity(op: Op, n: usize) -> bool {
     let (min, max) = bounds(op);

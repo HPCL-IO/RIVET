@@ -329,6 +329,12 @@ pub(super) fn name(op: Op, args: &[Bytes]) -> String {
     }
     name
 }
+pub(super) fn known_name(name: &str) -> Option<&'static str> {
+    metadata::NAMES
+        .binary_search(&name)
+        .ok()
+        .map(|idx| metadata::NAMES[idx])
+}
 fn millis() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)

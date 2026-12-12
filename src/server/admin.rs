@@ -5,6 +5,7 @@ use super::{
     pubsub::Peer,
 };
 use bytes::Bytes;
+mod timings;
 use std::{
     collections::{HashMap, VecDeque},
     fmt::Write as _,
@@ -22,6 +23,7 @@ struct Settings {
     slow_us: i64,
     slow_limit: usize,
     latency_ms: u64,
+    latency_tracking: bool,
     notifications: String,
 }
 impl Default for Settings {
@@ -33,6 +35,7 @@ impl Default for Settings {
             slow_us: 10000,
             slow_limit: 128,
             latency_ms: 0,
+            latency_tracking: true,
             notifications: String::new(),
         }
     }
@@ -55,6 +58,16 @@ impl Settings {
                 .ok_or(SYNTAX)?;
             return Ok(());
         }
+        if eq(name, b"latency-tracking") {
+            self.latency_tracking = if eq(raw, b"yes") {
+                true
+            } else if eq(raw, b"no") {
+                false
+            } else {
+                return Err(SYNTAX);
+            };
+            return Ok(());
+        }
         let val = integer(raw)?;
         if eq(name, b"slowlog-log-slower-than") {
             self.slow_us = val;
@@ -67,8 +80,12 @@ impl Settings {
         }
         Ok(())
     }
-    fn values(&self) -> [(&'static str, String); 6] {
+    fn values(&self) -> [(&'static str, String); 7] {
         [
+            (
+                "latency-tracking",
+                if self.latency_tracking { "yes" } else { "no" }.to_owned(),
+            ),
             ("notify-keyspace-events", self.notifications.clone()),
             ("maxmemory", self.memory.to_string()),
             ("maxmemory-policy", self.policy.to_owned()),
@@ -157,6 +174,7 @@ pub(super) struct Admin {
     max_latency: u64,
     pub monitors: HashMap<u64, Peer>,
     pub commands: u64,
+    stats: std::collections::BTreeMap<&'static str, timings::Timings>,
     pub clients: HashMap<u64, (SocketAddr, Peer)>,
     pub pause: tokio::sync::watch::Sender<Option<(Instant, bool)>>,
 }
@@ -211,6 +229,7 @@ impl Admin {
             max_latency: 0,
             monitors: HashMap::new(),
             commands: 0,
+            stats: Default::default(),
             clients: HashMap::new(),
             pause: tokio::sync::watch::channel(None).0,
         })
@@ -253,9 +272,6 @@ impl Admin {
                 }
             }
         }
-        if self.settings.slow_us < 0 && self.settings.latency_ms == 0 {
-            return None;
-        }
         Some(Sample {
             start: Instant::now(),
             now,
@@ -264,11 +280,19 @@ impl Admin {
             name: s.name.clone().unwrap_or_default(),
         })
     }
-    pub fn finish(&mut self, sample: Option<Sample>) {
+    pub fn finish(&mut self, sample: Option<Sample>, failed: bool) {
         let Some(sample) = sample else {
             return;
         };
         let us = sample.start.elapsed().as_micros().min(i64::MAX as u128) as i64;
+        let name = super::acl::name(sample.request.op, &sample.request.args);
+        if let Some(canonical) = super::acl::known_name(&name) {
+            self.stats.entry(canonical).or_default().record(
+                us as u64,
+                failed,
+                self.settings.latency_tracking,
+            );
+        }
         let ms = us as u64 / 1000;
         let sec = sample.now / 1000;
         if self.settings.latency_ms > 0 && ms >= self.settings.latency_ms {
@@ -338,7 +362,23 @@ impl Admin {
             _ => Err(SYNTAX),
         }
     }
+    pub fn command_stats(&self, out: &mut String) {
+        for (name, stats) in &self.stats {
+            stats.info(out, name);
+        }
+    }
     pub fn latency(&mut self, a: &[Bytes]) -> Result<Reply, &'static str> {
+        if let Some((cmd, terms)) = a.split_first()
+            && eq(cmd, b"HISTOGRAM")
+        {
+            return Ok(Reply::Map(
+                self.stats
+                    .iter()
+                    .filter(|(name, _)| timings::selected(name, terms))
+                    .filter_map(|(name, stats)| Some((Reply::text(name), stats.reply()?)))
+                    .collect(),
+            ));
+        }
         match a {
             [cmd] if eq(cmd, b"LATEST") => Ok(Reply::Array(
                 self.latency
@@ -521,6 +561,7 @@ impl Engine {
             }
             [cmd] if eq(cmd, b"RESETSTAT") => {
                 self.admin.commands = 0;
+                self.admin.stats.clear();
                 self.evicted_keys = 0;
                 self.total_connections = 0;
                 Ok(Reply::ok())

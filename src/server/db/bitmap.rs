@@ -115,6 +115,7 @@ fn fields(readonly: bool, args: &[Bytes], initial: Bytes) -> Result<(Reply, Opti
     let mut mode = Overflow::Wrap;
     let mut output = Vec::new();
     let mut changes: Option<Vec<u8>> = None;
+    let mut dirty = false;
     while !rest.is_empty() {
         let command = &rest[0];
         if eq(command, b"OVERFLOW") {
@@ -168,7 +169,9 @@ fn fields(readonly: bool, args: &[Bytes], initial: Bytes) -> Result<(Reply, Opti
         let low = if signed { -modulus / 2 } else { 0 };
         let high = low + modulus - 1;
         let data = changes.get_or_insert_with(|| initial.to_vec());
-        data.resize(data.len().max((begin + width).div_ceil(8)), 0);
+        let required = (begin + width).div_ceil(8);
+        dirty |= required > data.len();
+        data.resize(data.len().max(required), 0);
         let result = if (low..=high).contains(&value) {
             value
         } else {
@@ -181,12 +184,16 @@ fn fields(readonly: bool, args: &[Bytes], initial: Bytes) -> Result<(Reply, Opti
                 Overflow::Wrap => low + (value - low).rem_euclid(modulus),
             }
         };
+        dirty |= increment || result != old;
         for n in 0..width {
             write_bit(data, begin + n, (result >> (width - 1 - n)) & 1 == 1);
         }
         output.push(Reply::Int(if increment { result } else { old } as i64));
     }
-    Ok((Reply::Array(output), changes.map(Into::into)))
+    Ok((
+        Reply::Array(output),
+        changes.filter(|_| dirty).map(Into::into),
+    ))
 }
 
 impl Db {
