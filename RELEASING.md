@@ -4,10 +4,19 @@ Build Windows and Linux from the same committed revision. Use the Rust version i
 
 ## Windows x64
 
-Run in an x64 Windows MSVC build environment.
+Run from the repository root in PowerShell with the x64 MSVC toolchain. The following flags map the Rust and native dependency build paths to stable names and omit the linker host directory from PE debug records.
 
 ```powershell
-$env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS = '-Ctarget-feature=+crt-static'
+$source = (Get-Location).Path
+$cargo = [IO.Path]::GetFullPath(($env:CARGO_HOME ?? (Join-Path $env:USERPROFILE '.cargo')))
+$rustup = [IO.Path]::GetFullPath(($env:RUSTUP_HOME ?? (Join-Path $env:USERPROFILE '.rustup')))
+$target = [IO.Path]::GetFullPath(($env:CARGO_TARGET_DIR ?? (Join-Path $source 'target')))
+$mappings = @("$source=/src/rivet", "$cargo=/cargo", "$rustup=/rustup", "$target=/build")
+$flags = @('-Ctarget-feature=+crt-static', '-Cstrip=symbols', '-Clink-arg=/PDBALTPATH:%_PDB%')
+$env:CARGO_ENCODED_RUSTFLAGS = ($flags + @($mappings | ForEach-Object { "--remap-path-prefix=$_" })) -join [char]31
+$env:_CL_ = '/experimental:deterministic ' + (($mappings | ForEach-Object { '"/pathmap:' + $_ + '"' }) -join ' ')
+$env:CFLAGS_x86_64_pc_windows_msvc = '/experimental:deterministic'
+$env:CXXFLAGS_x86_64_pc_windows_msvc = '/experimental:deterministic'
 cargo build --locked --release --target x86_64-pc-windows-msvc --features server,client --bins
 ```
 
@@ -15,10 +24,13 @@ The two executables are under `$env:CARGO_TARGET_DIR/x86_64-pc-windows-msvc/rele
 
 ## Linux amd64
 
-Run on an x86-64 Linux builder. Specifying the Cargo target keeps the build tools and procedural macros on their usual host runtime.
+Run on an x86-64 Linux builder. The example uses a checkout mounted at `/src`, a target volume at `/target` and the standard Rust build image's Cargo and rustup directories. Substitute the corresponding absolute paths when using another builder. Specifying the Cargo target keeps the build tools and procedural macros on their usual host runtime.
 
 ```sh
-export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS='-Ctarget-feature=+crt-static'
+export CARGO_TARGET_DIR=/target
+export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS='-Ctarget-feature=+crt-static -Cstrip=symbols --remap-path-prefix=/usr/local/cargo=/cargo --remap-path-prefix=/usr/local/rustup=/rustup --remap-path-prefix=/target=/build --remap-path-prefix=/src=/src/rivet'
+export CFLAGS='-ffile-prefix-map=/usr/local/cargo=/cargo -ffile-prefix-map=/target=/build -ffile-prefix-map=/src=/src/rivet'
+export CXXFLAGS="$CFLAGS"
 cargo build --locked --release --target x86_64-unknown-linux-gnu --features server,client,uring,uring-network --bins
 ```
 
@@ -33,7 +45,7 @@ python tools/release.py --windows /path/to/windows/release --linux /path/to/linu
 python tests/verify_release.py --out /path/to/package --podman podman
 ```
 
-The source ZIP takes every file from the committed Git tree. Both binary distributions preserve the deployment directories and include the Python gateways, high-availability tools, client and operator scripts they use. `SOURCE-REVISION` records the Git commit. The OCI image carries the same revision label. The version comes from the root Cargo package.
+The source ZIP takes every file from the committed Git tree. Both binary distributions preserve the deployment directories and include the gateways, high-availability tools, language clients, migration helpers and operator scripts. `SOURCE-REVISION` records the Git commit. The OCI image carries the same revision label. The version comes from the root Cargo package.
 
 The packager checks the executable formats, static runtime requirements and archive contents. It stages its files before placing them in the output directory and writes the SHA-256 manifest last. Use a separate output directory for each release revision. Archive timestamps are fixed, so repeated packaging with the same inputs and compression tools produces the same checksums.
 

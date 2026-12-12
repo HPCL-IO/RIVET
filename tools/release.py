@@ -200,9 +200,8 @@ def main():
     prefix = "rivet-" + version
     a.out.mkdir(parents=True, exist_ok=True)
     docs = {name: data for name, data in sources.items()
-            if name in ("SERVER.md","LICENSE","README.md","LIBRARY.md","RELEASING.md","VERIFICATION.md")
-            or name.startswith(("deploy/", "gateway/", "ha/", "bindings/python/"))
-            or name in ("tools/backup.py", "tools/cdc.py", "tools/migrate.py", "tools/module_dump.py", "tools/upgrade.py")}
+            if name == "LICENSE" or ("/" not in name and name.endswith(".md"))
+            or name.startswith((".github/assets/", "deploy/", "gateway/", "ha/", "bindings/", "tools/"))}
     for name in ("rivet.container", "rivet-data.volume"):
         docs[name] = sources["deploy/" + name]
     docs["THIRD-PARTY-NOTICES.txt"] = notices()

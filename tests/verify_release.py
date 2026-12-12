@@ -43,6 +43,7 @@ def source_revision(source):
             name = "rivet/" + path.decode()
             check(kind == "blob" and mode in ("100755", "100644"), f"unsupported source entry {name}")
             data = files.read(name)
+            check(files.getinfo(name).external_attr >> 16 == int(mode, 8), f"source mode mismatch: {name}")
             hasher = hashlib.new("sha1" if len(oid) == 40 else "sha256")
             hasher.update(f"blob {len(data)}\0".encode())
             hasher.update(data)
@@ -75,7 +76,7 @@ def smoke(cli, alive, env=None):
         check(result.returncode == 0 and result.stdout.strip() == expected, f"packaged CLI command failed: {args[0]}")
 
 
-def native(binaries, root, suffix):
+def native(binaries, root, suffix, version):
     for name, data in binaries.items():
         path = root / name
         path.write_bytes(data)
@@ -85,8 +86,12 @@ def native(binaries, root, suffix):
         native_port = free_port()
     env = {k:v for k,v in os.environ.items() if not k.startswith("RIVET_")}
     env.update(RIVET_REDIS_BIND=f"127.0.0.1:{redis}",RIVET_NATIVE_BIND=f"127.0.0.1:{native_port}")
+    expected = f"rivet-server {version}"
+    server = root / ("rivet-server" + suffix)
+    check(subprocess.check_output([server, "--version"], env=env, text=True, timeout=20).strip() == expected,
+          "packaged server version mismatch")
     with (root / "server.log").open("w+b") as log:
-        process = subprocess.Popen([root / ("rivet-server"+suffix)], env=env, cwd=root, stdout=log, stderr=log)
+        process = subprocess.Popen([server], env=env, cwd=root, stdout=log, stderr=log)
         try:
             smoke([root / ("rivet-cli"+suffix), "--addr", f"127.0.0.1:{native_port}"], lambda: process.poll() is None,env)
         finally:
@@ -95,7 +100,7 @@ def native(binaries, root, suffix):
             process.wait(20)
 
 
-def oci(archive, linux, revision, temporary, podman):
+def oci(archive, linux, revision, version, temporary, podman):
     with tarfile.open(archive) as outer:
         index = json.load(outer.extractfile("index.json"))
         check(len(index["manifests"]) == 1, "expected one image manifest")
@@ -110,6 +115,7 @@ def oci(archive, linux, revision, temporary, podman):
         check(config["config"]["User"] == "65532:65532" and config["config"]["Entrypoint"] == ["/usr/bin/rivet-server"],
               "unexpected OCI runtime configuration")
         check(config["config"]["Labels"]["org.opencontainers.image.revision"] == revision, "OCI revision mismatch")
+        check(config["config"]["Labels"]["org.opencontainers.image.version"] == version, "OCI version mismatch")
         layer = gzip.decompress(read(manifest["layers"][0]))
         check(config["rootfs"]["diff_ids"] == ["sha256:"+digest(layer)], "bad uncompressed OCI layer")
         with tarfile.open(fileobj=io.BytesIO(layer)) as filesystem:
@@ -138,12 +144,15 @@ def oci(archive, linux, revision, temporary, podman):
         subprocess.run([podman,"run","--detach","--pull=never","--read-only","--cap-drop=ALL",
                         "--security-opt=no-new-privileges","--name",name,tag],check=True,timeout=45)
         cleanup.callback(remove,"rm","--force",name)
+        actual = subprocess.check_output([podman,"exec",name,"/usr/bin/rivet-server","--version"],text=True,timeout=20)
+        check(actual.strip() == f"rivet-server {version}", "OCI server version mismatch")
         smoke([podman,"exec",name,"/usr/bin/rivet-cli"],lambda: True)
 
 
 def verify(directory, podman):
     sums, = directory.glob("rivet-*-SHA256SUMS")
     prefix = sums.name.removesuffix("-SHA256SUMS")
+    version = prefix.removeprefix("rivet-")
     contents = dict()
     for line in sums.read_text(encoding="ascii").splitlines():
         sha, name = line.split("  ")
@@ -155,7 +164,8 @@ def verify(directory, podman):
         check(digest((directory/name).read_bytes()) == sha, f"checksum mismatch: {name}")
     revision = source_revision(directory/(prefix+"-source.zip"))
     required = {"deploy/windows/Install-RivetService.ps1","deploy/kubernetes/crd.yaml","deploy/rivet.container",
-                "tools/upgrade.py","tools/cdc.py","bindings/python/rivet.py","gateway/server.py","ha/regions.py"}
+                "tools/upgrade.py","tools/cdc.py","tools/migrate.py","tools/search_migration.py","bindings/python/rivet.py",
+                "bindings/java/io/hpcl/rivet/Client.java","gateway/server.py","ha/regions.py",".github/assets/rivet-logo-light.svg"}
     with zipfile.ZipFile(directory/(prefix+"-windows-x64.zip")) as archive:
         check(required <= set(archive.namelist()), "missing Windows runtime assets")
         check(archive.read("SOURCE-REVISION").decode().strip()==revision,"Windows revision mismatch")
@@ -168,10 +178,10 @@ def verify(directory, podman):
         temporary = Path(folder)
         if platform.machine().lower() in ("x86_64","amd64"):
             if os.name == "nt":
-                native(windows, temporary, ".exe")
+                native(windows, temporary, ".exe", version)
             elif platform.system() == "Linux":
-                native(linux, temporary, "")
-        oci(directory/(prefix+"-linux-amd64.oci.tar"),linux,revision,temporary,podman)
+                native(linux, temporary, "", version)
+        oci(directory/(prefix+"-linux-amd64.oci.tar"),linux,revision,version,temporary,podman)
     print(f"Verified release tree {revision}, four SHA-256 entries, binary distributions and OCI contents")
 
 
