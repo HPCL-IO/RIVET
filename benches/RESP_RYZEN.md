@@ -657,3 +657,20 @@ Both profiles used eight connections, a 300 µs bounded poll budget and the cano
 | 64 | Standard | 1,454,577 | 1,590,832 | 0.455 / 0.483 | 9.17 |
 
 [P1 samples](results/ryzen-7945hx/mimalloc-6a8aceba-p1.json) · [P16 samples](results/ryzen-7945hx/mimalloc-6a8aceba-p16.json) · [P64 samples](results/ryzen-7945hx/mimalloc-6a8aceba-p64.json)
+
+## x86-64-v3 on compact keys
+
+A build targeting x86-64-v3 was compared with the standard x86-64 executable from the same 2efcd96a source.
+
+Both profiles used eight connections, a 300 µs bounded poll budget and the canonical request/key counts. One round ran each profile in forward order and one in reverse. The table gives the median of both samples.
+
+| Depth | Profile | SET/s | GET/s | p99 SET/GET (ms) | Peak RSS (MiB) |
+|---:|---|---:|---:|---:|---:|
+| 1 | V3 | 42,671 | 43,158 | 0.283 / 0.287 | 109.57 |
+| 1 | Standard | 42,814 | 42,796 | 0.283 / 0.275 | 108.24 |
+| 16 | V3 | 555,769 | 658,846 | 0.335 / 0.299 | 10.25 |
+| 16 | Standard | 554,099 | 649,394 | 0.343 / 0.307 | 8.47 |
+| 64 | V3 | 1,486,140 | 1,509,860 | 0.467 / 0.483 | 10.27 |
+| 64 | Standard | 1,488,506 | 1,639,885 | 0.459 / 0.443 | 8.51 |
+
+[P1 samples](results/ryzen-7945hx/v3-2efcd96a-p1.json) · [P16 samples](results/ryzen-7945hx/v3-2efcd96a-p16.json) · [P64 samples](results/ryzen-7945hx/v3-2efcd96a-p64.json)
