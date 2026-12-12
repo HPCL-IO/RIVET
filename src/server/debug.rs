@@ -80,11 +80,23 @@ impl Engine {
                 let id = MASK.hash_one(std::ptr::from_ref(entry));
                 let idle = db.access_idle_seconds(key);
                 let lru = (now as u64 / 1000).wrapping_sub(idle) & 0xffffff;
-                Ok(Reply::Status(format!(
+                let mut status = format!(
                     "Value at:0x{id:x} refcount:{} encoding:{} lru:{lru} lru_seconds_idle:{idle}",
                     entry.value.refcount(),
                     entry.value.encoding()
-                )))
+                );
+                if let super::db::Object::List(list) = &entry.value
+                    && let Some((fill, compressed)) = list.quicklist_limits()
+                {
+                    use std::fmt::Write;
+                    write!(
+                        &mut status,
+                        " ql_listpack_max:{fill} ql_compressed:{}",
+                        u8::from(compressed)
+                    )
+                    .expect("formatting a string");
+                }
+                Ok(Reply::Status(status))
             }
             _ => Err(SYNTAX),
         }

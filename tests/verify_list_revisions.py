@@ -17,7 +17,7 @@ def verify(server, directory):
         native = port()
     env = dict(os.environ, RIVET_REDIS_BIND=f"127.0.0.1:{primary}",
                RIVET_NATIVE_BIND=f"127.0.0.1:{native}",
-               RIVET_SNAPSHOT=str(directory / "state.rvt"), RIVET_RING_CAPACITY="256")
+               RIVET_SNAPSHOT=str(directory / "state.rvt"), RIVET_RING_CAPACITY="256", RIVET_ENABLE_DEBUG="1")
     client = redis.Redis(port=primary, protocol=2)
     key = "positions"
     with process(server, [], env, directory / "server.log") as child:
@@ -87,6 +87,16 @@ def verify(server, directory):
         client.rpush("sort-input", 4)
         assert cmd("SORT", "sort-input", "STORE", "destination") == 4
         assert len(cmd("RVELEMSNAPSHOT", "destination")[3]) == 4
+        client.config_set("list-max-listpack-size", 2)
+        client.config_set("list-compress-depth", 1)
+        client.rpush("retained-quicklist", *range(12))
+        assert b"ql_listpack_max:2 ql_compressed:1" in cmd("DEBUG", "OBJECT", "retained-quicklist")
+        client.config_set("list-max-listpack-size", 5)
+        client.config_set("list-compress-depth", 0)
+        assert b"ql_listpack_max:2 ql_compressed:1" in cmd("DEBUG", "OBJECT", "retained-quicklist")
+        client.rpush("new-quicklist", *range(12))
+        assert b"ql_listpack_max:5 ql_compressed:0" in cmd("DEBUG", "OBJECT", "new-quicklist")
+        client.config_set("list-max-listpack-size", -2)
         for same in (False, True):
             timings = []
             for trial in range(3):

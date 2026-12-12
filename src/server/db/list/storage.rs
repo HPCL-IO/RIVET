@@ -89,6 +89,10 @@ impl Stored {
     pub(in crate::server) fn encoding(&self) -> &'static str {
         if self.quick { "quicklist" } else { "listpack" }
     }
+    pub(in crate::server) fn quicklist_limits(&self) -> Option<(i32, bool)> {
+        self.quick
+            .then_some((self.limits.fill, self.limits.depth != 0))
+    }
     fn pack(&mut self, range: Range<usize>) {
         let mut builder = Builder::new();
         let mut offsets = Vec::with_capacity(range.len());
