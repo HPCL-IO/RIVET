@@ -141,6 +141,8 @@ The RC3 Linux server led all six measured workloads on a Ryzen 9 7945HX under WS
 
 RC3 used a dedicated worker with a bounded 300 µs poll interval. It consumed 98–100% of one core during these runs. Polling defaults to zero. Depth one used 65,536 keys and 256-byte values. Deeper pipelines used 1,024 keys and 64-byte values. [All rates, p99, defaults and raw runs](benches/RYZEN_RC3.md) · [CPU profiles](benches/PROFILING.md) · [Earlier Intel results](benches/RESP_PERFORMANCE.md) · [Windows protocols](SERVER.md#benchmarks)
 
+At 128 connections and depth 64, RC3 reached **2,985,292 SET/s and 3,460,802 GET/s**, 52.2% and 50.2% ahead of the strongest peer medians. At depth one the same client used 97% of its CPU across participants. RC3 led by 0.4% on SET and trailed by 2.3% on GET. [128-connection runs](benches/RYZEN_RC3.md#more-connections-at-the-same-request-counts) · [Depth-one data checks](benches/completion/RYZEN_CEILING_128.md)
+
 ## Server capabilities in this checkout
 
 | Workload | Entry point |

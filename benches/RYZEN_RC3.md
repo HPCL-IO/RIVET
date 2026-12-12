@@ -17,9 +17,13 @@ The ratio-of-medians criterion was met in 2 of the six command/workload combinat
 
 The server and client ran on guest CPUs 4 and 6, which the WSL2 guest reports as separate physical core IDs. Every server had the same 8 GiB virtual-address-space limit. The 8-connection workload ran inside Ubuntu 22.04.3 on Windows 11 Pro with the Turbo host power plan. The RC2 release, Redis, Valkey and Dragonfly build provenance and the selection of peer settings are recorded in the accompanying benchmark report. [Runtime and peers](RESP_RYZEN.md)
 
+## Recompute the comparison
+
+Run `python tools/check_ryzen_matrix.py` at the distribution root. It reads all 216 timed intervals from the three JSON files below and compares the candidate digest with the Linux release report. It verifies the workload parameters, individual sample order, balanced positions, CPU assignments, peer settings, key counts and consistent binary identities. Add `--require-target` to return a failing exit status if any median ratio is below 1.20. The RC3 data passes validation and reaches the threshold in two cases. [Recalculation script](../tools/check_ryzen_matrix.py) · [Release report](../tests/results/release-deee0a3e.json)
+
 ## Depth 1 · 65,536 keys · 256 bytes
 
-Each round measured 200,000 SET and 200,000 GET requests per participant. The driver first filled the exact keyspace using depth-64 writes and verified eight independently read values after each timed sample. [All six rounds](results/ryzen-7945hx/rc3-deee0a3e-p1.json)
+Each round measured 200,000 SET and 200,000 GET requests per participant. The driver first filled the exact keyspace using depth-64 writes and verified eight values on an independent connection after the timed SET and GET pair. [All six rounds](results/ryzen-7945hx/rc3-deee0a3e-p1.json)
 
 | Server | SET/s [min–max] | SET p99 (ms) | SET CPU server/client | GET/s [min–max] | GET p99 (ms) | GET CPU server/client |
 |---|---:|---:|---:|---:|---:|---:|
@@ -32,7 +36,7 @@ Each round measured 200,000 SET and 200,000 GET requests per participant. The dr
 
 ## Depth 16 · 1,024 keys · 64 bytes
 
-Each round measured 1,000,000 SET and 1,000,000 GET requests per participant. The driver first filled the exact keyspace using depth-64 writes and verified eight independently read values after each timed sample. [All six rounds](results/ryzen-7945hx/rc3-deee0a3e-p16.json)
+Each round measured 1,000,000 SET and 1,000,000 GET requests per participant. The driver first filled the exact keyspace using depth-64 writes and verified eight values on an independent connection after the timed SET and GET pair. [All six rounds](results/ryzen-7945hx/rc3-deee0a3e-p16.json)
 
 | Server | SET/s [min–max] | SET p99 (ms) | SET CPU server/client | GET/s [min–max] | GET p99 (ms) | GET CPU server/client |
 |---|---:|---:|---:|---:|---:|---:|
@@ -45,7 +49,7 @@ Each round measured 1,000,000 SET and 1,000,000 GET requests per participant. Th
 
 ## Depth 64 · 1,024 keys · 64 bytes
 
-Each round measured 500,000 SET and 500,000 GET requests per participant. The driver first filled the exact keyspace using depth-64 writes and verified eight independently read values after each timed sample. [All six rounds](results/ryzen-7945hx/rc3-deee0a3e-p64.json)
+Each round measured 500,000 SET and 500,000 GET requests per participant. The driver first filled the exact keyspace using depth-64 writes and verified eight values on an independent connection after the timed SET and GET pair. [All six rounds](results/ryzen-7945hx/rc3-deee0a3e-p64.json)
 
 | Server | SET/s [min–max] | SET p99 (ms) | SET CPU server/client | GET/s [min–max] | GET p99 (ms) | GET CPU server/client |
 |---|---:|---:|---:|---:|---:|---:|
