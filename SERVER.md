@@ -80,15 +80,18 @@ RESP2 and RESP3 support binary bulk arguments, pipelined requests, typed replies
 | Sorted sets | ZADD, ZINCRBY, ZSCORE, ZMSCORE, ZCARD, ZRANK, ZREVRANK, ZRANGE, ZREVRANGE, ZRANGEBYSCORE, ZREVRANGEBYSCORE, ZRANGEBYLEX, ZREVRANGEBYLEX, ZRANGESTORE, ZCOUNT, ZLEXCOUNT, ZREM, ZREMRANGEBYRANK, ZREMRANGEBYSCORE, ZREMRANGEBYLEX, ZPOPMIN, ZPOPMAX, BZPOPMIN, BZPOPMAX, ZMPOP, BZMPOP, ZUNION, ZINTER, ZDIFF, ZUNIONSTORE, ZINTERSTORE, ZDIFFSTORE, ZINTERCARD, ZSCAN, ZRANDMEMBER |
 | Pub/Sub | PUBLISH, SUBSCRIBE, UNSUBSCRIBE, PSUBSCRIBE, PUNSUBSCRIBE, PUBSUB NUMSUB / NUMPAT / CHANNELS |
 | Transactions and scripts | WATCH, UNWATCH, MULTI, EXEC, DISCARD, EVAL, EVALSHA, SCRIPT LOAD / EXISTS / FLUSH |
-| Discovery and administration | SCAN, HSCAN, SSCAN, KEYS, DBSIZE, SELECT, FLUSHDB, SAVE, LASTSAVE, TIME, INFO, PING, ECHO, QUIT, HELLO, AUTH, CLIENT ID / SETNAME / GETNAME / SETINFO, COMMAND / COUNT / INFO |
+| Discovery and administration | SCAN, HSCAN, SSCAN, KEYS, DBSIZE, SELECT, FLUSHDB, FLUSHALL, SAVE, LASTSAVE, TIME, INFO, PING, ECHO, QUIT, HELLO, AUTH, CLIENT ID / SETNAME / GETNAME / SETINFO / KILL / PAUSE / UNPAUSE, COMMAND / COUNT / INFO |
+| Diagnostics | CONFIG GET / SET / RESETSTAT / REWRITE, SLOWLOG LEN / GET / RESET, LATENCY LATEST / HISTORY / RESET, MONITOR |
 
 Strings, hash fields, set members, Pub/Sub payloads and keys are binary-safe. SCAN-family commands accept MATCH and COUNT and complete in a single call. Lua 5.1 scripts can call the supported data operations and use KEYS and ARGV. Every execution runs with a 16 MiB heap and a 100 ms deadline, so a runaway script cannot stall the server. Script error semantics match Redis: writes performed before a runtime error are kept.
 
 RIVET works as a standalone Redis for LiveKit: two LiveKit nodes sharing one RIVET register independently, and rooms created on one node can be listed and deleted through the other.
 
-### Persistence and Pub/Sub
-
 GEO stores each location as a sorted-set score. Radius and box searches scan the set and can return distances, coordinates or scores. BITFIELD supports signed and unsigned fields, scaled offsets and WRAP, SAT and FAIL overflow handling. Bitmap writes and SETRANGE can grow a value to 16 MiB. LCS permits up to 16,777,216 cells in its comparison table.
+
+Set `RIVET_CONFIG` to a dedicated configuration file to persist runtime settings. `CONFIG SET` updates `slowlog-log-slower-than` in microseconds, `slowlog-max-len` in entries, and `latency-monitor-threshold` in milliseconds. `CONFIG REWRITE` saves the settings for the next startup. `CLIENT KILL` accepts a client address or ID, ADDR and SKIPME filters. `CLIENT PAUSE` takes a timeout in milliseconds and an optional ALL or WRITE mode.
+
+### Persistence and Pub/Sub
 
 Set `RIVET_JOURNAL` to an append-only file for crash recovery. A new journal takes its initial state from the configured snapshot or starts empty. Once the journal exists, startup recovers from its last complete frame. Each frame records the resulting values, deletions and absolute expiry times of all keys touched by a command, including its transaction, script and any consumers it wakes. Background expirations also enter the journal. Startup discards an incomplete trailing frame and refuses a frame with a bad checksum.
 

@@ -20,6 +20,27 @@ pub(super) struct Peer {
     pub budget: Arc<Semaphore>,
 }
 type Channels = HashMap<Bytes, HashMap<u64, Peer>>;
+impl Peer {
+    pub fn deliver(&self, reply: Reply, cost: usize) -> bool {
+        if *self.close.borrow() {
+            return false;
+        }
+        if let Ok(cost) = u32::try_from(cost)
+            && let Ok(bytes) = self.budget.clone().try_acquire_many_owned(cost)
+            && self
+                .tx
+                .try_send(Delivery {
+                    value: reply,
+                    _bytes: bytes,
+                })
+                .is_ok()
+        {
+            return true;
+        }
+        self.close.send_replace(true);
+        false
+    }
+}
 #[derive(Default)]
 pub(super) struct Hub {
     channels: Channels,

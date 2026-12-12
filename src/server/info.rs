@@ -33,8 +33,8 @@ impl Engine {
         if include(b"stats") {
             write!(
                 out,
-                "# Stats\r\ntotal_connections_received:{}\r\n",
-                self.total_connections
+                "# Stats\r\ntotal_connections_received:{}\r\ntotal_commands_processed:{}\r\n",
+                self.total_connections, self.admin.commands
             )
             .unwrap();
         }

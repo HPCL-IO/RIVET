@@ -1,0 +1,455 @@
+use super::{
+    Config, Engine, Op, Reply, Request, Session,
+    db::{SYNTAX, eq, glob, integer},
+    persist,
+    pubsub::Peer,
+};
+use bytes::Bytes;
+use std::{
+    collections::{HashMap, VecDeque},
+    fmt::Write as _,
+    io::{self, Write},
+    net::SocketAddr,
+    path::{Path, PathBuf},
+    time::Instant,
+};
+
+#[derive(Clone)]
+struct Settings {
+    slow_us: i64,
+    slow_limit: usize,
+    latency_ms: u64,
+}
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            slow_us: 10000,
+            slow_limit: 128,
+            latency_ms: 0,
+        }
+    }
+}
+impl Settings {
+    fn set(&mut self, name: &[u8], raw: &[u8]) -> Result<(), &'static str> {
+        let val = integer(raw)?;
+        if eq(name, b"slowlog-log-slower-than") {
+            self.slow_us = val;
+        } else if eq(name, b"slowlog-max-len") {
+            self.slow_limit = usize::try_from(val).map_err(|_| SYNTAX)?;
+        } else if eq(name, b"latency-monitor-threshold") {
+            self.latency_ms = u64::try_from(val).map_err(|_| SYNTAX)?;
+        } else {
+            return Err("ERR unsupported or immutable configuration parameter");
+        }
+        Ok(())
+    }
+    fn values(&self) -> [(&'static str, String); 3] {
+        [
+            ("slowlog-log-slower-than", self.slow_us.to_string()),
+            ("slowlog-max-len", self.slow_limit.to_string()),
+            ("latency-monitor-threshold", self.latency_ms.to_string()),
+        ]
+    }
+    fn load(path: &Path) -> io::Result<Self> {
+        let mut config = Self::default();
+        let text = match std::fs::read_to_string(path) {
+            Ok(text) => text,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(config),
+            Err(e) => return Err(e),
+        };
+        for line in text.lines() {
+            let line = line.split('#').next().unwrap_or("").trim();
+            if line.is_empty() {
+                continue;
+            }
+            let mut words = line.split_ascii_whitespace();
+            let key = words.next().unwrap();
+            let val = words
+                .next()
+                .ok_or_else(|| io::Error::other("missing configuration value"))?;
+            if words.next().is_some() {
+                return Err(io::Error::other("unexpected configuration argument"));
+            }
+            config
+                .set(key.as_bytes(), val.as_bytes())
+                .map_err(io::Error::other)?;
+        }
+        Ok(config)
+    }
+    fn save(&self, path: &Path) -> io::Result<()> {
+        let parent = persist::parent(path);
+        let mut tmp = tempfile::NamedTempFile::new_in(parent)?;
+        for (key, val) in self.values() {
+            writeln!(tmp, "{key} {val}")?;
+        }
+        tmp.as_file().sync_all()?;
+        tmp.persist(path).map_err(|e| e.error)?;
+        persist::sync_directory(parent)
+    }
+}
+
+pub(super) struct Sample {
+    start: Instant,
+    now: i64,
+    request: Request,
+    addr: SocketAddr,
+    name: Bytes,
+}
+pub(super) struct Admin {
+    settings: Settings,
+    path: Option<PathBuf>,
+    port: u16,
+    slow: VecDeque<Reply>,
+    next_id: i64,
+    latency: VecDeque<(i64, u64)>,
+    max_latency: u64,
+    pub monitors: HashMap<u64, Peer>,
+    pub commands: u64,
+    pub clients: HashMap<u64, (SocketAddr, Peer)>,
+    pub pause: tokio::sync::watch::Sender<Option<(Instant, bool)>>,
+}
+impl Admin {
+    pub fn new(cfg: &Config) -> io::Result<Self> {
+        Ok(Self {
+            settings: cfg
+                .config_file
+                .as_deref()
+                .map(Settings::load)
+                .transpose()?
+                .unwrap_or_default(),
+            path: cfg.config_file.clone(),
+            port: cfg.redis_bind.port(),
+            slow: VecDeque::new(),
+            next_id: 0,
+            latency: VecDeque::new(),
+            max_latency: 0,
+            monitors: HashMap::new(),
+            commands: 0,
+            clients: HashMap::new(),
+            pause: tokio::sync::watch::channel(None).0,
+        })
+    }
+    pub fn begin(&mut self, s: &Session, r: &Request, now: i64) -> Option<Sample> {
+        if !s.authed || matches!(r.op, Op::Auth | Op::Hello) {
+            return None;
+        }
+        self.commands = self.commands.saturating_add(1);
+        if !self.monitors.is_empty() && r.op != Op::Monitor {
+            let mut line = format!(
+                "{}.{:06} [{} {}]",
+                now / 1000,
+                (now % 1000) * 1000,
+                s.db,
+                s.addr
+            );
+            for arg in
+                std::iter::once(r.op.name().as_bytes()).chain(r.args.iter().map(Bytes::as_ref))
+            {
+                line.push_str(" \"");
+                for &b in arg {
+                    match b {
+                        b'\\' | b'"' => {
+                            line.push('\\');
+                            line.push(char::from(b));
+                        }
+                        32..=126 => line.push(char::from(b)),
+                        _ => {
+                            write!(line, "\\x{b:02x}").unwrap();
+                        }
+                    }
+                }
+                line.push('"');
+            }
+            let cost = line.len() + 80;
+            for (id, peer) in &self.monitors {
+                if *id != s.id {
+                    peer.deliver(Reply::Status(line.clone()), cost);
+                }
+            }
+        }
+        if self.settings.slow_us < 0 && self.settings.latency_ms == 0 {
+            return None;
+        }
+        Some(Sample {
+            start: Instant::now(),
+            now,
+            request: r.clone(),
+            addr: s.addr,
+            name: s.name.clone().unwrap_or_default(),
+        })
+    }
+    pub fn finish(&mut self, sample: Option<Sample>) {
+        let Some(sample) = sample else {
+            return;
+        };
+        let us = sample.start.elapsed().as_micros().min(i64::MAX as u128) as i64;
+        let ms = us as u64 / 1000;
+        let sec = sample.now / 1000;
+        if self.settings.latency_ms > 0 && ms >= self.settings.latency_ms {
+            self.max_latency = self.max_latency.max(ms);
+            if let Some((_, value)) = self.latency.back_mut().filter(|e| e.0 == sec) {
+                *value = (*value).max(ms);
+            } else {
+                if self.latency.len() == 160 {
+                    self.latency.pop_front();
+                }
+                self.latency.push_back((sec, ms));
+            }
+        }
+        if self.settings.slow_us >= 0 && us >= self.settings.slow_us && self.settings.slow_limit > 0
+        {
+            let count = sample.request.args.len();
+            let mut args = vec![Reply::Bulk(
+                sample.request.op.name().to_ascii_uppercase().into(),
+            )];
+            for arg in sample
+                .request
+                .args
+                .iter()
+                .take(if count > 31 { 30 } else { 31 })
+            {
+                let mut value = arg[..arg.len().min(128)].to_vec();
+                if arg.len() > 128 {
+                    value.extend_from_slice(
+                        format!("... ({} more bytes)", arg.len() - 128).as_bytes(),
+                    );
+                }
+                args.push(Reply::Bulk(value.into()));
+            }
+            if count > 31 {
+                args.push(Reply::Bulk(
+                    format!("... ({} more arguments)", count - 30).into(),
+                ));
+            }
+            self.slow.push_front(Reply::Array(vec![
+                Reply::Int(self.next_id),
+                Reply::Int(sec),
+                Reply::Int(us),
+                Reply::Array(args),
+                Reply::Bulk(sample.addr.to_string().into()),
+                Reply::Bulk(sample.name),
+            ]));
+            self.slow.truncate(self.settings.slow_limit);
+            self.next_id = self.next_id.saturating_add(1);
+        }
+    }
+    pub fn slowlog(&mut self, a: &[Bytes]) -> Result<Reply, &'static str> {
+        match a {
+            [cmd] if eq(cmd, b"LEN") => Ok(Reply::Int(self.slow.len() as i64)),
+            [cmd] if eq(cmd, b"RESET") => {
+                self.slow.clear();
+                Ok(Reply::ok())
+            }
+            [cmd, rest @ ..] if eq(cmd, b"GET") && rest.len() < 2 => {
+                let n = rest.first().map(|s| integer(s)).transpose()?.unwrap_or(10);
+                if n < -1 {
+                    return Err(SYNTAX);
+                }
+                Ok(Reply::Array(
+                    self.slow.iter().take(n as usize).cloned().collect(),
+                ))
+            }
+            _ => Err(SYNTAX),
+        }
+    }
+    pub fn latency(&mut self, a: &[Bytes]) -> Result<Reply, &'static str> {
+        match a {
+            [cmd] if eq(cmd, b"LATEST") => Ok(Reply::Array(
+                self.latency
+                    .back()
+                    .map(|(t, ms)| {
+                        Reply::Array(vec![
+                            Reply::text("command"),
+                            Reply::Int(*t),
+                            Reply::Int(*ms as i64),
+                            Reply::Int(self.max_latency as i64),
+                        ])
+                    })
+                    .into_iter()
+                    .collect(),
+            )),
+            [cmd, event] if eq(cmd, b"HISTORY") => Ok(Reply::Array(
+                self.latency
+                    .iter()
+                    .filter(|_| eq(event, b"command"))
+                    .map(|(t, ms)| Reply::Array(vec![Reply::Int(*t), Reply::Int(*ms as i64)]))
+                    .collect(),
+            )),
+            [cmd, events @ ..] if eq(cmd, b"RESET") => {
+                let reset = !self.latency.is_empty()
+                    && (events.is_empty() || events.iter().any(|e| eq(e, b"command")));
+                if reset {
+                    self.latency.clear();
+                    self.max_latency = 0;
+                }
+                Ok(Reply::Int(i64::from(reset)))
+            }
+            _ => Err(SYNTAX),
+        }
+    }
+}
+impl Engine {
+    pub(super) fn pause_for(
+        &self,
+        session: &Session,
+        request: &Request,
+    ) -> Option<(Instant, PauseReceiver)> {
+        let (until, writes) = (*self.admin.pause.borrow())?;
+        if !session.authed
+            || until <= Instant::now()
+            || matches!(request.op, Op::Client | Op::Quit | Op::Auth | Op::Hello)
+            || writes && super::read_only(request.op)
+        {
+            return None;
+        }
+        Some((until, self.admin.pause.subscribe()))
+    }
+    pub(super) fn client_admin(
+        &mut self,
+        session: &mut Session,
+        a: &[Bytes],
+    ) -> Result<Reply, &'static str> {
+        match a {
+            [cmd, duration, mode @ ..] if eq(cmd, b"PAUSE") && mode.len() <= 1 => {
+                let ms = u64::try_from(integer(duration)?).map_err(|_| SYNTAX)?;
+                let writes = match mode {
+                    [] => false,
+                    [m] if eq(m, b"ALL") => false,
+                    [m] if eq(m, b"WRITE") => true,
+                    _ => return Err(SYNTAX),
+                };
+                let until = Instant::now()
+                    .checked_add(std::time::Duration::from_millis(ms))
+                    .ok_or(SYNTAX)?;
+                self.admin.pause.send_replace(Some((until, writes)));
+                Ok(Reply::ok())
+            }
+            [cmd] if eq(cmd, b"UNPAUSE") => {
+                self.admin.pause.send_replace(None);
+                Ok(Reply::ok())
+            }
+            [cmd, filters @ ..] if eq(cmd, b"KILL") && !filters.is_empty() => {
+                let mut skip = true;
+                let mut id = None;
+                let mut addr = None;
+                let legacy = filters.len() == 1;
+                if legacy {
+                    addr = Some(address(&filters[0])?);
+                    skip = false;
+                } else {
+                    let pairs = filters.chunks_exact(2);
+                    if !pairs.remainder().is_empty() {
+                        return Err(SYNTAX);
+                    }
+                    for p in pairs {
+                        if eq(&p[0], b"ID") {
+                            id = Some(u64::try_from(integer(&p[1])?).map_err(|_| SYNTAX)?);
+                        } else if eq(&p[0], b"ADDR") {
+                            addr = Some(address(&p[1])?);
+                        } else if eq(&p[0], b"SKIPME") {
+                            skip = if eq(&p[1], b"YES") {
+                                true
+                            } else if eq(&p[1], b"NO") {
+                                false
+                            } else {
+                                return Err(SYNTAX);
+                            };
+                        } else {
+                            return Err(SYNTAX);
+                        }
+                    }
+                }
+                let mut count = 0;
+                for (&cid, (endpoint, peer)) in &self.admin.clients {
+                    if id.is_some_and(|v| v != cid)
+                        || addr.is_some_and(|v| v != *endpoint)
+                        || skip && cid == session.id
+                    {
+                        continue;
+                    }
+                    if cid == session.id {
+                        session.quit = true;
+                    } else {
+                        peer.close.send_replace(true);
+                    }
+                    count += 1;
+                }
+                if legacy && count == 0 {
+                    return Err("ERR No such client");
+                }
+                Ok(if legacy {
+                    Reply::ok()
+                } else {
+                    Reply::Int(count)
+                })
+            }
+            _ => Err("ERR unknown CLIENT subcommand or invalid arguments"),
+        }
+    }
+    pub(super) fn config_command(&mut self, a: &[Bytes]) -> Result<Reply, &'static str> {
+        match a {
+            [cmd, patterns @ ..] if eq(cmd, b"GET") && !patterns.is_empty() => {
+                let entries = self.admin.settings.values().into_iter().chain([
+                    ("databases", "16".into()),
+                    ("port", self.admin.port.to_string()),
+                    ("maxclients", self.max_clients.to_string()),
+                    (
+                        "appendonly",
+                        if self.journal.is_some() {
+                            "yes".into()
+                        } else {
+                            "no".into()
+                        },
+                    ),
+                ]);
+                Ok(Reply::Map(
+                    entries
+                        .filter(|(k, _)| {
+                            patterns
+                                .iter()
+                                .any(|p| glob(&p.to_ascii_lowercase(), k.as_bytes()))
+                        })
+                        .map(|(k, v)| (Reply::text(k), Reply::Bulk(v.into())))
+                        .collect(),
+                ))
+            }
+            [cmd, args @ ..]
+                if eq(cmd, b"SET") && !args.is_empty() && args.len().is_multiple_of(2) =>
+            {
+                let mut next = self.admin.settings.clone();
+                for pair in args.chunks_exact(2) {
+                    next.set(&pair[0], &pair[1])?;
+                }
+                self.admin.slow.truncate(next.slow_limit);
+                self.admin.settings = next;
+                Ok(Reply::ok())
+            }
+            [cmd] if eq(cmd, b"RESETSTAT") => {
+                self.admin.commands = 0;
+                self.total_connections = 0;
+                Ok(Reply::ok())
+            }
+            [cmd] if eq(cmd, b"REWRITE") => {
+                let path = self
+                    .admin
+                    .path
+                    .as_ref()
+                    .ok_or("ERR configure RIVET_CONFIG to enable CONFIG REWRITE")?;
+                Ok(self
+                    .admin
+                    .settings
+                    .save(path)
+                    .map(|_| Reply::ok())
+                    .unwrap_or_else(|e| Reply::Error(format!("ERR config rewrite: {e}"))))
+            }
+            _ => Err(SYNTAX),
+        }
+    }
+}
+type PauseReceiver = tokio::sync::watch::Receiver<Option<(Instant, bool)>>;
+fn address(b: &[u8]) -> Result<SocketAddr, &'static str> {
+    std::str::from_utf8(b)
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .ok_or("ERR invalid client address")
+}

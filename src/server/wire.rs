@@ -204,7 +204,12 @@ commands!(
     GeoradiusRo = "GEORADIUS_RO",
     GeoradiusbymemberRo = "GEORADIUSBYMEMBER_RO",
     Waitaof,
-    Rvbackup
+    Rvbackup,
+    Flushall,
+    Config,
+    Slowlog,
+    Latency,
+    Monitor
 );
 #[derive(Clone, Debug)]
 pub struct Request {

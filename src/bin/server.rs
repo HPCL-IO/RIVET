@@ -23,6 +23,7 @@ fn config() -> io::Result<Config> {
     number!("RIVET_SNAPSHOT_SECONDS", seconds);
     c.snapshot_interval = Duration::from_secs(seconds);
     c.snapshot = env::var_os("RIVET_SNAPSHOT").map(PathBuf::from);
+    c.config_file = env::var_os("RIVET_CONFIG").map(PathBuf::from);
     c.journal = env::var_os("RIVET_JOURNAL").map(PathBuf::from);
     if let Ok(value) = env::var("RIVET_FSYNC") {
         c.journal_fsync = value.parse()?;

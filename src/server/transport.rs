@@ -23,6 +23,7 @@ pub struct Config {
     pub journal_fsync: super::Fsync,
     pub snapshot_interval: Duration,
     pub max_clients: usize,
+    pub config_file: Option<PathBuf>,
 }
 impl Default for Config {
     fn default() -> Self {
@@ -36,6 +37,7 @@ impl Default for Config {
             journal_fsync: Default::default(),
             snapshot_interval: Duration::from_secs(60),
             max_clients: 4096,
+            config_file: None,
         }
     }
 }
@@ -145,12 +147,12 @@ async fn listen(
                     _ = shutdown.changed() => {}
                     result = handshake => {
                         if let Ok(Ok(stream)) = result {
-                            let _ = connection(stream, db, native, id, shutdown).await;
+                            let _ = connection(stream, db, native, id, conn.1, shutdown).await;
                         }
                     }
                 }
             } else {
-                let _ = connection(stream, db, native, id, shutdown).await;
+                let _ = connection(stream, db, native, id, conn.1, shutdown).await;
             }
         });
     }
@@ -175,6 +177,7 @@ async fn connection(
     db: Arc<Mutex<Engine>>,
     native: bool,
     id: u64,
+    addr: SocketAddr,
     mut stop: watch::Receiver<bool>,
 ) -> io::Result<()> {
     if native {
@@ -194,6 +197,7 @@ async fn connection(
         budget: Arc::new(Semaphore::new(16 * 1024 * 1024)),
     };
     let mut s = Session {
+        addr,
         id,
         last_journal: 0,
         db: 0,
@@ -216,6 +220,7 @@ async fn connection(
         let mut engine = db.lock();
         engine.connections += 1;
         engine.total_connections += 1;
+        engine.admin.clients.insert(id, (addr, s.peer.clone()));
     }
     let result = async {
         let mut input = BytesMut::with_capacity(8192);
@@ -235,7 +240,25 @@ async fn connection(
                         break;
                     }
                 };
-                let (replies, waiting) = db.lock().execute(&mut s, r);
+                let (replies, waiting) = loop {
+                    let mut paused = {
+                        let mut engine = db.lock();
+                        match engine.pause_for(&s, &r) {
+                            Some(paused) => paused,
+                            None => break engine.execute(&mut s, r),
+                        }
+                    };
+                    if !output.is_empty() {
+                        write(&mut stream, &output).await?;
+                        output.clear();
+                    }
+                    tokio::select! {
+                        _ = time::sleep_until(paused.0.into()) => {},
+                        _ = paused.1.changed() => {},
+                        _ = stop.changed() => return Ok(()),
+                        _ = slow.changed() => return Ok(()),
+                    }
+                };
                 for reply in replies {
                     wire::encode(&reply, s.format, &mut output);
                 }
@@ -337,6 +360,8 @@ async fn connection(
     {
         let mut db = db.lock();
         db.connections -= 1;
+        db.admin.monitors.remove(&id);
+        db.admin.clients.remove(&id);
         db.dbs[s.db].blocked.cancel(id);
         db.unwatch(&mut s);
         db.hub.cleanup(&s.members, s.id);

@@ -1,0 +1,66 @@
+"""Exercise runtime settings, command observation and client controls."""
+import argparse
+from concurrent.futures import ThreadPoolExecutor
+import os
+from pathlib import Path
+import socket
+import tempfile
+import time
+
+import redis
+from verify_network import port, process, wait_for
+
+
+def verify(executable):
+    rp, np = port(), port()
+    while rp == np:
+        np = port()
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        env = dict(os.environ, RIVET_REDIS_BIND=f"127.0.0.1:{rp}", RIVET_NATIVE_BIND=f"127.0.0.1:{np}",
+                   RIVET_CONFIG=str(root / "server.conf"))
+        with process(executable, [], env, root / "first.log") as child:
+            control = redis.Redis(port=rp, protocol=2, socket_timeout=4)
+            wait_for(control.ping, [child])
+            assert control.config_set("slowlog-log-slower-than", 0)
+            assert control.config_set("slowlog-max-len", 4)
+            control.set("watched", "x")
+            assert any(e["command"] == b"SET watched x" for e in control.slowlog_get())
+            assert control.slowlog_len() <= 4
+            assert control.config_rewrite()
+            with socket.create_connection(("127.0.0.1", rp), timeout=2) as monitor:
+                f = monitor.makefile("rb")
+                monitor.sendall(b"MONITOR\r\n")
+                assert f.readline() == b"+OK\r\n"
+                control.set(b"sample", b"a\x00b")
+                assert b'"sample" "a\\x00b"' in f.readline()
+                f.close()
+            with ThreadPoolExecutor(1) as pool:
+                writer = redis.Redis(port=rp, protocol=2, socket_timeout=4)
+                assert writer.ping()
+                assert control.execute_command("CLIENT", "PAUSE", 2000, "WRITE")
+                pending = pool.submit(writer.set, "during-pause", 1)
+                assert control.get("during-pause") is None
+                time.sleep(0.05)
+                assert not pending.done()
+                assert control.execute_command("CLIENT", "UNPAUSE")
+                assert pending.result(2)
+            with socket.create_connection(("127.0.0.1", rp), timeout=2) as victim:
+                victim.sendall(b"CLIENT ID\r\n")
+                with victim.makefile("rb") as f:
+                    cid = int(f.readline()[1:])
+                    assert control.execute_command("CLIENT", "KILL", "ID", cid) == 1
+                    assert f.readline() == b""
+            assert control.flushall()
+            assert not control.exists("watched", "during-pause")
+        with process(executable, [], env, root / "second.log") as child:
+            control = redis.Redis(port=rp, protocol=3)
+            wait_for(control.ping, [child])
+            assert control.config_get("slowlog-max-len") == {"slowlog-max-len": "4"}
+    print("Runtime config rewrite and restart, SLOWLOG, MONITOR, CLIENT PAUSE, UNPAUSE, KILL and FLUSHALL passed")
+
+
+if __name__ == "__main__":
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--server", required=True, type=Path)
+    verify(p.parse_args().server.resolve())

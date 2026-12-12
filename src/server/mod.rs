@@ -1,3 +1,4 @@
+mod admin;
 mod blocking;
 mod db;
 mod info;
@@ -44,9 +45,15 @@ struct Engine {
     max_clients: usize,
     journal: Option<journal::Journal>,
     journal_error: Option<String>,
+    admin: admin::Admin,
 }
 impl Engine {
     fn new(cfg: &Config) -> std::io::Result<Self> {
+        if let Some(path) = &cfg.config_file {
+            for other in [&cfg.snapshot, &cfg.journal].into_iter().flatten() {
+                persist::separate(path, other)?;
+            }
+        }
         if let (Some(snapshot), Some(journal)) = (&cfg.snapshot, &cfg.journal) {
             persist::separate(snapshot, journal)?;
         }
@@ -79,6 +86,7 @@ impl Engine {
             max_clients: cfg.max_clients,
             journal: None,
             journal_error: None,
+            admin: admin::Admin::new(cfg)?,
         };
         if let Some(path) = &cfg.journal {
             e.journal = Some(journal::Journal::open(path, cfg.journal_fsync, &mut e)?);
@@ -136,6 +144,24 @@ impl Engine {
                 }
                 s.authenticate(&self.password, a)
             }
+            Config => self.config_command(a).unwrap_or_else(Reply::error),
+            Slowlog => self.admin.slowlog(a).unwrap_or_else(Reply::error),
+            Latency => self.admin.latency(a).unwrap_or_else(Reply::error),
+            Monitor => {
+                self.admin.monitors.insert(s.id, s.peer.clone());
+                Reply::ok()
+            }
+            Flushall => {
+                if !a.is_empty() && !eq(&a[0], b"SYNC") {
+                    return Reply::error(SYNTAX);
+                }
+                for db in &mut self.dbs[..16] {
+                    if let Err(e) = db.run(Flushdb, &[], now) {
+                        return Reply::error(e);
+                    }
+                }
+                Reply::ok()
+            }
             Client => match a.as_slice() {
                 [cmd] if eq(cmd, b"ID") => Reply::Int(s.id as i64),
                 [cmd] if eq(cmd, b"GETNAME") => {
@@ -150,7 +176,7 @@ impl Engine {
                 {
                     Reply::ok()
                 }
-                _ => Reply::error("ERR unknown CLIENT subcommand"),
+                _ => self.client_admin(s, a).unwrap_or_else(Reply::error),
             },
             Hello => {
                 let mut new = s.format;
@@ -425,7 +451,9 @@ impl Engine {
             .then(|| Self::wait_args(&r.args).ok())
             .flatten();
         let pending = (db::pop::blocking(op) && s.queue.is_none()).then(|| r.clone());
+        let observed = self.admin.begin(s, &r, self.now());
         let replies = self.dispatch(s, r);
+        self.admin.finish(observed);
         let now = self.now();
         let mut completed = Vec::new();
         if matches!(op, Op::Exec | Op::Copy) {
@@ -489,6 +517,7 @@ impl Engine {
     }
 }
 struct Session {
+    addr: std::net::SocketAddr,
     last_journal: u64,
     id: u64,
     db: usize,
@@ -528,6 +557,8 @@ fn bounds(op: Op) -> (usize, usize) {
     let any = usize::MAX;
     match op {
         Ping => (0, 1),
+        Flushall => (0, 1),
+        Config | Slowlog | Latency => (1, any),
         Info => (0, any),
         Rvbackup => (0, 3),
         Get | Getdel | Ttl | Pttl | Persist | Type | Hgetall | Hkeys | Hvals | Hlen | Smembers
@@ -596,6 +627,87 @@ fn arity(op: Op, n: usize) -> bool {
             Op::Hset | Op::Hmset => !n.is_multiple_of(2),
             _ => true,
         }
+}
+fn read_only(op: Op) -> bool {
+    use Op::*;
+    matches!(
+        op,
+        Ping | Echo
+            | Time
+            | Get
+            | Mget
+            | Strlen
+            | Getrange
+            | Lcs
+            | Ttl
+            | Pttl
+            | Expiretime
+            | Pexpiretime
+            | Exists
+            | Type
+            | Keys
+            | Scan
+            | Dbsize
+            | Hget
+            | Hgetall
+            | Hkeys
+            | Hvals
+            | Hmget
+            | Hexists
+            | Hlen
+            | Hscan
+            | Hstrlen
+            | Smembers
+            | Sismember
+            | Smismember
+            | Scard
+            | Sscan
+            | Sunion
+            | Sinter
+            | Sdiff
+            | Sintercard
+            | Lrange
+            | Llen
+            | Lindex
+            | Lpos
+            | Zscore
+            | Zmscore
+            | Zcard
+            | Zrank
+            | Zrevrank
+            | Zrange
+            | Zrevrange
+            | Zrangebyscore
+            | Zrevrangebyscore
+            | Zrangebylex
+            | Zrevrangebylex
+            | Zcount
+            | Zlexcount
+            | Zunion
+            | Zinter
+            | Zdiff
+            | Zintercard
+            | Zscan
+            | Zrandmember
+            | Geodist
+            | Geohash
+            | Geopos
+            | Geosearch
+            | GeoradiusRo
+            | GeoradiusbymemberRo
+            | Getbit
+            | Bitcount
+            | Bitpos
+            | BitfieldRo
+            | Pfcount
+            | Rvrev
+            | Rvchanges
+            | Rvsnapshot
+            | Info
+            | Command
+            | Lastsave
+            | Pubsub
+    )
 }
 fn command_info(op: Op) -> Reply {
     if op == Op::Unknown {
