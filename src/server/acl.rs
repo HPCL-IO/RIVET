@@ -611,6 +611,15 @@ impl Registry {
         };
         Self::permission(rules, op, args).map_err(|d| self.denied(user, context, addr, d))
     }
+    #[cfg(unix)]
+    pub(super) fn transfer(&self, path: &std::path::Path, restore: bool) -> io::Result<()> {
+        if restore {
+            *self.users.write() = file::load(path).map_err(io::Error::other)?;
+            Ok(())
+        } else {
+            file::save(path, &self.users.read())
+        }
+    }
     pub fn enabled(&self, user: &Bytes) -> bool {
         self.users.read().get(user).is_some_and(|r| r.on)
     }

@@ -462,6 +462,18 @@ Failed callbacks discard their data effects, keep the head event and retry with 
 
 The freestanding Rust example in `examples/wasm/count_events.rs` maintains an eight-byte little-endian counter. Register its binary as a WRITE function named `count`, then run `RVTRIGGER ADD orders order:* count orders_processed`.
 
+## Unix process upgrades
+
+`python3 tools/upgrade.py serve --control /run/rivet/upgrade.sock --binary /opt/rivet/rivet-server` starts a local supervisor. Give its user a private runtime directory and set the usual RIVET environment variables before starting it. Both server executables must implement the inherited-descriptor protocol. The supervisor keeps private copies of the executables for rollback. Its local management socket permits access by the owning user.
+
+Run `python3 tools/upgrade.py replace --control /run/rivet/upgrade.sock --binary /opt/rivet-next/rivet-server` to stage a candidate. The old process stops accepting new connections and finishes serving existing sessions. New connections can queue in the operating system's listener backlog. Once sessions drain, the old process writes a private handoff snapshot for each namespace, synchronizes the journal and exits. The new process receives the same listening socket descriptors, restores the live dataset and starts accepting queued connections. The handoff includes expirations, registered functions, trigger queues, ACL users, active configuration and cached Lua scripts. The configured storage key protects native data snapshots and cached scripts. Change feeds start a new epoch.
+
+The JSON result reports the active process ID. A candidate that fails before readiness causes the supervisor to restore the previous executable from the same checkpoint. If long-lived connections remain after the drain deadline, the old process resumes accepting requests and keeps those sessions open. Release long-lived pools or subscriptions before retrying. `--drain-ms` accepts 1 through 60000 and defaults to 1000. Active transactions, subscriptions, TLS sessions and blocked commands stay with the old process until their connections close. Request latency during a successful handoff includes checkpoint and restore time. Size client timeouts and the TCP backlog for the dataset and connection rate. Following replicas require promotion or detachment before a process handoff.
+
+Use `python3 tools/upgrade.py status --control /run/rivet/upgrade.sock` to inspect the serving PID. Native journaling and snapshots continue to determine durability across machine or supervisor crashes.
+
+With the Linux io_uring backend, inherited sockets use readiness-based accepts and kernel completion rings for client reads and writes. Pending connections remain in the listening socket backlog during handoff.
+
 ## Windows Service Control Manager
 
 On Windows, run `deploy/windows/Install-RivetService.ps1 -Binary C:\Rivet\rivet-server.exe` from an administrative PowerShell. The installer registers an automatic LocalService service named Rivet and grants that account access to `%ProgramData%\Rivet` for its native journal and snapshot. Use `-Name`, `-DataDirectory` and `-Environment @{ RIVET_PASSWORD_FILE = 'C:\Rivet\secret' }` for separate instances and deployment-specific settings. Give LocalService read access to the executable, configured certificates and referenced credential files. Both listeners default to loopback.

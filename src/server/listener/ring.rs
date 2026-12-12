@@ -73,6 +73,46 @@ impl Listener {
     }
 }
 
+pub(in crate::server) struct Streams {
+    sockets: mpsc::UnboundedSender<(std::net::TcpStream, DuplexStream)>,
+}
+impl Streams {
+    pub async fn start() -> io::Result<Self> {
+        let (sockets, mut incoming) =
+            mpsc::unbounded_channel::<(std::net::TcpStream, DuplexStream)>();
+        let (ready, started) = oneshot::channel();
+        std::thread::Builder::new()
+            .name("rivet-uring-streams".into())
+            .spawn(move || {
+                tokio_uring::start(async move {
+                    if ready.send(()).is_err() {
+                        return;
+                    }
+                    while let Some((socket, pipe)) = incoming.recv().await {
+                        let socket = TcpStream::from_std(socket);
+                        tokio_uring::spawn(async move {
+                            let _ = bridge(socket, pipe).await;
+                        });
+                    }
+                })
+            })?;
+        started.await.map_err(|_| {
+            io::Error::other("failed to initialize io_uring for inherited listeners")
+        })?;
+        Ok(Self { sockets })
+    }
+    pub fn attach(&self, socket: tokio::net::TcpStream) -> io::Result<Stream> {
+        let socket = socket.into_std()?;
+        socket.set_nodelay(true)?;
+        socket.set_nonblocking(false)?;
+        let (front, back) = tokio::io::duplex(65536);
+        self.sockets
+            .send((socket, back))
+            .map_err(|_| io::Error::other("io_uring stream worker stopped"))?;
+        Ok(Stream::Ring(front))
+    }
+}
+
 async fn bridge(socket: TcpStream, pipe: DuplexStream) -> io::Result<()> {
     let (mut source, mut sink) = tokio::io::split(pipe);
     let receive = async {

@@ -8,6 +8,7 @@ mod encryption;
 pub use db::rdb::{export_file as export_rdb, import_file as import_rdb};
 pub mod extensions;
 mod functions;
+mod handoff;
 mod info;
 mod journal;
 #[cfg(test)]
