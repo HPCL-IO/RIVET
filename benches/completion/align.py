@@ -2,6 +2,7 @@
 
 import argparse
 from bisect import bisect_right
+from collections import defaultdict
 import hashlib
 import math
 import os
@@ -21,37 +22,78 @@ ROW = struct.Struct("<QQQQ")
 NAMES = ("before_read", "handling", "writing", "after_write")
 
 
+def client_turns(raw, request_size, response_size):
+    streams = defaultdict(list)
+    waits = []
+    for start, end, cpu, fd, n, kind in timeline.CLIENT_EVENT.iter_unpack(raw):
+        if kind == 2:
+            waits.append((start, end, cpu))
+        elif n > 0:
+            turns = streams[fd]
+            if turns and turns[-1][0] == kind:
+                turns[-1][2] = end
+                turns[-1][3] += n
+                turns[-1][4] += 1
+            else:
+                turns.append([kind, start, end, n, 1])
+    sends, reads = [], []
+    sockets = fragments = 0
+    for fd, turns in streams.items():
+        if len(turns) < 64:
+            continue
+        if turns[0][0] != 0 or len(turns) % 2:
+            raise ValueError(f"Unpaired client transfers on socket {fd}")
+        found = False
+        for send, recv in zip(turns[::2], turns[1::2]):
+            if (send[3], recv[3]) != (request_size, response_size):
+                if found:
+                    raise ValueError(f"Unexpected batch sizes {send[3]}, {recv[3]} on socket {fd}")
+                continue
+            found = True
+            fragments += int(send[4] > 1 or recv[4] > 1)
+            sends.append(send[1])
+            reads.append(recv[2])
+        sockets += int(found)
+    if sockets != 8:
+        raise ValueError("Expected exactly eight fully drained sockets")
+    return sorted(sends), sorted(reads), waits, fragments
+
+
+def server_turns(data, first, last, response_size):
+    rows = []
+    remaining = response_size
+    fragments = 0
+    for receive, send, end, size in ROW.iter_unpack(data):
+        if not first <= receive <= last:
+            continue
+        if not 0 < size <= remaining or not receive <= send <= end:
+            raise ValueError(f"Invalid server turn of {size} bytes with {remaining} remaining")
+        if size == remaining:
+            rows.append((receive, send, end))
+            fragments += int(remaining != response_size)
+            remaining = response_size
+        else:
+            remaining -= size
+    if remaining != response_size:
+        raise ValueError("Partial server batch at end of trace")
+    return rows, fragments
+
+
 def align(trace, files, op, depth, size, count):
     request_size = len(stock.request(op.encode(), stock.key(0), *([bytes(size)] if op == "SET" else []))) * depth
     response_size = (5 if op == "SET" else size + len(str(size)) + 5) * depth
     raw = trace.read_bytes()
-    reads, sends, waits = [], [], []
-    pending, sockets = set(), set()
-    for start, end, cpu, fd, n, kind in timeline.CLIENT_EVENT.iter_unpack(raw):
-        if kind == 0 and n == request_size:
-            if fd in pending:
-                raise ValueError("Two outstanding batches on the same socket")
-            pending.add(fd)
-            sockets.add(fd)
-            sends.append(start)
-        elif kind == 1 and n == response_size:
-            if fd not in pending:
-                raise ValueError("Reply without a matching request")
-            pending.remove(fd)
-            reads.append(end)
-        elif kind == 2:
-            waits.append((start, end, cpu))
-    if pending or len(sockets) != 8:
-        raise ValueError("Expected exactly eight fully drained sockets")
+    sends, reads, waits, fragmented_client = client_turns(raw, request_size, response_size)
     rows = []
     hashes = []
+    fragmented_server = 0
     for path in sorted(files):
         data = path.read_bytes()
-        data_rows = [row[:3] for row in ROW.iter_unpack(data)
-                     if row[3] == response_size and sends[0] <= row[0] <= reads[-1]]
+        data_rows, fragments = server_turns(data, sends[0], reads[-1], response_size)
         if len(data_rows) >= 32:
             hashes.append(hashlib.sha256(data).hexdigest())
             rows.extend(data_rows)
+            fragmented_server += fragments
     rows.sort()
     n = count // depth
     if (len(sends), len(reads), len(rows), len(hashes)) != (n, n, n, 8):
@@ -79,6 +121,7 @@ def align(trace, files, op, depth, size, count):
                 "stages_ns": times}
     return {
         "confirmed_batches": n, "client_sha256": hashlib.sha256(raw).hexdigest(),
+        "fragmented_client_batches": fragmented_client, "fragmented_server_batches": fragmented_server,
         "server_traces_sha256": hashes, "elapsed_ns": reads[-1] - sends[0],
         "handler": timeline.distribution([b - a for a, b, c in rows]),
         "write": timeline.distribution([c - b for a, b, c in rows]),
