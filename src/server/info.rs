@@ -60,7 +60,10 @@ impl Engine {
         }
         if include(b"keyspace") {
             out.push_str("# Keyspace\r\n");
-            for (i, db) in self.dbs.iter_mut().enumerate() {
+            for (i, db) in self.dbs[..super::functions::CATALOG_DB]
+                .iter_mut()
+                .enumerate()
+            {
                 db.expire_due(now, usize::MAX);
                 if !db.data.entries.is_empty() {
                     let ttl = db

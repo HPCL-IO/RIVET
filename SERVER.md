@@ -80,7 +80,8 @@ RESP2 and RESP3 support binary bulk arguments, pipelined requests, typed replies
 | Sorted sets | ZADD, ZINCRBY, ZSCORE, ZMSCORE, ZCARD, ZRANK, ZREVRANK, ZRANGE, ZREVRANGE, ZRANGEBYSCORE, ZREVRANGEBYSCORE, ZRANGEBYLEX, ZREVRANGEBYLEX, ZRANGESTORE, ZCOUNT, ZLEXCOUNT, ZREM, ZREMRANGEBYRANK, ZREMRANGEBYSCORE, ZREMRANGEBYLEX, ZPOPMIN, ZPOPMAX, BZPOPMIN, BZPOPMAX, ZMPOP, BZMPOP, ZUNION, ZINTER, ZDIFF, ZUNIONSTORE, ZINTERSTORE, ZDIFFSTORE, ZINTERCARD, ZSCAN, ZRANDMEMBER |
 | Streams | XADD, XLEN, XRANGE, XREVRANGE, XDEL, XTRIM, XSETID, XREAD, XREADGROUP, XGROUP, XINFO, XACK, XPENDING, XCLAIM, XAUTOCLAIM, XACKDEL, XDELEX |
 | Pub/Sub | PUBLISH, SUBSCRIBE, UNSUBSCRIBE, PSUBSCRIBE, PUNSUBSCRIBE, PUBSUB NUMSUB / NUMPAT / CHANNELS |
-| Transactions and scripts | WATCH, UNWATCH, MULTI, EXEC, DISCARD, EVAL, EVALSHA, SCRIPT LOAD / EXISTS / FLUSH |
+| Transactions and scripts | WATCH, UNWATCH, MULTI, EXEC, DISCARD, EVAL, EVALSHA, SCRIPT LOAD / EXISTS / FLUSH / KILL, EVAL_RO, EVALSHA_RO |
+| Function libraries | FUNCTION LOAD / LIST / STATS / DELETE / FLUSH / DUMP / RESTORE / KILL, FCALL, FCALL_RO |
 | Discovery and administration | SCAN, HSCAN, SSCAN, KEYS, DBSIZE, SELECT, FLUSHDB, FLUSHALL, SAVE, LASTSAVE, TIME, INFO, PING, ECHO, QUIT, HELLO, AUTH, CLIENT ID / SETNAME / GETNAME / SETINFO / KILL / PAUSE / UNPAUSE, COMMAND / COUNT / INFO |
 | Diagnostics | CONFIG GET / SET / RESETSTAT / REWRITE, SLOWLOG LEN / GET / RESET, LATENCY LATEST / HISTORY / RESET, MONITOR |
 
@@ -93,6 +94,27 @@ XREAD can wake multiple readers for the same stream entry. XREADGROUP assigns ne
 GEO stores each location as a sorted-set score. Radius and box searches scan the set and can return distances, coordinates or scores. BITFIELD supports signed and unsigned fields, scaled offsets and WRAP, SAT and FAIL overflow handling. Bitmap writes and SETRANGE can grow a value to 16 MiB. LCS permits up to 16,777,216 cells in its comparison table.
 
 Set `RIVET_CONFIG` to a dedicated configuration file to persist runtime settings. `CONFIG SET` updates `slowlog-log-slower-than` in microseconds, `slowlog-max-len` in entries, and `latency-monitor-threshold` in milliseconds. `CONFIG REWRITE` saves the settings for the next startup. `CLIENT KILL` accepts a client address or ID, ADDR and SKIPME filters. `CLIENT PAUSE` takes a timeout in milliseconds and an optional ALL or WRITE mode.
+
+### Lua functions
+
+`FUNCTION LOAD` accepts Lua source beginning with `#!lua name=<library>`. Register a callback with `redis.register_function`. It receives the keys and remaining arguments as two arrays. Functions can run in any of the 16 logical databases. Library names are case-sensitive and function names are case-insensitive.
+
+~~~lua
+#!lua name=inventory
+redis.register_function{
+  function_name='available',
+  flags={'no-writes'},
+  callback=function(keys, args)
+    return redis.call('GET', keys[1])
+  end
+}
+~~~
+
+Call this function with `FCALL_RO available 1 inventory:42`. Both `FCALL` and `FCALL_RO` enforce the registered `no-writes` flag. `EVAL_RO` and `EVALSHA_RO` enforce the same restriction on scripts. An EVAL script that declares a shebang must include `flags=no-writes` for read-only execution.
+
+Snapshots and the effect journal keep the registered library sources. Startup runs each registration again. Store durable application state in database keys. `FUNCTION LOAD REPLACE` and `FUNCTION RESTORE` validate their entire input before replacing any library. Two-way library exchange was tested with Redis 8.0.4 and 8.10.5. The catalog accepts 128 libraries and 8 MiB of source in total.
+
+Inspect a running call with `FUNCTION STATS` on a second established connection. Use `SCRIPT KILL` for EVAL or `FUNCTION KILL` for FCALL before its first write. A call that has already issued a write returns `UNKILLABLE` to the control connection and keeps its original deadline. `redis.set_repl` controls effect propagation per call. The AOF flag includes the effect in the journal. A full snapshot captures the live database.
 
 ### Persistence and Pub/Sub
 
@@ -193,6 +215,7 @@ python tests/verify_network.py --server target/release/rivet-server --cli target
 python tests/verify_migration.py --server target/release/rivet-server --reference-port 16379
 python tests/verify_sorted.py --server target/release/rivet-server --reference-port 16379
 python tests/verify_streams.py --server target/release/rivet-server --reference-port 16379
+python tests/verify_functions.py --server target/release/rivet-server --disposable-redis-port 16379
 ~~~
 
 The migration test requires a **disposable** Redis 7+ on loopback, with empty databases 13 and 14. The network test runs two LiveKit nodes, a RIVET instance and clients on temporary local ports, and verifies the room lifecycle through both nodes.
@@ -206,6 +229,8 @@ The migration test requires a **disposable** Redis 7+ on loopback, with empty da
 `RVLEASE lease-key milliseconds` creates an expiring lease and returns its epoch and fencing revision. An occupied lease returns null. Use a separate lease key and supply its token to `RVCAS` on **every** protected write or release. To fill a cache, guard both the lease token and the current revision of the cache key.
 
 `MULTI ROLLBACK` queues data commands. If any command fails, `EXEC` restores all touched databases, key expirations and change cursors before replying with the failing command number. Standard `MULTI` retains Redis runtime-error behavior. Run `python tests/verify_transactions.py --server path/to/rivet-server` to exercise both rollback and concurrent revision guards.
+
+The functions test replaces all libraries on its disposable reference server. It compares read-only calls and library interchange, then checks cancellation, snapshot restore and journal recovery against local RIVET processes.
 
 ## Benchmarks
 

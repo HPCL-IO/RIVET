@@ -2,6 +2,7 @@ mod admin;
 mod blocking;
 mod db;
 mod encryption;
+mod functions;
 mod info;
 mod journal;
 #[cfg(test)]
@@ -34,6 +35,8 @@ pub use tls::ServerTls;
 pub use transport::{Config, serve, serve_with_tls};
 struct Engine {
     dbs: Vec<Db>,
+    functions: functions::Catalog,
+    running: Arc<scripts::Running>,
     scripts: HashMap<Bytes, Bytes>,
     script_bytes: usize,
     hub: Hub,
@@ -78,10 +81,16 @@ impl Engine {
         let mut nonce = [0u8; 16];
         getrandom::fill(&mut nonce).map_err(std::io::Error::other)?;
         let mut e = Self {
-            dbs: (0..16)
+            functions: Default::default(),
+            running: Default::default(),
+            dbs: (0..=functions::CATALOG_DB)
                 .map(|i| {
                     Db::new(
-                        cfg.ring_capacity,
+                        if i == functions::CATALOG_DB {
+                            1
+                        } else {
+                            cfg.ring_capacity
+                        },
                         format!("{:032x}-{i}", u128::from_be_bytes(nonce)).into(),
                     )
                 })
@@ -112,6 +121,9 @@ impl Engine {
         } else if let Some(p) = &cfg.snapshot {
             persist::load(p, &mut e)?;
         }
+        e.functions = functions::Catalog::recover(&e.dbs[functions::CATALOG_DB])
+            .map_err(std::io::Error::other)?;
+        e.functions.publish_counts(&e.running);
         Ok(e)
     }
     fn now(&self) -> i64 {
@@ -306,7 +318,9 @@ impl Engine {
                 .save()
                 .map(|_| Reply::ok())
                 .unwrap_or_else(|e| Reply::Error(format!("ERR snapshot: {e}"))),
+            Function => self.function_command(a).unwrap_or_else(Reply::Error),
             Script => match a.as_slice() {
+                [cmd] if eq(cmd, b"KILL") => self.running.kill(Script),
                 [cmd, source] if eq(cmd, b"LOAD") => self
                     .cache_script(source)
                     .map(Reply::Bulk)
@@ -317,14 +331,19 @@ impl Engine {
                         .map(|h| Reply::Int(self.scripts.contains_key(h) as i64))
                         .collect(),
                 ),
-                [cmd] if eq(cmd, b"FLUSH") => {
+                [cmd, opts @ ..]
+                    if eq(cmd, b"FLUSH")
+                        && (opts.is_empty()
+                            || opts.len() == 1
+                                && (eq(&opts[0], b"SYNC") || eq(&opts[0], b"ASYNC"))) =>
+                {
                     self.scripts.clear();
                     self.script_bytes = 0;
                     Reply::ok()
                 }
                 _ => Reply::error(SYNTAX),
             },
-            Eval | Evalsha => {
+            Eval | Evalsha | EvalRo | EvalshaRo | Fcall | FcallRo => {
                 let Ok(n) = integer(&a[1]).and_then(|n| usize::try_from(n).map_err(|_| SYNTAX))
                 else {
                     return Reply::error("ERR invalid number of keys");
@@ -332,7 +351,22 @@ impl Engine {
                 if n > a.len() - 2 {
                     return Reply::error("ERR number of keys exceeds arguments");
                 }
-                let src = if r.op == Eval {
+                let make_call = |db| scripts::Call {
+                    db,
+                    running: &self.running,
+                    op: r.op,
+                    argv: a,
+                    nkeys: n,
+                    now,
+                    readonly: matches!(r.op, EvalRo | EvalshaRo | FcallRo),
+                };
+                if matches!(r.op, Fcall | FcallRo) {
+                    return self
+                        .functions
+                        .invoke(make_call(&mut self.dbs[s.db]))
+                        .unwrap_or_else(Reply::Error);
+                }
+                let src = if matches!(r.op, Eval | EvalRo) {
                     if let Err(e) = self.cache_script(&a[0]) {
                         return Reply::error(e);
                     }
@@ -345,7 +379,16 @@ impl Engine {
                         }
                     }
                 };
-                scripts::run(&mut self.dbs[s.db], &src, &a[2..2 + n], &a[2 + n..], now)
+                let call = scripts::Call {
+                    db: &mut self.dbs[s.db],
+                    running: &self.running,
+                    op: r.op,
+                    argv: a,
+                    nkeys: n,
+                    now,
+                    readonly: matches!(r.op, EvalRo | EvalshaRo),
+                };
+                scripts::run(call, &src)
                     .unwrap_or_else(|e| Reply::Error(format!("ERR script: {e}")))
             }
             _ => self.dbs[s.db]
@@ -616,6 +659,8 @@ fn bounds(op: Op) -> (usize, usize) {
         Xdelex => (4, any),
         Info => (0, any),
         Rvbackup => (0, 3),
+        Function => (1, any),
+        Fcall | FcallRo | EvalRo | EvalshaRo => (2, any),
         Get | Getdel | Ttl | Pttl | Persist | Type | Hgetall | Hkeys | Hvals | Hlen | Smembers
         | Scard | Incr | Decr | Select | Echo | Strlen | Keys | Expiretime | Pexpiretime => (1, 1),
         Set => (2, any),
@@ -688,7 +733,11 @@ fn read_only(op: Op) -> bool {
     use Op::*;
     matches!(
         op,
-        Ping | Echo
+        EvalRo
+            | EvalshaRo
+            | FcallRo
+            | Ping
+            | Echo
             | Time
             | Get
             | Mget

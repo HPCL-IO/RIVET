@@ -230,7 +230,12 @@ commands!(
     Xclaim,
     Xautoclaim,
     Xackdel,
-    Xdelex
+    Xdelex,
+    Function,
+    Fcall,
+    FcallRo = "FCALL_RO",
+    EvalRo = "EVAL_RO",
+    EvalshaRo = "EVALSHA_RO"
 );
 #[derive(Clone, Debug)]
 pub struct Request {
@@ -243,6 +248,9 @@ pub enum Reply {
     Status(String),
     Error(String),
     Int(i64),
+    Bool(bool),
+    BigNumber(Bytes),
+    Verbatim([u8; 3], Bytes),
     Double(f64),
     Scored(Vec<(Bytes, f64)>),
     Bulk(Bytes),
@@ -405,7 +413,7 @@ fn fits(reply: &Reply, remaining: &mut usize) -> bool {
     let size = match reply {
         Reply::Simple(s) => s.len(),
         Reply::Error(s) | Reply::Status(s) => s.len(),
-        Reply::Bulk(value) => value.len(),
+        Reply::Bulk(value) | Reply::BigNumber(value) | Reply::Verbatim(_, value) => value.len(),
         Reply::Scored(items) => items.iter().fold(0usize, |n, (m, _)| {
             n.saturating_add(m.len()).saturating_add(80)
         }),
@@ -495,6 +503,23 @@ fn encode_reply(reply: &Reply, format: Format, out: &mut Vec<u8>) {
             }
         }
         Bulk(b) if native => native_bytes(out, 4, b),
+        Bool(b) if format == Format::Resp3 => {
+            out.extend_from_slice(if *b { b"#t\r\n" } else { b"#f\r\n" })
+        }
+        Bool(b) => encode_reply(&Int(i64::from(*b)), format, out),
+        BigNumber(value) if format == Format::Resp3 => {
+            out.push(b'(');
+            out.extend_from_slice(value);
+            out.extend_from_slice(b"\r\n");
+        }
+        Verbatim(tag, value) if format == Format::Resp3 => {
+            line(out, b'=', (value.len() + 4) as i64);
+            out.extend_from_slice(tag);
+            out.push(b':');
+            out.extend_from_slice(value);
+            out.extend_from_slice(b"\r\n");
+        }
+        BigNumber(value) | Verbatim(_, value) => encode_reply(&Bulk(value.clone()), format, out),
         Null | NullArray if native => out.push(0),
         Simple(s) => {
             out.push(b'+');

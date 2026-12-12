@@ -4,6 +4,7 @@ use std::collections::HashMap;
 
 pub(super) struct Savepoint {
     revision: u64,
+    previous_journal: Option<HashMap<Bytes, super::JournalValue>>,
     previous: HashMap<Bytes, (Option<Entry<Object>>, Option<i64>)>,
     overwritten: Vec<Change<Bytes, Object>>,
     pub(super) changes: Vec<Bytes>,
@@ -17,6 +18,7 @@ impl Db {
         debug_assert!(self.transaction.is_none());
         self.transaction = Some(Savepoint {
             revision: self.data.revision,
+            previous_journal: self.journal_keys.as_mut().map(std::mem::take),
             previous: HashMap::new(),
             overwritten: Vec::new(),
             changes: Vec::new(),
@@ -40,6 +42,12 @@ impl Db {
     }
     pub(in crate::server) fn end_transaction(&mut self, commit: bool) {
         let tx = self.transaction.take().unwrap();
+        if let Some(mut previous) = tx.previous_journal {
+            if commit && let Some(current) = self.journal_keys.take() {
+                previous.extend(current);
+            }
+            self.journal_keys = Some(previous);
+        }
         if commit {
             for k in tx.changes {
                 self.changed(&k);

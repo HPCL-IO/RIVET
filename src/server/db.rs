@@ -62,8 +62,13 @@ pub(super) struct Db {
     due: BTreeSet<(i64, Bytes)>,
     watches: HashMap<Bytes, Weak<AtomicBool>>,
     pub(super) blocked: super::blocking::Blocked,
-    pub(super) journal_keys: Option<std::collections::HashSet<Bytes>>,
     transaction: Option<transaction::Savepoint>,
+    pub(super) journal_keys: Option<HashMap<Bytes, JournalValue>>,
+}
+#[derive(Clone)]
+pub(super) struct JournalValue {
+    pub value: Option<Object>,
+    pub expires: Option<i64>,
 }
 pub(super) const WRONG: &str = "WRONGTYPE Operation against a key holding the wrong kind of value";
 pub(super) const ARITY: &str = "ERR wrong number of arguments";
@@ -178,9 +183,6 @@ impl Db {
             return;
         }
         self.blocked.mark_ready(k);
-        if let Some(keys) = &mut self.journal_keys {
-            keys.insert(k.clone());
-        }
         if let Some(t) = self.watches.remove(k).and_then(|t| t.upgrade()) {
             t.store(true, Ordering::Relaxed);
         }
@@ -212,6 +214,15 @@ impl Db {
         self.capture(k);
         self.set_deadline(k, until);
         self.changed(k);
+        if let Some(keys) = &mut self.journal_keys {
+            keys.insert(
+                k.clone(),
+                JournalValue {
+                    value: Some(v.clone()),
+                    expires: until,
+                },
+            );
+        }
         self.data.put(k.clone(), v);
     }
     fn update(&mut self, k: &Bytes, v: Object) {
@@ -232,6 +243,15 @@ impl Db {
         }
         self.set_deadline(k, None);
         self.changed(k);
+        if let Some(keys) = &mut self.journal_keys {
+            keys.insert(
+                k.clone(),
+                JournalValue {
+                    value: None,
+                    expires: None,
+                },
+            );
+        }
         true
     }
     pub fn expire_key(&mut self, k: &Bytes, now: i64) {

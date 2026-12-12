@@ -292,7 +292,12 @@ impl Journal {
             db.journal_keys
                 .iter()
                 .flatten()
-                .map(move |key| Effect::read(db, i, key))
+                .map(move |(key, effect)| Effect {
+                    db: i as u8,
+                    key: key.clone(),
+                    value: effect.value.clone(),
+                    expires: effect.expires,
+                })
         });
         write_frame(
             &mut self.file,

@@ -34,7 +34,7 @@ num-bigint = { version = "0.4", optional = true }
 smallvec = { version = "1", optional = true }
 getrandom = { version = "0.4", optional = true }
 tokio = { version = "1", features = ["full"], optional = true }
-mlua = { version = "0.11", features = ["lua51","vendored"], optional = true }
+mlua = { version = "0.11", features = ["lua51","vendored","send"], optional = true }
 sha1 = { version = "0.10", optional = true }
 imbl = { version = "6", optional = true }
 tempfile = { version = "3", optional = true }
