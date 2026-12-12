@@ -216,6 +216,13 @@ impl Settings {
     }
 }
 
+fn micros(start: Instant, finished: Instant) -> i64 {
+    finished
+        .duration_since(start)
+        .as_micros()
+        .min(i64::MAX as u128) as i64
+}
+
 pub(super) struct Sample {
     start: Instant,
     now: i64,
@@ -266,6 +273,13 @@ impl Admin {
         } else {
             self.settings.save(path, role)
         }
+    }
+    pub(super) fn has_pause(&self) -> bool {
+        self.pause.as_ref().is_some_and(|pause| {
+            pause
+                .borrow()
+                .is_some_and(|(until, _)| until > Instant::now())
+        })
     }
     pub(super) fn memory_limit(&self) -> (u64, &'static str) {
         (self.settings.memory, self.settings.policy)
@@ -365,11 +379,44 @@ impl Admin {
         let Some(sample) = sample else {
             return;
         };
-        let us = finished
-            .duration_since(sample.start)
-            .as_micros()
-            .min(i64::MAX as u128) as i64;
-        if let Some(index) = super::acl::stats_index(request.op, &request.args) {
+        let us = micros(sample.start, finished);
+        let sec = sample.now / 1000;
+        if self.record_timing(
+            super::acl::stats_index(request.op, &request.args),
+            us,
+            sec,
+            failed,
+        ) {
+            self.log_slow(request.op, &request.args, us, sec, sample.addr, sample.name);
+        }
+    }
+    pub(super) fn finish_simple(
+        &mut self,
+        s: &Session,
+        op: Op,
+        args: &[&[u8]],
+        start: Instant,
+        now: i64,
+        failed: bool,
+    ) {
+        let finished = Instant::now();
+        self.commands = self.commands.saturating_add(1);
+        self.observe(s, op, finished, true);
+        let us = micros(start, finished);
+        let sec = now / 1000;
+        if self.record_timing(super::acl::stats_index(op, &[]), us, sec, failed) {
+            self.log_slow(
+                op,
+                args,
+                us,
+                sec,
+                s.addr,
+                s.name.clone().unwrap_or_default(),
+            );
+        }
+    }
+    fn record_timing(&mut self, index: Option<usize>, us: i64, sec: i64, failed: bool) -> bool {
+        if let Some(index) = index {
             if index >= self.stats.len() {
                 self.stats.resize_with(index + 1, || None);
             }
@@ -380,7 +427,6 @@ impl Admin {
             );
         }
         let ms = us as u64 / 1000;
-        let sec = sample.now / 1000;
         if self.settings.latency_ms > 0 && ms >= self.settings.latency_ms {
             self.max_latency = self.max_latency.max(ms);
             if let Some((_, value)) = self.latency.back_mut().filter(|e| e.0 == sec) {
@@ -392,35 +438,43 @@ impl Admin {
                 self.latency.push_back((sec, ms));
             }
         }
-        if self.settings.slow_us >= 0 && us >= self.settings.slow_us && self.settings.slow_limit > 0
-        {
-            let count = request.args.len();
-            let mut args = vec![Reply::Bulk(request.op.name().to_ascii_uppercase().into())];
-            for arg in request.args.iter().take(if count > 31 { 30 } else { 31 }) {
-                let mut value = arg[..arg.len().min(128)].to_vec();
-                if arg.len() > 128 {
-                    value.extend_from_slice(
-                        format!("... ({} more bytes)", arg.len() - 128).as_bytes(),
-                    );
-                }
-                args.push(Reply::Bulk(value.into()));
+        self.settings.slow_us >= 0 && us >= self.settings.slow_us && self.settings.slow_limit > 0
+    }
+    #[cold]
+    fn log_slow(
+        &mut self,
+        op: Op,
+        arguments: &[impl AsRef<[u8]>],
+        us: i64,
+        sec: i64,
+        addr: SocketAddr,
+        name: Bytes,
+    ) {
+        let count = arguments.len();
+        let mut args = vec![Reply::Bulk(op.name().to_ascii_uppercase().into())];
+        for arg in arguments.iter().take(if count > 31 { 30 } else { 31 }) {
+            let arg = arg.as_ref();
+            let mut value = arg[..arg.len().min(128)].to_vec();
+            if arg.len() > 128 {
+                value.extend_from_slice(format!("... ({} more bytes)", arg.len() - 128).as_bytes());
             }
-            if count > 31 {
-                args.push(Reply::Bulk(
-                    format!("... ({} more arguments)", count - 30).into(),
-                ));
-            }
-            self.slow.push_front(Reply::Array(vec![
-                Reply::Int(self.next_id),
-                Reply::Int(sec),
-                Reply::Int(us),
-                Reply::Array(args),
-                Reply::Bulk(sample.addr.to_string().into()),
-                Reply::Bulk(sample.name),
-            ]));
-            self.slow.truncate(self.settings.slow_limit);
-            self.next_id = self.next_id.saturating_add(1);
+            args.push(Reply::Bulk(value.into()));
         }
+        if count > 31 {
+            args.push(Reply::Bulk(
+                format!("... ({} more arguments)", count - 30).into(),
+            ));
+        }
+        self.slow.push_front(Reply::Array(vec![
+            Reply::Int(self.next_id),
+            Reply::Int(sec),
+            Reply::Int(us),
+            Reply::Array(args),
+            Reply::Bulk(addr.to_string().into()),
+            Reply::Bulk(name),
+        ]));
+        self.slow.truncate(self.settings.slow_limit);
+        self.next_id = self.next_id.saturating_add(1);
     }
     pub fn slowlog(&mut self, a: &[Bytes]) -> Result<Reply, &'static str> {
         match a {

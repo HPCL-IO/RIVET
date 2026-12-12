@@ -86,9 +86,8 @@ impl Engine {
         io::Error::other(message)
     }
 
-    pub(super) fn commit_request(&mut self, op: Op, db: usize) -> io::Result<Option<u64>> {
-        if super::transactions::single_db_operation(op)
-            && self.journal.is_none()
+    pub(super) fn local_commits(&self) -> bool {
+        self.journal.is_none()
             && self.cluster.is_none()
             && self.admin.memory_limit().0 == 0
             && self.replication.upstream.is_none()
@@ -99,12 +98,23 @@ impl Engine {
                 .is_empty()
             && !self.tracking.enabled()
             && self.admin.notification_flags().is_empty()
-            && self
-                .replication
-                .record_local_revision(db, self.dbs[db].data.revision)
+    }
+
+    pub(super) fn commit_local(&mut self, db: usize) -> bool {
+        let revision = self.dbs[db].data.revision;
+        if !self.replication.record_local_revision(db, revision) {
+            return false;
+        }
+        self.trigger_heads[db] = revision;
+        self.replication.wake();
+        true
+    }
+
+    pub(super) fn commit_request(&mut self, op: Op, db: usize) -> io::Result<Option<u64>> {
+        if super::transactions::single_db_operation(op)
+            && self.local_commits()
+            && self.commit_local(db)
         {
-            self.trigger_heads[db] = self.dbs[db].data.revision;
-            self.replication.wake();
             return Ok(None);
         }
         self.commit_journal()

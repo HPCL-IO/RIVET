@@ -16,7 +16,10 @@ use std::{
     io::{self, Write},
     net::SocketAddr,
     path::PathBuf,
-    sync::Arc,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
     time::{SystemTime, UNIX_EPOCH},
 };
 
@@ -115,6 +118,12 @@ impl Engine {
                 next.apply(&a[1..])?;
                 let changed = users.get(&a[0]).is_some_and(|old| **old != next);
                 users.insert(a[0].clone(), Arc::new(next));
+                if a[0].as_ref() == b"default" {
+                    self.acl.unrestricted_default.store(
+                        Registry::unrestricted_default_rules(&users),
+                        Ordering::Release,
+                    );
+                }
                 drop(users);
                 if changed {
                     self.refresh_user(&a[0], false);
@@ -242,7 +251,7 @@ impl Engine {
             b"LOAD" if a.is_empty() => {
                 let path = self.acl.path.as_ref().ok_or("ERR No ACL file configured")?;
                 let next = file::load(path)?;
-                let previous = std::mem::replace(&mut *self.acl.users.write(), next);
+                let previous = self.acl.replace_users(next);
                 for (n, old) in previous {
                     let user = self.acl.users.read().get(&n).cloned();
                     if user.as_ref() != Some(&old) {
@@ -382,6 +391,7 @@ struct Audit {
 }
 pub(super) struct Registry {
     users: RwLock<BTreeMap<Bytes, Arc<User>>>,
+    unrestricted_default: AtomicBool,
     sessions: Mutex<BTreeMap<u64, Bytes>>,
     log: Mutex<(i64, VecDeque<Event>)>,
     path: Option<PathBuf>,
@@ -425,6 +435,7 @@ impl Registry {
             })
             .transpose()?;
         Ok(Self {
+            unrestricted_default: AtomicBool::new(Self::unrestricted_default_rules(&users)),
             users: RwLock::new(users),
             sessions: Default::default(),
             log: Default::default(),
@@ -517,8 +528,25 @@ impl Registry {
             Reply::error("WRONGPASS invalid username-password pair or user is disabled")
         }
     }
-    fn permission(user: &User, op: Op, args: &[Bytes]) -> Result<(), Denial> {
-        if user.main.commands.len() == 1
+    fn replace_users(&self, next: BTreeMap<Bytes, Arc<User>>) -> BTreeMap<Bytes, Arc<User>> {
+        let mut users = self.users.write();
+        let previous = std::mem::replace(&mut *users, next);
+        self.unrestricted_default
+            .store(Self::unrestricted_default_rules(&users), Ordering::Release);
+        previous
+    }
+    fn unrestricted_default_rules(users: &BTreeMap<Bytes, Arc<User>>) -> bool {
+        users
+            .get(b"default".as_slice())
+            .is_some_and(|user| user.on && Self::unrestricted(user))
+    }
+    pub(super) fn unrestricted_default(&self, user: &Bytes) -> bool {
+        self.audit.is_none()
+            && user.as_ref() == b"default"
+            && self.unrestricted_default.load(Ordering::Acquire)
+    }
+    fn unrestricted(user: &User) -> bool {
+        user.main.commands.len() == 1
             && user.main.commands[0].0
             && user.main.commands[0].1 == "@all"
             && user
@@ -527,7 +555,9 @@ impl Registry {
                 .iter()
                 .any(|(m, p)| *m == keys::Access::Both && p.as_ref() == b"*")
             && user.main.channels.iter().any(|p| p.as_ref() == b"*")
-        {
+    }
+    fn permission(user: &User, op: Op, args: &[Bytes]) -> Result<(), Denial> {
+        if Self::unrestricted(user) {
             return Ok(());
         }
         let cmd = name(op, args);
@@ -641,7 +671,7 @@ impl Registry {
     #[cfg(unix)]
     pub(super) fn transfer(&self, path: &std::path::Path, restore: bool) -> io::Result<()> {
         if restore {
-            *self.users.write() = file::load(path).map_err(io::Error::other)?;
+            self.replace_users(file::load(path).map_err(io::Error::other)?);
             Ok(())
         } else {
             file::save(path, &self.users.read())

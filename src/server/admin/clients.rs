@@ -54,11 +54,20 @@ impl Admin {
         self.details.remove(&id);
     }
     pub(in crate::server) fn observe_client(&mut self, s: &Session, op: Op, now: Instant) {
+        self.observe(
+            s,
+            op,
+            now,
+            super::super::transactions::single_db_operation(op),
+        );
+    }
+
+    pub(super) fn observe(&mut self, s: &Session, op: Op, now: Instant, single_db: bool) {
         if let Some(d) = self.details.get_mut(&s.id) {
             d.active = now;
             let previous = std::mem::replace(&mut d.operation, op);
             d.multi = s.queue.as_ref().map(Vec::len);
-            if previous != Op::Unknown && super::super::transactions::single_db_operation(op) {
+            if previous != Op::Unknown && single_db {
                 return;
             }
             d.name = s.name.clone().unwrap_or_default();

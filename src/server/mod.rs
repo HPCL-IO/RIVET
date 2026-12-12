@@ -22,6 +22,7 @@ mod persist;
 mod pubsub;
 mod replication;
 mod scripts;
+mod simple;
 #[cfg(test)]
 mod simulation;
 mod tier;
@@ -830,6 +831,16 @@ impl Engine {
         smallvec::smallvec![reply]
     }
     fn execute(
+        &mut self,
+        s: &mut Session,
+        r: &mut Request,
+    ) -> (Replies, Option<blocking::Waiting>) {
+        if let Some(reply) = self.execute_simple(s, r.op, &r.args) {
+            return (smallvec::smallvec![reply], None);
+        }
+        self.execute_full(s, r)
+    }
+    fn execute_full(
         &mut self,
         s: &mut Session,
         r: &mut Request,

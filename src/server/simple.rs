@@ -1,0 +1,316 @@
+use super::{Bytes, Engine, Format, Instant, Op, Reply, Session};
+
+pub(super) struct SimpleStrings<'a> {
+    engine: &'a mut Engine,
+    session: &'a mut Session,
+}
+
+impl Engine {
+    pub(super) fn simple_strings<'a>(
+        &'a mut self,
+        session: &'a mut Session,
+    ) -> Option<SimpleStrings<'a>> {
+        if !session.authed
+            || session.queue.is_some()
+            || (session.format == Format::Resp2 && session.members.count() != 0)
+            || self.journal_error.is_some()
+            || self.tenant_rate.is_some()
+            || !self.admin.monitors.is_empty()
+            || self.admin.has_pause()
+            || !self.local_commits()
+            || self.dbs[session.db].in_transaction()
+            || self.dbs[session.db].blocked.len() != 0
+            || self.dbs[session.db].blocked.has_ready()
+        {
+            return None;
+        }
+        Some(SimpleStrings {
+            engine: self,
+            session,
+        })
+    }
+
+    pub(super) fn execute_simple_get(
+        &mut self,
+        session: &mut Session,
+        key: &[u8],
+    ) -> Option<Reply> {
+        self.simple_strings(session)?.get(key)
+    }
+
+    pub(super) fn execute_simple(
+        &mut self,
+        session: &mut Session,
+        op: Op,
+        args: &[Bytes],
+    ) -> Option<Reply> {
+        match (op, args) {
+            (Op::Get, [key]) => self.execute_simple_get(session, key),
+            (Op::Set, [_, _]) => self.simple_strings(session)?.set(args.try_into().ok()?),
+            _ => None,
+        }
+    }
+}
+
+impl SimpleStrings<'_> {
+    pub(super) fn get(&mut self, key: &[u8]) -> Option<Reply> {
+        if !self.engine.acl.unrestricted_default(&self.session.user) {
+            return None;
+        }
+        let start = Instant::now();
+        let now = self.engine.epoch + start.duration_since(self.engine.started).as_millis() as i64;
+        let reply = self.engine.dbs[self.session.db].get_borrowed(key, now)?;
+        Some(self.finish(Op::Get, &[key], start, now, reply))
+    }
+
+    pub(super) fn set(&mut self, args: &[Bytes; 2]) -> Option<Reply> {
+        if !self.engine.acl.unrestricted_default(&self.session.user) {
+            return None;
+        }
+        let start = Instant::now();
+        let now = self.engine.epoch + start.duration_since(self.engine.started).as_millis() as i64;
+        let reply = self.engine.dbs[self.session.db]
+            .run(Op::Set, args, now)
+            .unwrap_or_else(Reply::error);
+        Some(self.finish(Op::Set, &[&args[0], &args[1]], start, now, reply))
+    }
+
+    fn finish(&mut self, op: Op, args: &[&[u8]], start: Instant, now: i64, reply: Reply) -> Reply {
+        self.engine.admin.finish_simple(
+            self.session,
+            op,
+            args,
+            start,
+            now,
+            reply.error_message().is_some(),
+        );
+        let previous = self.engine.replication.revision;
+        if !self.engine.commit_local(self.session.db)
+            && let Err(error) = self.engine.commit_journal()
+        {
+            return Reply::Error(format!("MISCONF {error}"));
+        }
+        if self.engine.replication.revision != previous {
+            self.session.last_replication = self.engine.replication.revision;
+        }
+        reply
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::server::{Config, Membership, Peer, Replies, wire::Request};
+    use std::sync::Arc;
+    use tokio::sync::{Semaphore, mpsc, watch};
+
+    fn session(engine: &mut Engine) -> Session {
+        let peer = Peer {
+            tx: mpsc::channel(8).0,
+            close: watch::channel(false).0,
+            budget: Arc::new(Semaphore::new(65_536)),
+        };
+        let addr = ([127, 0, 0, 1], 1234).into();
+        engine.admin.open_client(1, addr, peer.clone(), false);
+        Session {
+            id: 1,
+            addr,
+            asking: false,
+            db: 0,
+            format: Format::Resp2,
+            authed: engine.acl.default_open(),
+            user: Bytes::from_static(b"default"),
+            name: None,
+            last_journal: 0,
+            last_replication: 0,
+            replication_stream: None,
+            quit: false,
+            members: Membership::default(),
+            peer,
+            watches: Vec::new(),
+            queue: None,
+            queued_bytes: 0,
+            dirty: false,
+            rollback: false,
+        }
+    }
+
+    fn run(
+        engine: &mut Engine,
+        s: &mut Session,
+        op: Op,
+        args: &[&'static [u8]],
+        full: bool,
+    ) -> Replies {
+        let mut req = Request {
+            op,
+            args: args.iter().copied().map(Bytes::from_static).collect(),
+        };
+        let (reply, wait) = if full {
+            engine.execute_full(s, &mut req)
+        } else {
+            engine.execute(s, &mut req)
+        };
+        assert!(wait.is_none());
+        reply
+    }
+
+    #[test]
+    fn fast_and_full_paths_preserve_replies_watches_and_revisions() {
+        let mut fast = Engine::new(&Config::default()).unwrap();
+        let mut ordinary = Engine::new(&Config::default()).unwrap();
+        let mut a = session(&mut fast);
+        let mut b = session(&mut ordinary);
+        let cases: &[(Op, &[&[u8]])] = &[
+            (Op::Get, &[b"missing"]),
+            (Op::Set, &[b"binary\0key", b"a\xffb"]),
+            (Op::Get, &[b"binary\0key"]),
+            (Op::Set, &[b"binary\0key", b"a\xffb"]),
+            (Op::Watch, &[b"watched"]),
+            (Op::Set, &[b"watched", b"1"]),
+            (Op::Multi, &[]),
+            (Op::Set, &[b"queued", b"x"]),
+            (Op::Exec, &[]),
+            (Op::Get, &[b"queued"]),
+            (Op::Lpush, &[b"list", b"item"]),
+            (Op::Get, &[b"list"]),
+            (Op::Set, &[b"list", b"string"]),
+            (Op::Get, &[b"list"]),
+            (Op::Set, &[b"expire", b"x", b"PXAT", b"1"]),
+            (Op::Get, &[b"expire"]),
+            (Op::Select, &[b"3"]),
+            (Op::Set, &[b"watched", b"isolated"]),
+            (Op::Get, &[b"watched"]),
+        ];
+        for (op, args) in cases {
+            assert_eq!(
+                run(&mut fast, &mut a, *op, args, false),
+                run(&mut ordinary, &mut b, *op, args, true),
+                "{op:?}"
+            );
+            assert_eq!(fast.admin.commands, ordinary.admin.commands);
+            assert_eq!(a.last_replication, b.last_replication);
+            assert_eq!(fast.replication.revision, ordinary.replication.revision);
+            assert_eq!(
+                fast.dbs[a.db].data.revision,
+                ordinary.dbs[b.db].data.revision
+            );
+        }
+        assert_eq!(
+            fast.execute_simple_get(&mut a, b"watched"),
+            Some(Reply::Bulk(Bytes::from_static(b"isolated")))
+        );
+    }
+
+    #[test]
+    fn simple_commands_respect_live_authorization_and_accounting() {
+        let mut engine = Engine::new(&Config {
+            password: Some(Bytes::from_static(b"password")),
+            ..Default::default()
+        })
+        .unwrap();
+        let mut s = session(&mut engine);
+        assert!(engine.execute_simple_get(&mut s, b"private").is_none());
+        assert!(
+            matches!(&run(&mut engine, &mut s, Op::Get, &[b"private"], false)[0], Reply::Error(e) if e.contains("NOAUTH"))
+        );
+        assert_eq!(
+            run(&mut engine, &mut s, Op::Auth, &[b"password"], false)[0],
+            Reply::ok()
+        );
+        assert_eq!(
+            run(
+                &mut engine,
+                &mut s,
+                Op::Config,
+                &[b"SET", b"slowlog-log-slower-than", b"0"],
+                false
+            )[0],
+            Reply::ok()
+        );
+        assert_eq!(
+            engine.execute_simple_get(&mut s, b"private\0"),
+            Some(Reply::Null)
+        );
+        let log = engine
+            .admin
+            .slowlog(&[Bytes::from_static(b"GET"), Bytes::from_static(b"1")])
+            .unwrap();
+        assert!(
+            matches!(&log, Reply::Array(rows) if matches!(&rows[0], Reply::Array(row) if row[3] == Reply::Array(vec![Reply::Bulk(Bytes::from_static(b"GET")), Reply::Bulk(Bytes::from_static(b"private\0"))])))
+        );
+        assert_eq!(
+            run(
+                &mut engine,
+                &mut s,
+                Op::Acl,
+                &[b"SETUSER", b"default", b"resetkeys", b"~allowed:*"],
+                false
+            )[0],
+            Reply::ok()
+        );
+        let before = engine.admin.commands;
+        assert!(engine.execute_simple_get(&mut s, b"private").is_none());
+        assert_eq!(engine.admin.commands, before);
+        assert!(
+            matches!(&run(&mut engine, &mut s, Op::Set, &[b"private",b"secret"], false)[0], Reply::Error(e) if e.contains("NOPERM"))
+        );
+        assert_eq!(
+            run(&mut engine, &mut s, Op::Get, &[b"allowed:key"], false)[0],
+            Reply::Null
+        );
+        assert_eq!(
+            run(
+                &mut engine,
+                &mut s,
+                Op::Acl,
+                &[b"SETUSER", b"default", b"allkeys"],
+                false
+            )[0],
+            Reply::ok()
+        );
+        assert_eq!(
+            engine.execute_simple_get(&mut s, b"private"),
+            Some(Reply::Null)
+        );
+    }
+    #[test]
+    fn expiry_and_durable_writes_use_the_full_commit_path() {
+        use crate::server::db::Object;
+
+        let mut e = Engine::new(&Config::default()).unwrap();
+        let mut s = session(&mut e);
+        let key = Bytes::from_static(b"expire");
+        let now = e.now();
+        e.dbs[0].store(&key, Object::string(Bytes::from_static(b"old")), Some(now));
+        let revision = e.dbs[0].data.revision;
+        let commands = e.admin.commands;
+        assert!(e.execute_simple_get(&mut s, &key).is_none());
+        assert_eq!(e.dbs[0].data.revision, revision);
+        assert_eq!(e.admin.commands, commands);
+        assert_eq!(
+            run(&mut e, &mut s, Op::Get, &[b"expire"], false)[0],
+            Reply::Null
+        );
+        assert_eq!(e.dbs[0].data.revision, revision + 1);
+        assert_eq!(e.admin.commands, commands + 1);
+
+        let dir = tempfile::tempdir().unwrap();
+        let mut e = Engine::new(&Config {
+            journal: Some(dir.path().join("data.aof")),
+            ..Default::default()
+        })
+        .unwrap();
+        let mut s = session(&mut e);
+        assert!(e.simple_strings(&mut s).is_none());
+        assert_eq!(
+            run(&mut e, &mut s, Op::Set, &[b"a", b"one"], false)[0],
+            Reply::ok()
+        );
+        assert!(s.last_journal > 0);
+        e.journal_error = Some("offline".into());
+        assert!(
+            matches!(&run(&mut e, &mut s, Op::Get, &[b"a"], false)[0], Reply::Error(msg) if msg.contains("MISCONF"))
+        );
+    }
+}
