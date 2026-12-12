@@ -213,7 +213,24 @@ commands!(
     Rvget,
     Rvcas,
     Rvlease,
-    Rvvalidate
+    Rvvalidate,
+    Xadd,
+    Xlen,
+    Xrange,
+    Xrevrange,
+    Xdel,
+    Xtrim,
+    Xsetid,
+    Xgroup,
+    Xinfo,
+    Xread,
+    Xreadgroup,
+    Xack,
+    Xpending,
+    Xclaim,
+    Xautoclaim,
+    Xackdel,
+    Xdelex
 );
 #[derive(Clone, Debug)]
 pub struct Request {
@@ -233,6 +250,7 @@ pub enum Reply {
     NullArray,
     Array(Vec<Reply>),
     Map(Vec<(Reply, Reply)>),
+    Streams(Vec<(Reply, Reply)>),
     Set(Vec<Reply>),
     Push(Vec<Reply>),
 }
@@ -401,7 +419,7 @@ fn fits(reply: &Reply, remaining: &mut usize) -> bool {
         Reply::Array(items) | Reply::Set(items) | Reply::Push(items) => {
             items.iter().all(|v| fits(v, remaining))
         }
-        Reply::Map(items) => items
+        Reply::Map(items) | Reply::Streams(items) => items
             .iter()
             .all(|(k, v)| fits(k, remaining) && fits(v, remaining)),
         _ => true,
@@ -512,16 +530,20 @@ fn encode_reply(reply: &Reply, format: Format, out: &mut Vec<u8>) {
         } else {
             b"$-1\r\n"
         }),
-        Map(pairs) => {
+        Map(pairs) | Streams(pairs) => {
+            let nested = format == Format::Resp2 && matches!(reply, Streams(_));
             if native {
                 out.push(6);
                 out.put_u32(pairs.len() as u32);
             } else if format == Format::Resp3 {
                 line(out, b'%', pairs.len() as i64);
             } else {
-                line(out, b'*', (pairs.len() * 2) as i64);
+                line(out, b'*', (pairs.len() * if nested { 1 } else { 2 }) as i64);
             }
             for (k, v) in pairs {
+                if nested {
+                    line(out, b'*', 2);
+                }
                 encode_reply(k, format, out);
                 encode_reply(v, format, out);
             }

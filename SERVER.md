@@ -78,6 +78,7 @@ RESP2 and RESP3 support binary bulk arguments, pipelined requests, typed replies
 | Geospatial | GEOADD, GEOPOS, GEOHASH, GEODIST, GEOSEARCH, GEOSEARCHSTORE, GEORADIUS, GEORADIUSBYMEMBER and their read-only variants |
 | Lists | LPUSH, RPUSH, LPUSHX, RPUSHX, LPOP, RPOP, LRANGE, LLEN, LINDEX, LSET, LTRIM, LREM, LINSERT, LPOS, LMOVE, RPOPLPUSH, LMPOP, BLPOP, BRPOP, BLMOVE, BRPOPLPUSH, BLMPOP |
 | Sorted sets | ZADD, ZINCRBY, ZSCORE, ZMSCORE, ZCARD, ZRANK, ZREVRANK, ZRANGE, ZREVRANGE, ZRANGEBYSCORE, ZREVRANGEBYSCORE, ZRANGEBYLEX, ZREVRANGEBYLEX, ZRANGESTORE, ZCOUNT, ZLEXCOUNT, ZREM, ZREMRANGEBYRANK, ZREMRANGEBYSCORE, ZREMRANGEBYLEX, ZPOPMIN, ZPOPMAX, BZPOPMIN, BZPOPMAX, ZMPOP, BZMPOP, ZUNION, ZINTER, ZDIFF, ZUNIONSTORE, ZINTERSTORE, ZDIFFSTORE, ZINTERCARD, ZSCAN, ZRANDMEMBER |
+| Streams | XADD, XLEN, XRANGE, XREVRANGE, XDEL, XTRIM, XSETID, XREAD, XREADGROUP, XGROUP, XINFO, XACK, XPENDING, XCLAIM, XAUTOCLAIM, XACKDEL, XDELEX |
 | Pub/Sub | PUBLISH, SUBSCRIBE, UNSUBSCRIBE, PSUBSCRIBE, PUNSUBSCRIBE, PUBSUB NUMSUB / NUMPAT / CHANNELS |
 | Transactions and scripts | WATCH, UNWATCH, MULTI, EXEC, DISCARD, EVAL, EVALSHA, SCRIPT LOAD / EXISTS / FLUSH |
 | Discovery and administration | SCAN, HSCAN, SSCAN, KEYS, DBSIZE, SELECT, FLUSHDB, FLUSHALL, SAVE, LASTSAVE, TIME, INFO, PING, ECHO, QUIT, HELLO, AUTH, CLIENT ID / SETNAME / GETNAME / SETINFO / KILL / PAUSE / UNPAUSE, COMMAND / COUNT / INFO |
@@ -86,6 +87,8 @@ RESP2 and RESP3 support binary bulk arguments, pipelined requests, typed replies
 Strings, hash fields, set members, Pub/Sub payloads and keys are binary-safe. SCAN-family commands accept MATCH and COUNT and complete in a single call. Lua 5.1 scripts can call the supported data operations and use KEYS and ARGV. Every execution runs with a 16 MiB heap and a 100 ms deadline, so a runaway script cannot stall the server. Script error semantics match Redis: writes performed before a runtime error are kept.
 
 RIVET works as a standalone Redis for LiveKit: two LiveKit nodes sharing one RIVET register independently, and rooms created on one node can be listed and deleted through the other.
+
+XREAD can wake multiple readers for the same stream entry. XREADGROUP assigns new entries to one consumer per group and tracks the delivery time and delivery count until acknowledgment. A consumer can claim work from another consumer after the configured idle time. MAXLEN and MINID trimming support exact thresholds or approximate removal in groups of 100 entries. Stream reads return key/entry pairs in RESP2 and a map in RESP3 and RVT/1. Snapshots preserve entries, group cursors, pending deliveries, and consumer timestamps.
 
 GEO stores each location as a sorted-set score. Radius and box searches scan the set and can return distances, coordinates or scores. BITFIELD supports signed and unsigned fields, scaled offsets and WRAP, SAT and FAIL overflow handling. Bitmap writes and SETRANGE can grow a value to 16 MiB. LCS permits up to 16,777,216 cells in its comparison table.
 
@@ -169,7 +172,9 @@ Python, Go, Node.js and Java clients provide snapshot and change-feed calls on t
 
 ## Migrate from Redis
 
-Use `tools/migrate.py` with Python and redis-py 8.2.0. It migrates strings, hashes, sets, lists and sorted sets with their exact absolute expiration times, and works with Redis 7 or later. Choose a maintenance window, drain clients and stop writes for the duration of copying and verification. Synchronize host clocks.
+Use `tools/migrate.py` with Python and redis-py 8.2.0. It migrates strings, hashes, sets, lists, sorted sets and streams with their exact absolute expiration times, and works with Redis 7 or later. Choose a maintenance window, drain clients and stop writes for the duration of copying and verification. Synchronize host clocks.
+
+The migration reconstructs each stream under a temporary key and checks its entries, group cursors, consumer membership, pending ownership, delivery counts and timestamps before renaming it into place. It preserves pending references to deleted entries. Consumer activity clocks start at the migration time. Migration rejects streams containing producer deduplication records or unowned pending messages during inventory.
 
 1. Start a fresh RIVET with a writable snapshot path. Keep the Redis instance available.
 2. Set `RIVET_SOURCE_URL` and `RIVET_TARGET_URL` to the Redis endpoint and the RIVET RESP endpoint. Use environment variables for credentials.
@@ -187,6 +192,7 @@ python -m pip install redis==8.2.0
 python tests/verify_network.py --server target/release/rivet-server --cli target/release/rivet-cli --livekit /path/to/livekit-server
 python tests/verify_migration.py --server target/release/rivet-server --reference-port 16379
 python tests/verify_sorted.py --server target/release/rivet-server --reference-port 16379
+python tests/verify_streams.py --server target/release/rivet-server --reference-port 16379
 ~~~
 
 The migration test requires a **disposable** Redis 7+ on loopback, with empty databases 13 and 14. The network test runs two LiveKit nodes, a RIVET instance and clients on temporary local ports, and verifies the room lifecycle through both nodes.

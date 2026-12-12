@@ -1,0 +1,329 @@
+use super::{ARITY, Db, Object, Op, Reply, Result, SYNTAX, WRONG, collection, eq, integer};
+use bytes::Bytes;
+use imbl::{OrdMap, OrdSet, Vector};
+use serde::{Deserialize, Serialize};
+use std::ops::Bound::{Excluded, Unbounded};
+
+mod groups;
+mod info;
+mod pending;
+pub(in crate::server) mod read;
+mod trim;
+
+#[derive(Clone, Copy, Default, Eq, PartialEq, Ord, PartialOrd, Serialize, Deserialize)]
+struct Id(u64, u64);
+
+const ZERO: Id = Id(0, 0);
+const MAX: Id = Id(u64::MAX, u64::MAX);
+const INVALID_ID: &str = "ERR Invalid stream ID specified as stream command argument";
+const NO_GROUP: &str = "NOGROUP No such key or consumer group";
+type Fields = Vector<Bytes>;
+
+fn unsigned(raw: &[u8]) -> Result<u64> {
+    if raw.is_empty() || !raw.iter().all(u8::is_ascii_digit) {
+        return Err(INVALID_ID);
+    }
+    std::str::from_utf8(raw)
+        .unwrap()
+        .parse()
+        .map_err(|_| INVALID_ID)
+}
+
+impl Id {
+    fn parse(raw: &[u8], default_seq: u64) -> Result<Self> {
+        let mut parts = raw.splitn(2, |b| *b == b'-');
+        let ms = unsigned(parts.next().unwrap())?;
+        Ok(Self(
+            ms,
+            parts
+                .next()
+                .map(unsigned)
+                .transpose()?
+                .unwrap_or(default_seq),
+        ))
+    }
+    fn bytes(self) -> Bytes {
+        format!("{}-{}", self.0, self.1).into()
+    }
+    fn reply(self) -> Reply {
+        Reply::Bulk(self.bytes())
+    }
+    fn next(self) -> Option<Self> {
+        if self.1 == u64::MAX {
+            self.0.checked_add(1).map(|n| Self(n, 0))
+        } else {
+            Some(Self(self.0, self.1 + 1))
+        }
+    }
+    fn prev(self) -> Option<Self> {
+        if self.1 == 0 {
+            self.0.checked_sub(1).map(|n| Self(n, u64::MAX))
+        } else {
+            Some(Self(self.0, self.1 - 1))
+        }
+    }
+    fn bound(raw: &[u8], upper: bool) -> Result<Option<Self>> {
+        match raw {
+            b"-" => Ok(Some(ZERO)),
+            b"+" => Ok(Some(MAX)),
+            [b'(', rest @ ..] => {
+                let id = Self::parse(rest, if upper { u64::MAX } else { 0 })?;
+                (if upper { id.prev() } else { id.next() })
+                    .map(Some)
+                    .ok_or("ERR invalid stream ID for the interval")
+            }
+            _ => Ok(Some(Self::parse(raw, if upper { u64::MAX } else { 0 })?)),
+        }
+    }
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+struct Delivery {
+    consumer: Bytes,
+    time: i64,
+    count: i64,
+}
+#[derive(Clone, Serialize, Deserialize)]
+struct Consumer {
+    seen: i64,
+    active: Option<i64>,
+    pending: OrdSet<Id>,
+}
+impl Consumer {
+    fn new(now: i64) -> Self {
+        Self {
+            seen: now,
+            active: None,
+            pending: OrdSet::new(),
+        }
+    }
+}
+#[derive(Clone, Default, Serialize, Deserialize)]
+struct Group {
+    last: Id,
+    read: Option<i64>,
+    pending: OrdMap<Id, Delivery>,
+    consumers: OrdMap<Bytes, Consumer>,
+}
+#[derive(Clone, Default, Serialize, Deserialize)]
+pub(in crate::server) struct Stream {
+    entries: OrdMap<Id, Fields>,
+    last: Id,
+    max_deleted: Id,
+    added: i64,
+    groups: OrdMap<Bytes, Group>,
+}
+
+fn entry(id: Id, fields: Option<&Fields>) -> Reply {
+    Reply::Array(vec![
+        id.reply(),
+        fields
+            .map(|f| collection(f.iter().cloned()))
+            .unwrap_or(Reply::NullArray),
+    ])
+}
+
+impl Stream {
+    pub(super) fn entries_reply(&self) -> Reply {
+        Reply::Array(
+            self.entries
+                .iter()
+                .map(|(id, f)| entry(*id, Some(f)))
+                .collect(),
+        )
+    }
+    fn generate(&self, raw: &[u8], now: i64) -> Result<Id> {
+        let id = if raw == b"*" {
+            let ms = now.max(0) as u64;
+            if ms > self.last.0 {
+                Id(ms, 0)
+            } else {
+                self.last
+                    .next()
+                    .ok_or("ERR The stream has exhausted the last possible ID")?
+            }
+        } else if let Some(ms) = raw.strip_suffix(b"-*") {
+            let ms = unsigned(ms)?;
+            Id(
+                ms,
+                if ms == self.last.0 {
+                    self.last.1.checked_add(1).ok_or(INVALID_ID)?
+                } else {
+                    0
+                },
+            )
+        } else {
+            Id::parse(raw, 0)?
+        };
+        if id == ZERO {
+            return Err("ERR The ID specified in XADD must be greater than 0-0");
+        }
+        if id <= self.last {
+            return Err(
+                "ERR The ID specified in XADD is equal or smaller than the target stream top item",
+            );
+        }
+        Ok(id)
+    }
+    fn range(&self, args: &[Bytes], rev: bool) -> Result<Reply> {
+        let count = match &args[2..] {
+            [] => usize::MAX,
+            [flag, n] if eq(flag, b"COUNT") => integer(n)?.max(0) as usize,
+            _ => return Err(SYNTAX),
+        };
+        let lower = Id::bound(&args[usize::from(rev)], false)?;
+        let upper = Id::bound(&args[usize::from(!rev)], true)?;
+        match (lower, upper) {
+            (Some(lo), Some(hi)) if lo <= hi => {
+                let rows = self.entries.range(lo..=hi);
+                let row = |(id, f): (&Id, &Fields)| entry(*id, Some(f));
+                Ok(Reply::Array(if rev {
+                    rows.rev().take(count).map(row).collect()
+                } else {
+                    rows.take(count).map(row).collect()
+                }))
+            }
+            _ => Ok(Reply::Array(Vec::new())),
+        }
+    }
+    fn inferred_read(&self, id: Id) -> Option<i64> {
+        if id == self.last {
+            return Some(self.added);
+        }
+        if id < self.max_deleted {
+            return None;
+        }
+        self.added
+            .checked_sub(self.entries.range((Excluded(id), Unbounded)).count() as i64)
+    }
+}
+
+impl Db {
+    fn stream(&self, key: &Bytes) -> Result<Option<&Stream>> {
+        match self.get(key) {
+            Some(Object::Stream(stream)) => Ok(Some(stream)),
+            None => Ok(None),
+            _ => Err(WRONG),
+        }
+    }
+    fn write_stream(&mut self, key: &Bytes, stream: Stream) {
+        self.update(key, Object::Stream(Box::new(stream)));
+    }
+    pub(super) fn stream_command(&mut self, op: Op, a: &[Bytes], now: i64) -> Result<Reply> {
+        use Op::*;
+        if !super::super::arity(op, a.len()) {
+            return Err(ARITY);
+        }
+        if matches!(op, Xgroup | Xinfo) {
+            self.expire_key(&a[1], now);
+            return if op == Xgroup {
+                self.group_command(a, now)
+            } else {
+                self.stream_info(a, now)
+            };
+        }
+        if matches!(op, Xread | Xreadgroup) {
+            let request = self.read_request(op, a, now)?;
+            return Ok(self
+                .read_streams(&request, now, true)?
+                .unwrap_or(Reply::NullArray));
+        }
+        let key = &a[0];
+        let existing = self.stream(key)?;
+        let mut s = existing.cloned().unwrap_or_default();
+        match op {
+            Xlen => Ok(Reply::Int(s.entries.len() as i64)),
+            Xrange | Xrevrange => s.range(&a[1..], op == Xrevrange),
+            Xadd => {
+                let (opts, args) = trim::Options::parse(&a[1..], true)?;
+                let [raw_id, fields @ ..] = args else {
+                    return Err(ARITY);
+                };
+                if fields.is_empty() || !fields.len().is_multiple_of(2) {
+                    return Err(ARITY);
+                }
+                let id = s.generate(raw_id, now)?;
+                if opts.no_create && existing.is_none() {
+                    return Ok(Reply::Null);
+                }
+                s.entries.insert(id, fields.iter().cloned().collect());
+                s.added = s.added.checked_add(1).ok_or("ERR stream length overflow")?;
+                s.last = id;
+                opts.apply(&mut s);
+                self.write_stream(key, s);
+                Ok(id.reply())
+            }
+            Xtrim => {
+                let (opts, tail) = trim::Options::parse(&a[1..], false)?;
+                if !tail.is_empty() {
+                    return Err(SYNTAX);
+                }
+                let removed = opts.apply(&mut s);
+                if removed > 0 {
+                    self.write_stream(key, s);
+                }
+                Ok(Reply::Int(removed as i64))
+            }
+            Xdel => {
+                let ids = a[1..]
+                    .iter()
+                    .map(|raw| Id::parse(raw, 0))
+                    .collect::<Result<Vec<_>>>()?;
+                let mut removed = 0;
+                for id in ids {
+                    if s.entries.remove(&id).is_some() {
+                        s.max_deleted = s.max_deleted.max(id);
+                        removed += 1;
+                    }
+                }
+                if removed > 0 {
+                    self.write_stream(key, s);
+                }
+                Ok(Reply::Int(removed))
+            }
+            Xsetid => {
+                if existing.is_none() {
+                    return Err("ERR no such key");
+                }
+                let id = Id::parse(&a[1], 0)?;
+                if id < s.max_deleted {
+                    return Err("ERR invalid stream metadata");
+                }
+                let mut opts = a[2..].chunks_exact(2);
+                if !opts.remainder().is_empty() {
+                    return Err(SYNTAX);
+                }
+                for pair in &mut opts {
+                    if eq(&pair[0], b"ENTRIESADDED") {
+                        s.added = integer(&pair[1])?;
+                    } else if eq(&pair[0], b"MAXDELETEDID") {
+                        let deleted = Id::parse(&pair[1], 0)?;
+                        if deleted != ZERO {
+                            s.max_deleted = deleted;
+                        }
+                    } else {
+                        return Err(SYNTAX);
+                    }
+                }
+                if s.entries.get_max().is_some_and(|(last, _)| *last > id)
+                    || s.max_deleted > id
+                    || s.added < s.entries.len() as i64
+                {
+                    return Err("ERR invalid stream metadata");
+                }
+                s.last = id;
+                self.write_stream(key, s);
+                Ok(Reply::ok())
+            }
+            Xdelex | Xackdel => {
+                let (replies, changed) = trim::delete_ids(&mut s, op, &a[1..])?;
+                if changed {
+                    self.write_stream(key, s);
+                }
+                Ok(replies)
+            }
+            Xack | Xpending | Xclaim | Xautoclaim => self.pending_command(op, a, now),
+            _ => Err(ARITY),
+        }
+    }
+}

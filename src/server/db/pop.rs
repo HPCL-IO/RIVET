@@ -3,6 +3,7 @@ use bytes::Bytes;
 use std::time::{Duration, Instant};
 
 pub(in crate::server) enum Take {
+    Streams(Box<super::stream::read::ReadRequest>),
     Sorted { maximum: bool, count: Option<usize> },
     Single(End),
     Multiple(End, usize),

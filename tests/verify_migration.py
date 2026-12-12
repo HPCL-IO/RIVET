@@ -31,20 +31,22 @@ def main():
         source.rpush(b"ordered", b"a", b"\x00\xff", b"a")
         source.zadd(b"ranks", {b"\xff": 1e-10, b"a": 3.5, b"b": 3.5})
         source.pexpireat(b"ranks", source.pexpiretime("absolute-ttl"))
-        source.xadd(b"unsupported-stream", {b"k": b"v"})
-        try:
-            copy(source, target)
-        except ValueError as error:
-            assert "unsupported" in str(error) and not target.dbsize()
-        else:
-            raise AssertionError("incompatible types were silently skipped")
-        source.delete(b"unsupported-stream")
+        source.xadd(b"activity", {b"k": b"first"}, id="1-0")
+        source.execute_command("XADD", "activity", "2-0", "k", "second", "k", "duplicate")
+        source.xgroup_create("activity", "workers", id="0")
+        source.xreadgroup("workers", "reader", {"activity": ">"})
+        source.xtrim("activity", minid="2-0", approximate=False)
+        source.xgroup_createconsumer("activity", "workers", "idle")
+        source.pexpireat("activity", source.pexpiretime("absolute-ttl"))
         assert copy(source, target) > 0
         assert copy(source, target) == 0
         assert copy(target, rollback) > 0
         assert rollback.lrange(b"ordered", 0, -1) == [b"a", b"\x00\xff", b"a"]
         assert rollback.zrange(b"ranks", 0, -1, withscores=True) == [(b"\xff", 1e-10), (b"a", 3.5), (b"b", 3.5)]
         assert rollback.pexpiretime(b"ranks") == source.pexpiretime(b"ranks")
+        assert rollback.pexpiretime("activity") == source.pexpiretime("activity")
+        assert rollback.xpending("activity", "workers") == source.xpending("activity", "workers")
+        assert rollback.xack("activity", "workers", "1-0", "2-0") == 2
         assert source.pexpiretime("absolute-ttl") == target.pexpiretime("absolute-ttl") == rollback.pexpiretime("absolute-ttl")
         target.set("cas", "different")
         try:

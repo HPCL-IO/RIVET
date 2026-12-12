@@ -2,6 +2,7 @@ use super::{
     db::{
         Db, Object,
         pop::{PopRequest, Take},
+        stream::read::ReadRequest,
     },
     wire::Reply,
 };
@@ -34,6 +35,22 @@ pub(super) struct Blocked {
 }
 
 impl Blocked {
+    pub fn register_stream(
+        &mut self,
+        id: u64,
+        request: ReadRequest,
+        deadline: Option<Instant>,
+    ) -> Waiting {
+        let keys: Vec<_> = request.keys().cloned().collect();
+        self.register(
+            id,
+            PopRequest {
+                keys: &keys,
+                take: Take::Streams(Box::new(request)),
+                deadline,
+            },
+        )
+    }
     pub fn len(&self) -> usize {
         self.clients.len()
     }
@@ -104,32 +121,40 @@ impl Db {
             self.expire_key(&key, now);
             let queue = self.blocked.queues.get(&key).cloned().unwrap_or_default();
             for id in queue {
-                let Some(entry) = self.data.entries.get(&key) else {
-                    break;
-                };
-                let sorted = matches!(&entry.value, Object::Sorted(_));
-                if !(sorted || matches!(&entry.value, Object::List(_))) {
-                    break;
-                }
-                if matches!(self.blocked.clients[&id].take, Take::Sorted { .. }) != sorted {
-                    continue;
-                }
                 let waiter = self.blocked.clients.remove(&id).unwrap();
-                self.blocked.unlink(id, &waiter.keys);
                 if waiter.response.is_closed() {
+                    self.blocked.unlink(id, &waiter.keys);
                     continue;
                 }
                 let reply = if waiter.deadline.is_some_and(|end| Instant::now() >= end) {
-                    waiter.take.empty()
+                    Some(waiter.take.empty())
+                } else if let Take::Streams(request) = &waiter.take {
+                    match self.read_streams(request, now, false) {
+                        Ok(reply) => reply,
+                        Err(err) => Some(Reply::error(err)),
+                    }
                 } else {
-                    waiter
-                        .keys
-                        .iter()
-                        .find_map(|k| self.take_ready(k, &waiter.take, now).transpose())
-                        .map(|result| result.unwrap_or_else(Reply::error))
-                        .unwrap_or_else(|| waiter.take.empty())
+                    let value = self.data.entries.get(&key).map(|e| &e.value);
+                    let ready = match waiter.take {
+                        Take::Sorted { .. } => matches!(value, Some(Object::Sorted(_))),
+                        _ => matches!(value, Some(Object::List(_))),
+                    };
+                    if ready {
+                        waiter
+                            .keys
+                            .iter()
+                            .find_map(|k| self.take_ready(k, &waiter.take, now).transpose())
+                            .map(|result| result.unwrap_or_else(Reply::error))
+                    } else {
+                        None
+                    }
                 };
-                completed.push((waiter.response, reply));
+                if let Some(reply) = reply {
+                    self.blocked.unlink(id, &waiter.keys);
+                    completed.push((waiter.response, reply));
+                } else {
+                    self.blocked.clients.insert(id, waiter);
+                }
             }
         }
     }

@@ -8,6 +8,7 @@ mod lcs;
 pub(super) mod list;
 pub(super) mod pop;
 pub(super) mod sorted;
+pub(super) mod stream;
 mod transaction;
 use crate::State;
 use bytes::Bytes;
@@ -26,6 +27,7 @@ pub(super) enum Object {
     Set(Members<Bytes>),
     List(imbl::Vector<Bytes>),
     Sorted(sorted::SortedSet),
+    Stream(Box<stream::Stream>),
 }
 impl Object {
     fn name(&self) -> &'static str {
@@ -35,6 +37,7 @@ impl Object {
             Self::Set(_) => "set",
             Self::List(_) => "list",
             Self::Sorted(_) => "zset",
+            Self::Stream(_) => "stream",
         }
     }
     fn reply(&self) -> Reply {
@@ -48,6 +51,7 @@ impl Object {
             Self::Set(s) => Reply::Set(s.iter().cloned().map(Reply::Bulk).collect()),
             Self::List(items) => collection(items.iter().cloned()),
             Self::Sorted(z) => z.reply(),
+            Self::Stream(s) => s.entries_reply(),
         }
     }
 }
@@ -168,14 +172,12 @@ impl Db {
             transaction: None,
         }
     }
-    fn changed(&mut self, k: &Bytes, ready: bool) {
+    fn changed(&mut self, k: &Bytes) {
         if let Some(tx) = &mut self.transaction {
-            tx.changes.push((k.clone(), ready));
+            tx.changes.push(k.clone());
             return;
         }
-        if ready {
-            self.blocked.mark_ready(k);
-        }
+        self.blocked.mark_ready(k);
         if let Some(keys) = &mut self.journal_keys {
             keys.insert(k.clone());
         }
@@ -208,9 +210,8 @@ impl Db {
     }
     pub fn store(&mut self, k: &Bytes, v: Object, until: Option<i64>) {
         self.capture(k);
-        let ready = matches!(v, Object::List(_) | Object::Sorted(_));
         self.set_deadline(k, until);
-        self.changed(k, ready);
+        self.changed(k);
         self.data.put(k.clone(), v);
     }
     fn update(&mut self, k: &Bytes, v: Object) {
@@ -230,7 +231,7 @@ impl Db {
             return false;
         }
         self.set_deadline(k, None);
-        self.changed(k, false);
+        self.changed(k);
         true
     }
     pub fn expire_key(&mut self, k: &Bytes, now: i64) {
@@ -300,6 +301,10 @@ impl Db {
                     Reply::Bulk(self.epoch.clone()),
                     Reply::Int(self.data.revision as i64),
                 ]))
+            }
+            Xadd | Xlen | Xrange | Xrevrange | Xdel | Xtrim | Xsetid | Xgroup | Xinfo | Xread
+            | Xreadgroup | Xack | Xpending | Xclaim | Xautoclaim | Xackdel | Xdelex => {
+                self.stream_command(op, a, now)
             }
             Getrange | Setrange | Incrbyfloat | Hincrbyfloat | Hstrlen | Lcs | Sunion | Sinter
             | Sdiff | Sunionstore | Sinterstore | Sdiffstore | Sintercard | Smove | Smismember

@@ -6,7 +6,7 @@ pub(super) struct Savepoint {
     revision: u64,
     previous: HashMap<Bytes, (Option<Entry<Object>>, Option<i64>)>,
     overwritten: Vec<Change<Bytes, Object>>,
-    pub(super) changes: Vec<(Bytes, bool)>,
+    pub(super) changes: Vec<Bytes>,
 }
 
 impl Db {
@@ -41,8 +41,8 @@ impl Db {
     pub(in crate::server) fn end_transaction(&mut self, commit: bool) {
         let tx = self.transaction.take().unwrap();
         if commit {
-            for (k, ready) in tx.changes {
-                self.changed(&k, ready);
+            for k in tx.changes {
+                self.changed(&k);
             }
         } else {
             for (key, (old, ttl)) in tx.previous {

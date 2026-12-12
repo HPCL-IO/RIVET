@@ -1,6 +1,7 @@
 """Copy and verify a quiesced Redis logical database, preserving absolute expiration."""
 import argparse
 import os
+import secrets
 
 import redis
 
@@ -14,9 +15,106 @@ elseif t=='hash' then v=redis.call('HGETALL',k)
 elseif t=='set' then v=redis.call('SMEMBERS',k)
 elseif t=='list' then v=redis.call('LRANGE',k,0,-1)
 elseif t=='zset' then v=redis.call('ZRANGE',k,0,-1,'WITHSCORES')
+elseif t=='stream' then v=redis.call('XINFO','STREAM',k,'FULL','COUNT',0)
 else return {t} end
 return {t,redis.call('PEXPIRETIME',k),v}
 """
+
+
+def properties(values):
+    return dict(zip(values[::2], values[1::2], strict=True))
+
+
+def stream_state(values):
+    info = properties(values)
+    if info.get(b"iids-tracked", 0):
+        raise ValueError("stream contains producer deduplication records")
+    groups = {}
+    for group in map(properties, info[b"groups"]):
+        if group.get(b"nacked-count", 0):
+            raise ValueError("stream contains unowned pending messages")
+        groups[group[b"name"]] = (
+            group[b"last-delivered-id"], group[b"entries-read"],
+            {properties(c)[b"name"] for c in group[b"consumers"]},
+            {i: (owner, time, count) for i, owner, time, count in group[b"pending"]},
+        )
+    return (info[b"last-generated-id"], info[b"entries-added"], info[b"max-deleted-entry-id"],
+            dict(info[b"entries"]), groups)
+
+
+def stream_commands(key, state):
+    last, added, deleted, entries, groups = state
+    marker = secrets.token_bytes(16)
+    yield ("XGROUP", "CREATE", key, marker, "0", "MKSTREAM")
+    yield ("XGROUP", "DESTROY", key, marker)
+    pending = {i for _, _, _, delivered in groups.values() for i in delivered}
+    phantoms = pending.difference(entries)
+    order = lambda raw: tuple(map(int, raw.split(b"-")))
+    for i in sorted(entries.keys() | phantoms, key=order):
+        yield ("XADD", key, i, *entries.get(i, (b"_", b"_")))
+    for name, (cursor, read, consumers, delivered) in groups.items():
+        options = () if read is None else ("ENTRIESREAD", read)
+        yield ("XGROUP", "CREATE", key, name, cursor, *options)
+        for consumer in sorted(consumers):
+            yield ("XGROUP", "CREATECONSUMER", key, name, consumer)
+        for i, (owner, time, count) in delivered.items():
+            yield ("XCLAIM", key, name, owner, 0, i, "TIME", time, "RETRYCOUNT", count, "FORCE", "JUSTID")
+    if phantoms:
+        first = min(map(order, entries), default=None)
+        if first is None:
+            yield ("XTRIM", key, "MAXLEN", 0)
+        else:
+            yield ("XTRIM", key, "MINID", min(entries, key=order))
+            for i in phantoms:
+                if order(i) >= first:
+                    yield ("XDEL", key, i)
+    yield ("XSETID", key, last, "ENTRIESADDED", added, "MAXDELETEDID", deleted)
+
+
+def copy_stream(target, key, record):
+    stage = b"__rivet_migration__:" + secrets.token_hex(24).encode()
+    with target.pipeline() as tx:
+        tx.watch(key, stage)
+        current = read(tx, key)
+        if current == record:
+            return 0
+        if current is not None or tx.exists(stage):
+            raise ValueError(f"destination changed for {key!r}")
+        commands = iter(stream_commands(stage, record[2]))
+        tx.multi()
+        tx.execute_command(*next(commands))
+        tx.pexpire(stage, 24 * 60 * 60 * 1000)
+        tx.execute()
+    try:
+        with target.pipeline(transaction=False) as batch:
+            for command in commands:
+                if command[0] == "XCLAIM":
+                    batch.execute_command(*command, parse_justid=True)
+                else:
+                    batch.execute_command(*command)
+                if len(batch) >= 256:
+                    batch.execute()
+            batch.execute()
+        with target.pipeline() as tx:
+            tx.watch(key, stage)
+            current = read(tx, key)
+            if current == record:
+                return 0
+            staged = read(tx, stage)
+            if current is not None or staged is None:
+                raise ValueError(f"destination changed for {key!r}")
+            if staged[2] != record[2]:
+                raise ValueError(f"stream recreation failed for {key!r}")
+            tx.multi()
+            tx.rename(stage, key)
+            if record[1] < 0:
+                tx.persist(key)
+            else:
+                tx.pexpireat(key, record[1])
+            tx.execute()
+            return 1
+    finally:
+        target.delete(stage)
 
 
 def read(client, key):
@@ -32,6 +130,8 @@ def read(client, key):
         val = set(val)
     elif kind == b"zset":
         val = [(member, float(score)) for member, score in zip(val[::2], val[1::2], strict=True)]
+    elif kind == b"stream":
+        val = stream_state(val)
     return kind, expires, val
 
 
@@ -48,6 +148,9 @@ def copy(source, target):
         if record is None:
             continue
         kind, expires, value = record
+        if kind == b"stream":
+            count += copy_stream(target, key, record)
+            continue
         with target.pipeline() as tx:
             tx.watch(key)
             existing = read(tx, key)

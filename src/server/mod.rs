@@ -476,7 +476,9 @@ impl Engine {
         let waitaof = (op == Op::Waitaof && s.queue.is_none())
             .then(|| Self::wait_args(&r.args).ok())
             .flatten();
-        let pending = (db::pop::blocking(op) && s.queue.is_none()).then(|| r.clone());
+        let pending = ((db::pop::blocking(op) || matches!(op, Op::Xread | Op::Xreadgroup))
+            && s.queue.is_none())
+        .then(|| r.clone());
         let observed = self.admin.begin(s, &r, self.now());
         let replies = self.dispatch(s, r);
         self.admin.finish(observed);
@@ -526,12 +528,26 @@ impl Engine {
         }
         if let Some(r) = pending
             && matches!(replies.as_slice(), [Reply::Null | Reply::NullArray])
-            && let Ok(request) = db::pop::request(op, &r.args)
         {
-            return (
-                Vec::new(),
-                Some(self.dbs[initial].blocked.register(s.id, request)),
-            );
+            if matches!(op, Op::Xread | Op::Xreadgroup) {
+                if let Ok(request) = self.dbs[initial].read_request(op, &r.args, now)
+                    && let Some(deadline) = request.block
+                {
+                    return (
+                        Vec::new(),
+                        Some(
+                            self.dbs[initial]
+                                .blocked
+                                .register_stream(s.id, request, deadline),
+                        ),
+                    );
+                }
+            } else if let Ok(request) = db::pop::request(op, &r.args) {
+                return (
+                    Vec::new(),
+                    Some(self.dbs[initial].blocked.register(s.id, request)),
+                );
+            }
         }
         (replies, None)
     }
@@ -591,6 +607,13 @@ fn bounds(op: Op) -> (usize, usize) {
         Rvcas => (5, any),
         Flushall => (0, 1),
         Config | Slowlog | Latency => (1, any),
+        Xadd => (4, any),
+        Xlen => (1, 1),
+        Xrange | Xrevrange | Xtrim | Xread | Xack => (3, any),
+        Xdel | Xsetid | Xinfo | Xgroup | Xpending => (2, any),
+        Xreadgroup => (6, any),
+        Xclaim | Xautoclaim | Xackdel => (5, any),
+        Xdelex => (4, any),
         Info => (0, any),
         Rvbackup => (0, 3),
         Get | Getdel | Ttl | Pttl | Persist | Type | Hgetall | Hkeys | Hvals | Hlen | Smembers
@@ -703,6 +726,12 @@ fn read_only(op: Op) -> bool {
             | Llen
             | Lindex
             | Lpos
+            | Xlen
+            | Xrange
+            | Xrevrange
+            | Xread
+            | Xinfo
+            | Xpending
             | Zscore
             | Zmscore
             | Zcard

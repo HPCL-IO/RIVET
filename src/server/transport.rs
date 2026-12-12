@@ -109,10 +109,15 @@ async fn listen(
             _ = expire.tick() => {
                 let mut engine = db.lock();
                 let now = engine.now();
+                let mut completed = Vec::new();
                 for space in &mut engine.dbs {
                     space.expire_due(now, 128);
+                    space.serve_blocked(now, &mut completed);
                 }
-                engine.commit_journal()?;
+                let rev = engine.commit_journal()?.unwrap_or(0);
+                for (tx, reply) in completed {
+                    let _ = tx.send((reply, rev));
+                }
                 continue;
             }
             _ = sync.tick(), if cfg.journal.is_some() && cfg.journal_fsync == super::Fsync::Everysec => {

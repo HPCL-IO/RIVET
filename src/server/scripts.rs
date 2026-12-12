@@ -60,6 +60,13 @@ fn to_lua(lua: &Lua, r: Reply) -> mlua::Result<Value> {
             }
             Value::Table(t)
         }
+        Reply::Streams(items) => {
+            let t = lua.create_table()?;
+            for (i, (key, entries)) in items.into_iter().enumerate() {
+                t.raw_set(i + 1, to_lua(lua, Reply::Array(vec![key, entries]))?)?;
+            }
+            Value::Table(t)
+        }
     })
 }
 fn consume_bytes(budget: &mut usize, n: usize) -> mlua::Result<()> {

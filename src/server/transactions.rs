@@ -92,6 +92,17 @@ fn data_command(op: Op) -> bool {
                 | Georadiusbymember
                 | Eval
                 | Evalsha
+                | Xadd
+                | Xdel
+                | Xtrim
+                | Xsetid
+                | Xgroup
+                | Xreadgroup
+                | Xack
+                | Xclaim
+                | Xautoclaim
+                | Xackdel
+                | Xdelex
                 | Rvlease
                 | Rvcas
         )

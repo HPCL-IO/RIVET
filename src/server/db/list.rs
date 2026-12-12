@@ -86,7 +86,7 @@ impl Db {
             return Ok(None);
         }
         let reply = match take {
-            Take::Sorted { .. } => unreachable!(),
+            Take::Sorted { .. } | Take::Streams(_) => unreachable!(),
             Take::Single(end) => {
                 Reply::Array(vec![Reply::Bulk(key.clone()), optional(end.pop(&mut list))])
             }
