@@ -144,6 +144,51 @@ def current_host_cpu(cpus):
     return result
 
 
+def idle_probe(pid, port, client_cpus):
+    previous = os.sched_getaffinity(0)
+    os.sched_setaffinity(0, client_cpus)
+    try:
+        with socket.create_connection(("127.0.0.1", port), timeout=3) as sock:
+            sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+            with sock.makefile("rb") as stream:
+                key = b"latency-sample"
+                write = b"*3\r\n$3\r\nSET\r\n$14\r\n" + key + b"\r\n$4\r\nidle\r\n"
+                read = b"*2\r\n$3\r\nGET\r\n$14\r\n" + key + b"\r\n"
+                expected = b"$4\r\nidle\r\n"
+                sock.sendall(write)
+                if stream.readline() != b"+OK\r\n":
+                    raise ValueError("could not seed idle latency probe")
+                time.sleep(0.2)
+                before = process_cpu(pid)
+                start = time.monotonic()
+                time.sleep(3)
+                wall = time.monotonic() - start
+                after = process_cpu(pid)
+                result = {
+                    "quiet_s": wall,
+                    "server_user_s": after[0] - before[0],
+                    "server_system_s": after[1] - before[1],
+                    "probes": [],
+                }
+                for delay_us in (250, 600, 2000, 10000):
+                    times = []
+                    for _ in range(128):
+                        gap_start = time.monotonic_ns()
+                        time.sleep(delay_us / 1e6)
+                        sent = time.monotonic_ns()
+                        sock.sendall(read)
+                        if stream.read(len(expected)) != expected:
+                            raise ValueError("invalid sparse GET response")
+                        done = time.monotonic_ns()
+                        times.append([(sent - gap_start) / 1000, (done - sent) / 1000])
+                    result["probes"].append(
+                        {"requested_gap_us": delay_us, "gap_rtt_us": times}
+                    )
+                return result
+    finally:
+        os.sched_setaffinity(0, previous)
+
+
 def measure_one(args, label, base, command, reports):
     port, native = free_ports(2)
     env = {k: v for k, v in os.environ.items() if not k.startswith("RIVET_")}
@@ -300,6 +345,8 @@ def measure_one(args, label, base, command, reports):
             if args.verify_values:
                 verify_values(port, args.value_bytes)
                 sample["verified_value_reads"] = 8
+            if args.idle_probe:
+                sample["idle_probe"] = idle_probe(proc.pid, port, client_cpus)
             if any(not set(mask) <= server_cpus for mask in sample["server_affinity"]):
                 raise RuntimeError(f"{label} escaped requested affinity")
             reports[label]["runs"].append(sample)
@@ -338,6 +385,7 @@ def main():
     ap.add_argument("--perf-events", action="store_true")
     ap.add_argument("--cache-events", action="store_true")
     ap.add_argument("--verify-values", action="store_true")
+    ap.add_argument("--idle-probe", action="store_true")
     ap.add_argument("--warmup-pipeline", type=int)
     ap.add_argument("--full-warmup", action="store_true")
     ap.add_argument("--rivet-poll-us", action="append", default=[], metavar="LABEL=US")

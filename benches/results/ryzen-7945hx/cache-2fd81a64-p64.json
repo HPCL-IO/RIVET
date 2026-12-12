@@ -1,0 +1,2707 @@
+{
+  "parameters": {
+    "pipeline": 64,
+    "requests": 320000,
+    "rounds": 2,
+    "keys": 1024,
+    "value_bytes": 64,
+    "connections": 8,
+    "threads": 1,
+    "warmup": 100000,
+    "server_cpus": "4",
+    "client_cpus": "6",
+    "memory_gib": 8,
+    "warmup_pipeline": 64,
+    "full_warmup": true
+  },
+  "kernel": "6.18.58.1-microsoft-standard-WSL2",
+  "arch": "x86_64",
+  "cpu_topology": {
+    "4": {
+      "core_id": "2",
+      "physical_package_id": "0",
+      "thread_siblings_list": "4-5"
+    },
+    "6": {
+      "core_id": "3",
+      "physical_package_id": "0",
+      "thread_siblings_list": "6-7"
+    }
+  },
+  "cpu_model": "AMD Ryzen 9 7945HX with Radeon Graphics",
+  "client_sha256": "cd39e34d2a2536cb936ae238bad64bec63de99644ce44290b41ebf273abc083d",
+  "client_version": "redis-benchmark 8.10.5",
+  "servers": {
+    "RIVET0": {
+      "sha256": "f530065587810b5bd0e695338e85b6a5fa8db0db8c09e4a88dc059e08b8dccaa",
+      "environment": {
+        "RIVET_NETWORK_POLL_US": "0"
+      },
+      "version": "rivet-server 0.3.0-rc.2",
+      "runs": [
+        {
+          "seeded_keys": 1024,
+          "additional_warmup_requests": 0,
+          "started_at": "2026-12-12T08:10:27.512748+00:00",
+          "SET": {
+            "rps": 1240310.12,
+            "avg_latency_ms": 0.337,
+            "min_latency_ms": 0.144,
+            "p50_latency_ms": 0.319,
+            "p95_latency_ms": 0.511,
+            "p99_latency_ms": 0.647,
+            "max_latency_ms": 2.415,
+            "server_counters": {
+              "context_switches": {
+                "voluntary": 793,
+                "involuntary": 1
+              },
+              "hardware": {
+                "cycles": [
+                  {
+                    "count": 500055870,
+                    "enabled_ns": 222161335,
+                    "running_ns": 222161335
+                  }
+                ],
+                "instructions": [
+                  {
+                    "count": 610385672,
+                    "enabled_ns": 222161335,
+                    "running_ns": 222161335
+                  }
+                ],
+                "cache_references": [
+                  {
+                    "count": 18561438,
+                    "enabled_ns": 222161335,
+                    "running_ns": 222161335
+                  }
+                ],
+                "cache_misses": [
+                  {
+                    "count": 4378093,
+                    "enabled_ns": 222161335,
+                    "running_ns": 222161335
+                  }
+                ],
+                "branches": [
+                  {
+                    "count": 98166863,
+                    "enabled_ns": 222161335,
+                    "running_ns": 222161335
+                  }
+                ],
+                "branch_misses": [
+                  {
+                    "count": 788110,
+                    "enabled_ns": 222161335,
+                    "running_ns": 222161335
+                  }
+                ]
+              },
+              "unavailable": {}
+            },
+            "client_context_switches": {
+              "voluntary": 2363,
+              "involuntary": 0
+            },
+            "wall_s": 0.32570813299389556,
+            "server_user_s": 0.13,
+            "server_system_s": 0.08,
+            "client_user_s": 0.044469999999999996,
+            "client_system_s": 0.109154,
+            "host_load1": [
+              1.2587890625,
+              1.2587890625
+            ],
+            "host_cpu_busy_pct": {
+              "cpu4": 67.86,
+              "cpu6": 48.48
+            }
+          },
+          "GET": {
+            "rps": 1385281.38,
+            "avg_latency_ms": 0.294,
+            "min_latency_ms": 0.128,
+            "p50_latency_ms": 0.279,
+            "p95_latency_ms": 0.447,
+            "p99_latency_ms": 0.551,
+            "max_latency_ms": 0.791,
+            "server_counters": {
+              "context_switches": {
+                "voluntary": 1111,
+                "involuntary": 0
+              },
+              "hardware": {
+                "cycles": [
+                  {
+                    "count": 317044175,
+                    "enabled_ns": 175214179,
+                    "running_ns": 175214179
+                  }
+                ],
+                "instructions": [
+                  {
+                    "count": 341759561,
+                    "enabled_ns": 175214179,
+                    "running_ns": 175214179
+                  }
+                ],
+                "cache_references": [
+                  {
+                    "count": 13660326,
+                    "enabled_ns": 175214179,
+                    "running_ns": 175214179
+                  }
+                ],
+                "cache_misses": [
+                  {
+                    "count": 4429668,
+                    "enabled_ns": 175214179,
+                    "running_ns": 175214179
+                  }
+                ],
+                "branches": [
+                  {
+                    "count": 59087068,
+                    "enabled_ns": 175214179,
+                    "running_ns": 175214179
+                  }
+                ],
+                "branch_misses": [
+                  {
+                    "count": 630202,
+                    "enabled_ns": 175214179,
+                    "running_ns": 175214179
+                  }
+                ]
+              },
+              "unavailable": {}
+            },
+            "client_context_switches": {
+              "voluntary": 1931,
+              "involuntary": 1
+            },
+            "wall_s": 0.23715294800058473,
+            "server_user_s": 0.08000000000000002,
+            "server_system_s": 0.08000000000000002,
+            "client_user_s": 0.04207000000000001,
+            "client_system_s": 0.11091099999999998,
+            "host_load1": [
+              1.2587890625,
+              1.2587890625
+            ],
+            "host_cpu_busy_pct": {
+              "cpu4": 77.27,
+              "cpu6": 65.22
+            }
+          },
+          "server_affinity": [
+            [
+              4
+            ]
+          ],
+          "verified_value_reads": 8
+        },
+        {
+          "seeded_keys": 1024,
+          "additional_warmup_requests": 0,
+          "started_at": "2026-12-12T08:10:32.659191+00:00",
+          "SET": {
+            "rps": 1306122.38,
+            "avg_latency_ms": 0.321,
+            "min_latency_ms": 0.128,
+            "p50_latency_ms": 0.311,
+            "p95_latency_ms": 0.487,
+            "p99_latency_ms": 0.591,
+            "max_latency_ms": 0.791,
+            "server_counters": {
+              "context_switches": {
+                "voluntary": 841,
+                "involuntary": 0
+              },
+              "hardware": {
+                "cycles": [
+                  {
+                    "count": 481347210,
+                    "enabled_ns": 213223342,
+                    "running_ns": 213223342
+                  }
+                ],
+                "instructions": [
+                  {
+                    "count": 611682336,
+                    "enabled_ns": 213223342,
+                    "running_ns": 213223342
+                  }
+                ],
+                "cache_references": [
+                  {
+                    "count": 19082819,
+                    "enabled_ns": 213223342,
+                    "running_ns": 213223342
+                  }
+                ],
+                "cache_misses": [
+                  {
+                    "count": 4177802,
+                    "enabled_ns": 213223342,
+                    "running_ns": 213223342
+                  }
+                ],
+                "branches": [
+                  {
+                    "count": 98416657,
+                    "enabled_ns": 213223342,
+                    "running_ns": 213223342
+                  }
+                ],
+                "branch_misses": [
+                  {
+                    "count": 785786,
+                    "enabled_ns": 213223342,
+                    "running_ns": 213223342
+                  }
+                ]
+              },
+              "unavailable": {}
+            },
+            "client_context_switches": {
+              "voluntary": 2068,
+              "involuntary": 1
+            },
+            "wall_s": 0.2507916309987195,
+            "server_user_s": 0.11,
+            "server_system_s": 0.09000000000000001,
+            "client_user_s": 0.04462699999999975,
+            "client_system_s": 0.10908799999999985,
+            "host_load1": [
+              1.23779296875,
+              1.23779296875
+            ],
+            "host_cpu_busy_pct": {
+              "cpu4": 90.91,
+              "cpu6": 59.09
+            }
+          },
+          "GET": {
+            "rps": 1373390.62,
+            "avg_latency_ms": 0.292,
+            "min_latency_ms": 0.112,
+            "p50_latency_ms": 0.279,
+            "p95_latency_ms": 0.447,
+            "p99_latency_ms": 0.535,
+            "max_latency_ms": 0.975,
+            "server_counters": {
+              "context_switches": {
+                "voluntary": 1170,
+                "involuntary": 3
+              },
+              "hardware": {
+                "cycles": [
+                  {
+                    "count": 318100158,
+                    "enabled_ns": 180008777,
+                    "running_ns": 180008777
+                  }
+                ],
+                "instructions": [
+                  {
+                    "count": 341522271,
+                    "enabled_ns": 180008777,
+                    "running_ns": 180008777
+                  }
+                ],
+                "cache_references": [
+                  {
+                    "count": 13854067,
+                    "enabled_ns": 180008777,
+                    "running_ns": 180008777
+                  }
+                ],
+                "cache_misses": [
+                  {
+                    "count": 4340876,
+                    "enabled_ns": 180008777,
+                    "running_ns": 180008777
+                  }
+                ],
+                "branches": [
+                  {
+                    "count": 59038992,
+                    "enabled_ns": 180008777,
+                    "running_ns": 180008777
+                  }
+                ],
+                "branch_misses": [
+                  {
+                    "count": 627924,
+                    "enabled_ns": 180008777,
+                    "running_ns": 180008777
+                  }
+                ]
+              },
+              "unavailable": {}
+            },
+            "client_context_switches": {
+              "voluntary": 2255,
+              "involuntary": 1
+            },
+            "wall_s": 0.23893615801353008,
+            "server_user_s": 0.1,
+            "server_system_s": 0.06,
+            "client_user_s": 0.06515900000000041,
+            "client_system_s": 0.09122299999999983,
+            "host_load1": [
+              1.23779296875,
+              1.23779296875
+            ],
+            "host_cpu_busy_pct": {
+              "cpu4": 78.26,
+              "cpu6": 66.67
+            }
+          },
+          "server_affinity": [
+            [
+              4
+            ]
+          ],
+          "verified_value_reads": 8
+        }
+      ],
+      "summary": {
+        "SET": {
+          "rps": {
+            "min": 1240310.12,
+            "median": 1273216.25,
+            "max": 1306122.38
+          },
+          "p99_latency_ms": {
+            "min": 0.591,
+            "median": 0.619,
+            "max": 0.647
+          }
+        },
+        "GET": {
+          "rps": {
+            "min": 1373390.62,
+            "median": 1379336.0,
+            "max": 1385281.38
+          },
+          "p99_latency_ms": {
+            "min": 0.535,
+            "median": 0.543,
+            "max": 0.551
+          }
+        }
+      }
+    },
+    "RIVET300": {
+      "sha256": "f530065587810b5bd0e695338e85b6a5fa8db0db8c09e4a88dc059e08b8dccaa",
+      "environment": {
+        "RIVET_NETWORK_POLL_US": "300"
+      },
+      "version": "rivet-server 0.3.0-rc.2",
+      "runs": [
+        {
+          "seeded_keys": 1024,
+          "additional_warmup_requests": 0,
+          "started_at": "2026-12-12T08:10:28.233556+00:00",
+          "SET": {
+            "rps": 1397379.88,
+            "avg_latency_ms": 0.274,
+            "min_latency_ms": 0.128,
+            "p50_latency_ms": 0.263,
+            "p95_latency_ms": 0.399,
+            "p99_latency_ms": 0.503,
+            "max_latency_ms": 0.943,
+            "server_counters": {
+              "context_switches": {
+                "voluntary": 6,
+                "involuntary": 1
+              },
+              "hardware": {
+                "cycles": [
+                  {
+                    "count": 610098900,
+                    "enabled_ns": 229767254,
+                    "running_ns": 229767254
+                  }
+                ],
+                "instructions": [
+                  {
+                    "count": 1010593640,
+                    "enabled_ns": 229767254,
+                    "running_ns": 229767254
+                  }
+                ],
+                "cache_references": [
+                  {
+                    "count": 19160616,
+                    "enabled_ns": 229767254,
+                    "running_ns": 229767254
+                  }
+                ],
+                "cache_misses": [
+                  {
+                    "count": 2488498,
+                    "enabled_ns": 229767254,
+                    "running_ns": 229767254
+                  }
+                ],
+                "branches": [
+                  {
+                    "count": 169360506,
+                    "enabled_ns": 229767254,
+                    "running_ns": 229767254
+                  }
+                ],
+                "branch_misses": [
+                  {
+                    "count": 2506061,
+                    "enabled_ns": 229767254,
+                    "running_ns": 229767254
+                  }
+                ]
+              },
+              "unavailable": {}
+            },
+            "client_context_switches": {
+              "voluntary": 1591,
+              "involuntary": 2
+            },
+            "wall_s": 0.23582981400249992,
+            "server_user_s": 0.15,
+            "server_system_s": 0.07,
+            "client_user_s": 0.042925999999999964,
+            "client_system_s": 0.120195,
+            "host_load1": [
+              1.2587890625,
+              1.2587890625
+            ],
+            "host_cpu_busy_pct": {
+              "cpu4": 95.83,
+              "cpu6": 68.18
+            }
+          },
+          "GET": {
+            "rps": 1509434.0,
+            "avg_latency_ms": 0.252,
+            "min_latency_ms": 0.096,
+            "p50_latency_ms": 0.247,
+            "p95_latency_ms": 0.367,
+            "p99_latency_ms": 0.455,
+            "max_latency_ms": 1.407,
+            "server_counters": {
+              "context_switches": {
+                "voluntary": 7,
+                "involuntary": 0
+              },
+              "hardware": {
+                "cycles": [
+                  {
+                    "count": 580335901,
+                    "enabled_ns": 212532426,
+                    "running_ns": 212532426
+                  }
+                ],
+                "instructions": [
+                  {
+                    "count": 882864433,
+                    "enabled_ns": 212532426,
+                    "running_ns": 212532426
+                  }
+                ],
+                "cache_references": [
+                  {
+                    "count": 13707125,
+                    "enabled_ns": 212532426,
+                    "running_ns": 212532426
+                  }
+                ],
+                "cache_misses": [
+                  {
+                    "count": 2611484,
+                    "enabled_ns": 212532426,
+                    "running_ns": 212532426
+                  }
+                ],
+                "branches": [
+                  {
+                    "count": 154855531,
+                    "enabled_ns": 212532426,
+                    "running_ns": 212532426
+                  }
+                ],
+                "branch_misses": [
+                  {
+                    "count": 3057866,
+                    "enabled_ns": 212532426,
+                    "running_ns": 212532426
+                  }
+                ]
+              },
+              "unavailable": {}
+            },
+            "client_context_switches": {
+              "voluntary": 1888,
+              "involuntary": 1
+            },
+            "wall_s": 0.21800126798916608,
+            "server_user_s": 0.12,
+            "server_system_s": 0.1,
+            "client_user_s": 0.04370000000000002,
+            "client_system_s": 0.10924999999999996,
+            "host_load1": [
+              1.2587890625,
+              1.2587890625
+            ],
+            "host_cpu_busy_pct": {
+              "cpu4": 100.0,
+              "cpu6": 70.0
+            }
+          },
+          "server_affinity": [
+            [
+              4
+            ]
+          ],
+          "verified_value_reads": 8
+        },
+        {
+          "seeded_keys": 1024,
+          "additional_warmup_requests": 0,
+          "started_at": "2026-12-12T08:10:30.417246+00:00",
+          "SET": {
+            "rps": 1428571.38,
+            "avg_latency_ms": 0.261,
+            "min_latency_ms": 0.112,
+            "p50_latency_ms": 0.255,
+            "p95_latency_ms": 0.383,
+            "p99_latency_ms": 0.463,
+            "max_latency_ms": 0.879,
+            "server_counters": {
+              "context_switches": {
+                "voluntary": 9,
+                "involuntary": 2
+              },
+              "hardware": {
+                "cycles": [
+                  {
+                    "count": 597973344,
+                    "enabled_ns": 224342656,
+                    "running_ns": 224342656
+                  }
+                ],
+                "instructions": [
+                  {
+                    "count": 1002742814,
+                    "enabled_ns": 224342656,
+                    "running_ns": 224342656
+                  }
+                ],
+                "cache_references": [
+                  {
+                    "count": 19780897,
+                    "enabled_ns": 224342656,
+                    "running_ns": 224342656
+                  }
+                ],
+                "cache_misses": [
+                  {
+                    "count": 2493686,
+                    "enabled_ns": 224342656,
+                    "running_ns": 224342656
+                  }
+                ],
+                "branches": [
+                  {
+                    "count": 167925625,
+                    "enabled_ns": 224342656,
+                    "running_ns": 224342656
+                  }
+                ],
+                "branch_misses": [
+                  {
+                    "count": 2481715,
+                    "enabled_ns": 224342656,
+                    "running_ns": 224342656
+                  }
+                ]
+              },
+              "unavailable": {}
+            },
+            "client_context_switches": {
+              "voluntary": 1509,
+              "involuntary": 2
+            },
+            "wall_s": 0.2628532980015734,
+            "server_user_s": 0.13,
+            "server_system_s": 0.1,
+            "client_user_s": 0.07047900000000018,
+            "client_system_s": 0.09397100000000003,
+            "host_load1": [
+              1.2587890625,
+              1.23779296875
+            ],
+            "host_cpu_busy_pct": {
+              "cpu4": 84.62,
+              "cpu6": 65.38
+            }
+          },
+          "GET": {
+            "rps": 1592039.75,
+            "avg_latency_ms": 0.238,
+            "min_latency_ms": 0.104,
+            "p50_latency_ms": 0.231,
+            "p95_latency_ms": 0.359,
+            "p99_latency_ms": 0.455,
+            "max_latency_ms": 0.599,
+            "server_counters": {
+              "context_switches": {
+                "voluntary": 9,
+                "involuntary": 0
+              },
+              "hardware": {
+                "cycles": [
+                  {
+                    "count": 540899492,
+                    "enabled_ns": 201319387,
+                    "running_ns": 201319387
+                  }
+                ],
+                "instructions": [
+                  {
+                    "count": 830078162,
+                    "enabled_ns": 201319387,
+                    "running_ns": 201319387
+                  }
+                ],
+                "cache_references": [
+                  {
+                    "count": 13910170,
+                    "enabled_ns": 201319387,
+                    "running_ns": 201319387
+                  }
+                ],
+                "cache_misses": [
+                  {
+                    "count": 2463404,
+                    "enabled_ns": 201319387,
+                    "running_ns": 201319387
+                  }
+                ],
+                "branches": [
+                  {
+                    "count": 145522631,
+                    "enabled_ns": 201319387,
+                    "running_ns": 201319387
+                  }
+                ],
+                "branch_misses": [
+                  {
+                    "count": 2802121,
+                    "enabled_ns": 201319387,
+                    "running_ns": 201319387
+                  }
+                ]
+              },
+              "unavailable": {}
+            },
+            "client_context_switches": {
+              "voluntary": 1720,
+              "involuntary": 0
+            },
+            "wall_s": 0.20723946200450882,
+            "server_user_s": 0.1,
+            "server_system_s": 0.09999999999999998,
+            "client_user_s": 0.037169999999999925,
+            "client_system_s": 0.11151,
+            "host_load1": [
+              1.23779296875,
+              1.23779296875
+            ],
+            "host_cpu_busy_pct": {
+              "cpu4": 95.24,
+              "cpu6": 66.67
+            }
+          },
+          "server_affinity": [
+            [
+              4
+            ]
+          ],
+          "verified_value_reads": 8
+        }
+      ],
+      "summary": {
+        "SET": {
+          "rps": {
+            "min": 1397379.88,
+            "median": 1412975.63,
+            "max": 1428571.38
+          },
+          "p99_latency_ms": {
+            "min": 0.463,
+            "median": 0.483,
+            "max": 0.503
+          }
+        },
+        "GET": {
+          "rps": {
+            "min": 1509434.0,
+            "median": 1550736.875,
+            "max": 1592039.75
+          },
+          "p99_latency_ms": {
+            "min": 0.455,
+            "median": 0.455,
+            "max": 0.455
+          }
+        }
+      }
+    },
+    "Redis": {
+      "sha256": "8bb38368206b9df093fd7ca60c374520e20295e467a91770e767c3995fdd3ade",
+      "environment": {},
+      "version": "Redis server v=8.10.5 sha=00000000:1 malloc=jemalloc-5.3.0 bits=64 build=2bc2184f286f5244",
+      "runs": [
+        {
+          "seeded_keys": 1024,
+          "additional_warmup_requests": 0,
+          "started_at": "2026-12-12T08:10:28.861494+00:00",
+          "SET": {
+            "rps": 1245136.25,
+            "avg_latency_ms": 0.368,
+            "min_latency_ms": 0.136,
+            "p50_latency_ms": 0.343,
+            "p95_latency_ms": 0.615,
+            "p99_latency_ms": 0.767,
+            "max_latency_ms": 0.967,
+            "server_counters": {
+              "context_switches": {
+                "voluntary": 715,
+                "involuntary": 1
+              },
+              "hardware": {
+                "cycles": [
+                  {
+                    "count": 583018582,
+                    "enabled_ns": 216740720,
+                    "running_ns": 216740720
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  }
+                ],
+                "instructions": [
+                  {
+                    "count": 1637817214,
+                    "enabled_ns": 216740720,
+                    "running_ns": 216740720
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  }
+                ],
+                "cache_references": [
+                  {
+                    "count": 20073310,
+                    "enabled_ns": 216740720,
+                    "running_ns": 216740720
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  }
+                ],
+                "cache_misses": [
+                  {
+                    "count": 3178431,
+                    "enabled_ns": 216740720,
+                    "running_ns": 216740720
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  }
+                ],
+                "branches": [
+                  {
+                    "count": 343626926,
+                    "enabled_ns": 216740720,
+                    "running_ns": 216740720
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  }
+                ],
+                "branch_misses": [
+                  {
+                    "count": 1550720,
+                    "enabled_ns": 216740720,
+                    "running_ns": 216740720
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  }
+                ]
+              },
+              "unavailable": {}
+            },
+            "client_context_switches": {
+              "voluntary": 1457,
+              "involuntary": 0
+            },
+            "wall_s": 0.292563961003907,
+            "server_user_s": 0.13,
+            "server_system_s": 0.08,
+            "client_user_s": 0.030410999999999966,
+            "client_system_s": 0.09123499999999996,
+            "host_load1": [
+              1.2587890625,
+              1.2587890625
+            ],
+            "host_cpu_busy_pct": {
+              "cpu4": 77.78,
+              "cpu6": 42.86
+            }
+          },
+          "GET": {
+            "rps": 1338912.12,
+            "avg_latency_ms": 0.318,
+            "min_latency_ms": 0.12,
+            "p50_latency_ms": 0.311,
+            "p95_latency_ms": 0.487,
+            "p99_latency_ms": 0.655,
+            "max_latency_ms": 1.055,
+            "server_counters": {
+              "context_switches": {
+                "voluntary": 1158,
+                "involuntary": 3
+              },
+              "hardware": {
+                "cycles": [
+                  {
+                    "count": 421700393,
+                    "enabled_ns": 189486200,
+                    "running_ns": 189486200
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  }
+                ],
+                "instructions": [
+                  {
+                    "count": 1268892580,
+                    "enabled_ns": 189486200,
+                    "running_ns": 189486200
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  }
+                ],
+                "cache_references": [
+                  {
+                    "count": 15180061,
+                    "enabled_ns": 189486200,
+                    "running_ns": 189486200
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  }
+                ],
+                "cache_misses": [
+                  {
+                    "count": 3062634,
+                    "enabled_ns": 189486200,
+                    "running_ns": 189486200
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  }
+                ],
+                "branches": [
+                  {
+                    "count": 271977574,
+                    "enabled_ns": 189486200,
+                    "running_ns": 189486200
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  }
+                ],
+                "branch_misses": [
+                  {
+                    "count": 1502058,
+                    "enabled_ns": 189486200,
+                    "running_ns": 189486200
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  }
+                ]
+              },
+              "unavailable": {}
+            },
+            "client_context_switches": {
+              "voluntary": 2550,
+              "involuntary": 1
+            },
+            "wall_s": 0.2460903920000419,
+            "server_user_s": 0.09000000000000002,
+            "server_system_s": 0.08000000000000002,
+            "client_user_s": 0.02664500000000003,
+            "client_system_s": 0.11990100000000004,
+            "host_load1": [
+              1.2587890625,
+              1.2587890625
+            ],
+            "host_cpu_busy_pct": {
+              "cpu4": 80.95,
+              "cpu6": 56.52
+            }
+          },
+          "server_affinity": [
+            [
+              4
+            ]
+          ],
+          "verified_value_reads": 8
+        },
+        {
+          "seeded_keys": 1024,
+          "additional_warmup_requests": 0,
+          "started_at": "2026-12-12T08:10:31.055893+00:00",
+          "SET": {
+            "rps": 1235521.25,
+            "avg_latency_ms": 0.37,
+            "min_latency_ms": 0.136,
+            "p50_latency_ms": 0.343,
+            "p95_latency_ms": 0.631,
+            "p99_latency_ms": 0.783,
+            "max_latency_ms": 0.983,
+            "server_counters": {
+              "context_switches": {
+                "voluntary": 679,
+                "involuntary": 2
+              },
+              "hardware": {
+                "cycles": [
+                  {
+                    "count": 587160673,
+                    "enabled_ns": 222393864,
+                    "running_ns": 222393864
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  }
+                ],
+                "instructions": [
+                  {
+                    "count": 1638794825,
+                    "enabled_ns": 222393864,
+                    "running_ns": 222393864
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  }
+                ],
+                "cache_references": [
+                  {
+                    "count": 21635429,
+                    "enabled_ns": 222393864,
+                    "running_ns": 222393864
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  }
+                ],
+                "cache_misses": [
+                  {
+                    "count": 3258742,
+                    "enabled_ns": 222393864,
+                    "running_ns": 222393864
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  }
+                ],
+                "branches": [
+                  {
+                    "count": 343884663,
+                    "enabled_ns": 222393864,
+                    "running_ns": 222393864
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  }
+                ],
+                "branch_misses": [
+                  {
+                    "count": 1572706,
+                    "enabled_ns": 222393864,
+                    "running_ns": 222393864
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  }
+                ]
+              },
+              "unavailable": {}
+            },
+            "client_context_switches": {
+              "voluntary": 1464,
+              "involuntary": 2
+            },
+            "wall_s": 0.2661824069946306,
+            "server_user_s": 0.13,
+            "server_system_s": 0.06999999999999999,
+            "client_user_s": 0.0366700000000002,
+            "client_system_s": 0.08709099999999959,
+            "host_load1": [
+              1.23779296875,
+              1.23779296875
+            ],
+            "host_cpu_busy_pct": {
+              "cpu4": 88.0,
+              "cpu6": 41.67
+            }
+          },
+          "GET": {
+            "rps": 1322314.0,
+            "avg_latency_ms": 0.323,
+            "min_latency_ms": 0.128,
+            "p50_latency_ms": 0.303,
+            "p95_latency_ms": 0.535,
+            "p99_latency_ms": 0.743,
+            "max_latency_ms": 1.015,
+            "server_counters": {
+              "context_switches": {
+                "voluntary": 886,
+                "involuntary": 0
+              },
+              "hardware": {
+                "cycles": [
+                  {
+                    "count": 452267771,
+                    "enabled_ns": 192190495,
+                    "running_ns": 192190495
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  }
+                ],
+                "instructions": [
+                  {
+                    "count": 1267737447,
+                    "enabled_ns": 192190495,
+                    "running_ns": 192190495
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  }
+                ],
+                "cache_references": [
+                  {
+                    "count": 17342023,
+                    "enabled_ns": 192190495,
+                    "running_ns": 192190495
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  }
+                ],
+                "cache_misses": [
+                  {
+                    "count": 3186231,
+                    "enabled_ns": 192190495,
+                    "running_ns": 192190495
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  }
+                ],
+                "branches": [
+                  {
+                    "count": 271809587,
+                    "enabled_ns": 192190495,
+                    "running_ns": 192190495
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  }
+                ],
+                "branch_misses": [
+                  {
+                    "count": 1497483,
+                    "enabled_ns": 192190495,
+                    "running_ns": 192190495
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  }
+                ]
+              },
+              "unavailable": {}
+            },
+            "client_context_switches": {
+              "voluntary": 1855,
+              "involuntary": 2
+            },
+            "wall_s": 0.24898992100497708,
+            "server_user_s": 0.12,
+            "server_system_s": 0.06,
+            "client_user_s": 0.054529999999999745,
+            "client_system_s": 0.08633900000000017,
+            "host_load1": [
+              1.23779296875,
+              1.23779296875
+            ],
+            "host_cpu_busy_pct": {
+              "cpu4": 78.95,
+              "cpu6": 54.55
+            }
+          },
+          "server_affinity": [
+            [
+              4
+            ]
+          ],
+          "verified_value_reads": 8
+        }
+      ],
+      "summary": {
+        "SET": {
+          "rps": {
+            "min": 1235521.25,
+            "median": 1240328.75,
+            "max": 1245136.25
+          },
+          "p99_latency_ms": {
+            "min": 0.767,
+            "median": 0.775,
+            "max": 0.783
+          }
+        },
+        "GET": {
+          "rps": {
+            "min": 1322314.0,
+            "median": 1330613.06,
+            "max": 1338912.12
+          },
+          "p99_latency_ms": {
+            "min": 0.655,
+            "median": 0.6990000000000001,
+            "max": 0.743
+          }
+        }
+      }
+    },
+    "Valkey": {
+      "sha256": "d35625b8f256e4000f291d9d7cf536f7651086d1c6ef11c3013571dadd7d9466",
+      "environment": {},
+      "version": "Valkey server v=9.0.1 sha=00000000:1 malloc=jemalloc-5.3.0 bits=64 build=2142ef065a5e4297",
+      "runs": [
+        {
+          "seeded_keys": 1024,
+          "additional_warmup_requests": 0,
+          "started_at": "2026-12-12T08:10:29.589036+00:00",
+          "SET": {
+            "rps": 1142857.12,
+            "avg_latency_ms": 0.407,
+            "min_latency_ms": 0.152,
+            "p50_latency_ms": 0.367,
+            "p95_latency_ms": 0.751,
+            "p99_latency_ms": 0.983,
+            "max_latency_ms": 2.167,
+            "server_counters": {
+              "context_switches": {
+                "voluntary": 621,
+                "involuntary": 2
+              },
+              "hardware": {
+                "cycles": [
+                  {
+                    "count": 677328769,
+                    "enabled_ns": 241122532,
+                    "running_ns": 241122532
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  }
+                ],
+                "instructions": [
+                  {
+                    "count": 2098893277,
+                    "enabled_ns": 241122532,
+                    "running_ns": 241122532
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  }
+                ],
+                "cache_references": [
+                  {
+                    "count": 25087880,
+                    "enabled_ns": 241122532,
+                    "running_ns": 241122532
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  }
+                ],
+                "cache_misses": [
+                  {
+                    "count": 3412681,
+                    "enabled_ns": 241122532,
+                    "running_ns": 241122532
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  }
+                ],
+                "branches": [
+                  {
+                    "count": 388362417,
+                    "enabled_ns": 241122532,
+                    "running_ns": 241122532
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  }
+                ],
+                "branch_misses": [
+                  {
+                    "count": 1166639,
+                    "enabled_ns": 241122532,
+                    "running_ns": 241122532
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  }
+                ]
+              },
+              "unavailable": {}
+            },
+            "client_context_switches": {
+              "voluntary": 1527,
+              "involuntary": 0
+            },
+            "wall_s": 0.2873879399994621,
+            "server_user_s": 0.18,
+            "server_system_s": 0.05,
+            "client_user_s": 0.04833200000000004,
+            "client_system_s": 0.07030099999999995,
+            "host_load1": [
+              1.2587890625,
+              1.2587890625
+            ],
+            "host_cpu_busy_pct": {
+              "cpu4": 85.71,
+              "cpu6": 39.29
+            }
+          },
+          "GET": {
+            "rps": 1212121.25,
+            "avg_latency_ms": 0.353,
+            "min_latency_ms": 0.12,
+            "p50_latency_ms": 0.335,
+            "p95_latency_ms": 0.583,
+            "p99_latency_ms": 0.727,
+            "max_latency_ms": 1.015,
+            "server_counters": {
+              "context_switches": {
+                "voluntary": 794,
+                "involuntary": 0
+              },
+              "hardware": {
+                "cycles": [
+                  {
+                    "count": 541629322,
+                    "enabled_ns": 210994761,
+                    "running_ns": 210994761
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  }
+                ],
+                "instructions": [
+                  {
+                    "count": 1640106699,
+                    "enabled_ns": 210994761,
+                    "running_ns": 210994761
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  }
+                ],
+                "cache_references": [
+                  {
+                    "count": 17395195,
+                    "enabled_ns": 210994761,
+                    "running_ns": 210994761
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  }
+                ],
+                "cache_misses": [
+                  {
+                    "count": 3740002,
+                    "enabled_ns": 210994761,
+                    "running_ns": 210994761
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  }
+                ],
+                "branches": [
+                  {
+                    "count": 314833132,
+                    "enabled_ns": 210994761,
+                    "running_ns": 210994761
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  }
+                ],
+                "branch_misses": [
+                  {
+                    "count": 1225478,
+                    "enabled_ns": 210994761,
+                    "running_ns": 210994761
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  }
+                ]
+              },
+              "unavailable": {}
+            },
+            "client_context_switches": {
+              "voluntary": 1807,
+              "involuntary": 1
+            },
+            "wall_s": 0.2706853929994395,
+            "server_user_s": 0.13999999999999999,
+            "server_system_s": 0.06,
+            "client_user_s": 0.02415199999999995,
+            "client_system_s": 0.124784,
+            "host_load1": [
+              1.2587890625,
+              1.2587890625
+            ],
+            "host_cpu_busy_pct": {
+              "cpu4": 81.48,
+              "cpu6": 57.69
+            }
+          },
+          "server_affinity": [
+            [
+              4
+            ]
+          ],
+          "verified_value_reads": 8
+        },
+        {
+          "seeded_keys": 1024,
+          "additional_warmup_requests": 0,
+          "started_at": "2026-12-12T08:10:31.806511+00:00",
+          "SET": {
+            "rps": 1155234.62,
+            "avg_latency_ms": 0.401,
+            "min_latency_ms": 0.128,
+            "p50_latency_ms": 0.359,
+            "p95_latency_ms": 0.719,
+            "p99_latency_ms": 0.879,
+            "max_latency_ms": 1.111,
+            "server_counters": {
+              "context_switches": {
+                "voluntary": 657,
+                "involuntary": 0
+              },
+              "hardware": {
+                "cycles": [
+                  {
+                    "count": 663071952,
+                    "enabled_ns": 239477886,
+                    "running_ns": 239477886
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  }
+                ],
+                "instructions": [
+                  {
+                    "count": 2098704251,
+                    "enabled_ns": 239477886,
+                    "running_ns": 239477886
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  }
+                ],
+                "cache_references": [
+                  {
+                    "count": 25207156,
+                    "enabled_ns": 239477886,
+                    "running_ns": 239477886
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  }
+                ],
+                "cache_misses": [
+                  {
+                    "count": 3231805,
+                    "enabled_ns": 239477886,
+                    "running_ns": 239477886
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  }
+                ],
+                "branches": [
+                  {
+                    "count": 388262337,
+                    "enabled_ns": 239477886,
+                    "running_ns": 239477886
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  }
+                ],
+                "branch_misses": [
+                  {
+                    "count": 1173100,
+                    "enabled_ns": 239477886,
+                    "running_ns": 239477886
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  }
+                ]
+              },
+              "unavailable": {}
+            },
+            "client_context_switches": {
+              "voluntary": 1574,
+              "involuntary": 0
+            },
+            "wall_s": 0.3009924109937856,
+            "server_user_s": 0.12,
+            "server_system_s": 0.1,
+            "client_user_s": 0.045547000000000004,
+            "client_system_s": 0.0759120000000002,
+            "host_load1": [
+              1.23779296875,
+              1.23779296875
+            ],
+            "host_cpu_busy_pct": {
+              "cpu4": 82.76,
+              "cpu6": 34.62
+            }
+          },
+          "GET": {
+            "rps": 1198501.88,
+            "avg_latency_ms": 0.36,
+            "min_latency_ms": 0.128,
+            "p50_latency_ms": 0.335,
+            "p95_latency_ms": 0.583,
+            "p99_latency_ms": 0.735,
+            "max_latency_ms": 1.567,
+            "server_counters": {
+              "context_switches": {
+                "voluntary": 754,
+                "involuntary": 0
+              },
+              "hardware": {
+                "cycles": [
+                  {
+                    "count": 552271603,
+                    "enabled_ns": 214644724,
+                    "running_ns": 214644724
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  }
+                ],
+                "instructions": [
+                  {
+                    "count": 1638886524,
+                    "enabled_ns": 214644724,
+                    "running_ns": 214644724
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  }
+                ],
+                "cache_references": [
+                  {
+                    "count": 18691364,
+                    "enabled_ns": 214644724,
+                    "running_ns": 214644724
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  }
+                ],
+                "cache_misses": [
+                  {
+                    "count": 3782720,
+                    "enabled_ns": 214644724,
+                    "running_ns": 214644724
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  }
+                ],
+                "branches": [
+                  {
+                    "count": 314561629,
+                    "enabled_ns": 214644724,
+                    "running_ns": 214644724
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  }
+                ],
+                "branch_misses": [
+                  {
+                    "count": 1217695,
+                    "enabled_ns": 214644724,
+                    "running_ns": 214644724
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  },
+                  {
+                    "count": 0,
+                    "enabled_ns": 0,
+                    "running_ns": 0
+                  }
+                ]
+              },
+              "unavailable": {}
+            },
+            "client_context_switches": {
+              "voluntary": 1788,
+              "involuntary": 1
+            },
+            "wall_s": 0.27456026899744757,
+            "server_user_s": 0.14,
+            "server_system_s": 0.06999999999999999,
+            "client_user_s": 0.032259999999999955,
+            "client_system_s": 0.11694299999999958,
+            "host_load1": [
+              1.23779296875,
+              1.23779296875
+            ],
+            "host_cpu_busy_pct": {
+              "cpu4": 78.26,
+              "cpu6": 57.14
+            }
+          },
+          "server_affinity": [
+            [
+              4
+            ]
+          ],
+          "verified_value_reads": 8
+        }
+      ],
+      "summary": {
+        "SET": {
+          "rps": {
+            "min": 1142857.12,
+            "median": 1149045.87,
+            "max": 1155234.62
+          },
+          "p99_latency_ms": {
+            "min": 0.879,
+            "median": 0.931,
+            "max": 0.983
+          }
+        },
+        "GET": {
+          "rps": {
+            "min": 1198501.88,
+            "median": 1205311.565,
+            "max": 1212121.25
+          },
+          "p99_latency_ms": {
+            "min": 0.727,
+            "median": 0.731,
+            "max": 0.735
+          }
+        }
+      }
+    }
+  },
+  "round_order": [
+    [
+      "RIVET0",
+      "RIVET300",
+      "Redis",
+      "Valkey"
+    ],
+    [
+      "RIVET300",
+      "Redis",
+      "Valkey",
+      "RIVET0"
+    ]
+  ],
+  "completed_rounds": 2
+}

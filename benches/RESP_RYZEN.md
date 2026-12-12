@@ -157,3 +157,84 @@ The long four-thread client calibration measured five million requests per comma
 Four alternating pairs compared 63d5a463 with 0c7ae643 on one core with polling disabled. At depth 64, 63d5a463 reached 1,239,391 SET/s and 1,414,996 GET/s, improvements of 3.4% and 1.4%. At depth 16 it reached 482,864 and 581,399 requests/s, up 1.4% and 0.9%. [Depth 64](results/ryzen-7945hx/trial-63d5a463-p64.json) · [Depth 16](results/ryzen-7945hx/trial-63d5a463-p16.json)
 
 Three further rounds compared 357ffc8e with 63d5a463. The driver read eight randomly selected keys after each timed sample and checked the response sizes. At depth 64 with polling disabled, the new index returned 1,308,984 SET/s and 1,404,584 GET/s. At 300 µs the two builds reached nearly the same rates at depth 64, at 1,445,110/1,552,820 for 63d5a463 and 1,445,179/1,557,707 for 357ffc8e. At depth one with 300 µs, SET/GET changed from 43,357/42,998 to 42,800/42,748. [Depth 64](results/ryzen-7945hx/trial-357ffc8e-p64.json) · [Depth 1](results/ryzen-7945hx/trial-357ffc8e-p1.json)
+
+## Integrated network and storage build
+
+Revision 2fd81a64 combined the new string storage and network paths. Each table entry below gives a median over three rounds on the same server and client cores. Depths 16 and 64 used 700,000 requests per command per server. Depth one used 180,000 and included the 1,000 µs RIVET setting and Dragonfly's 300 µs epoll setting. Every sample completely populated the requested keyspace before the timing and verified eight sampled values afterward.
+
+| Depth | Poll (µs) | Command | RIVET/s | Strongest peer/s in the same rounds | Change | RIVET p99 (ms) | RIVET CPU server/client |
+|---:|---:|---|---:|---:|---:|---:|---:|
+| 1 | 300 | SET | 43,176 | 36,578 (Dragonfly) | +18.0% | 0.279 | 100% / 58% |
+| 1 | 300 | GET | 42,939 | 37,175 (DragonflyEpoll300) | +15.5% | 0.279 | 100% / 59% |
+| 1 | 1000 | SET | 43,124 | 36,578 (Dragonfly) | +17.9% | 0.271 | 100% / 59% |
+| 1 | 1000 | GET | 43,573 | 37,175 (DragonflyEpoll300) | +17.2% | 0.279 | 100% / 59% |
+| 16 | 300 | SET | 546,448 | 476,839 (Valkey) | +14.6% | 0.343 | 100% / 63% |
+| 16 | 300 | GET | 681,597 | 487,465 (Redis) | +39.8% | 0.287 | 99% / 63% |
+| 64 | 300 | SET | 1,455,310 | 1,241,192 (Redis) | +17.3% | 0.503 | 98% / 69% |
+| 64 | 300 | GET | 1,566,013 | 1,296,356 (Redis) | +20.8% | 0.455 | 99% / 73% |
+
+At 300 µs the integrated build exceeded the 20% target for GET at depths 16 and 64. The other four combinations remained below the target. [P1](results/ryzen-7945hx/integrated-2fd81a64-p1.json) · [P16](results/ryzen-7945hx/integrated-2fd81a64-p16.json) · [P64](results/ryzen-7945hx/integrated-2fd81a64-p64.json)
+
+## Userspace hardware counters and system CPU
+
+Two separate runs per server and depth measured six generic hardware events with perf_event_open. The hardware counters exclude kernel and hypervisor execution. User and system CPU time came from Linux process accounting and is reported in microseconds per request. Cache misses are the generic event provided by this virtual CPU. The division by issued requests includes the polling instructions executed in the interval. All listed events had running time equal to enabled time.
+
+| Depth | Server | Cmd | Instructions | Cycles | Cache misses per op | Branch misses per op | User/system CPU (µs/op) |
+|---:|---|---|---:|---:|---:|---:|---:|
+| 1 | RIVET0 | SET | 6,144 | 14,415 | 438.59 | 69.14 | 3.60 / 10.85 |
+| 1 | RIVET0 | GET | 5,157 | 13,046 | 358.54 | 61.53 | 3.25 / 10.75 |
+| 1 | RIVET300 | SET | 85,447 | 55,848 | 96.96 | 421.37 | 12.35 / 10.65 |
+| 1 | RIVET300 | GET | 85,045 | 56,954 | 93.01 | 422.64 | 12.55 / 11.05 |
+| 1 | RIVET1000 | SET | 84,722 | 55,705 | 94.20 | 417.33 | 12.55 / 10.45 |
+| 1 | RIVET1000 | GET | 87,586 | 56,365 | 75.80 | 436.03 | 12.75 / 10.60 |
+| 1 | Valkey | SET | 8,228 | 11,224 | 424.85 | 56.51 | 2.60 / 10.45 |
+| 1 | Valkey | GET | 6,729 | 10,766 | 418.71 | 56.01 | 2.70 / 10.75 |
+| 1 | DragonflyEpoll300 | SET | 12,055 | 16,707 | 690.91 | 73.60 | 5.30 / 11.00 |
+| 1 | DragonflyEpoll300 | GET | 10,286 | 15,500 | 615.11 | 68.94 | 3.95 / 12.00 |
+| 64 | RIVET0 | SET | 1,909 | 1,533 | 13.37 | 2.46 | 0.38 / 0.27 |
+| 64 | RIVET0 | GET | 1,068 | 992 | 13.70 | 1.97 | 0.28 / 0.22 |
+| 64 | RIVET300 | SET | 3,146 | 1,888 | 7.78 | 7.79 | 0.44 / 0.27 |
+| 64 | RIVET300 | GET | 2,676 | 1,752 | 7.93 | 9.16 | 0.34 / 0.31 |
+| 64 | Redis | SET | 5,120 | 1,828 | 10.06 | 4.88 | 0.41 / 0.23 |
+| 64 | Redis | GET | 3,963 | 1,366 | 9.76 | 4.69 | 0.33 / 0.22 |
+| 64 | Valkey | SET | 6,559 | 2,094 | 10.38 | 3.66 | 0.47 / 0.23 |
+| 64 | Valkey | GET | 5,123 | 1,709 | 11.75 | 3.82 | 0.44 / 0.20 |
+
+At depth 64, RIVET without polling used 1,909 instructions per SET and 1,068 per GET. The 300 µs setting increased these counts to 3,146 and 2,676, and reduced cache misses from roughly 13–14 per operation to 8. The system CPU portion makes the cost of socket processing visible alongside userspace work. [P1 raw counters](results/ryzen-7945hx/cache-2fd81a64-p1.json) · [P64 raw counters](results/ryzen-7945hx/cache-2fd81a64-p64.json)
+
+## Quiet connections and sparse GET latency
+
+Each server kept an idle TCP connection open for three seconds after activity and a 200 ms settling period. No process accumulated a full 10 ms scheduling tick during this interval. This bounds the observed quiet CPU below about 0.33% of one core at this sampling resolution. The client then issued 128 single GET requests after each requested delay, using a persistent TCP_NODELAY connection on CPU 6. The table gives the actual median gap and the median and nearest-rank p99 response times from that single run. At longer gaps, the active-poll configurations had higher tail latency on this machine.
+
+| Server | Requested gap (µs) | Actual median gap (µs) | Median RTT (µs) | p99 RTT (µs) |
+|---|---:|---:|---:|---:|
+| RIVET0 | 250 | 316 | 185 | 390 |
+| RIVET0 | 600 | 670 | 200 | 290 |
+| RIVET0 | 2,000 | 2,077 | 267 | 435 |
+| RIVET0 | 10,000 | 10,087 | 338 | 504 |
+| RIVET300 | 250 | 313 | 220 | 549 |
+| RIVET300 | 600 | 668 | 232 | 552 |
+| RIVET300 | 2,000 | 2,080 | 501 | 687 |
+| RIVET300 | 10,000 | 10,088 | 572 | 816 |
+| RIVET1000 | 250 | 311 | 167 | 943 |
+| RIVET1000 | 600 | 664 | 176 | 446 |
+| RIVET1000 | 2,000 | 2,076 | 560 | 1,240 |
+| RIVET1000 | 10,000 | 10,089 | 665 | 1,333 |
+| Redis | 250 | 316 | 193 | 334 |
+| Redis | 600 | 669 | 204 | 369 |
+| Redis | 2,000 | 2,077 | 302 | 456 |
+| Redis | 10,000 | 10,088 | 374 | 541 |
+| Valkey | 250 | 312 | 207 | 418 |
+| Valkey | 600 | 670 | 207 | 347 |
+| Valkey | 2,000 | 2,078 | 334 | 455 |
+| Valkey | 10,000 | 10,090 | 403 | 532 |
+| DragonflyEpoll300 | 250 | 316 | 191 | 350 |
+| DragonflyEpoll300 | 600 | 670 | 209 | 325 |
+| DragonflyEpoll300 | 2,000 | 2,083 | 276 | 362 |
+| DragonflyEpoll300 | 10,000 | 10,087 | 400 | 710 |
+
+[Sparse latency and quiet CPU samples](results/ryzen-7945hx/idle-2fd81a64.json)
+
+## Redis I/O threads on one server core
+
+The Redis 8.10.5 configuration recommends threaded I/O when at least four cores are available. A separate two-round comparison kept the server affined to its original single core and tried one, two and four I/O threads. The default single-thread setting had the highest median for both operations across all three workloads. [P1](results/ryzen-7945hx/redis-io-single-p1.json) · [P16](results/ryzen-7945hx/redis-io-single-p16.json) · [P64](results/ryzen-7945hx/redis-io-single-p64.json)
