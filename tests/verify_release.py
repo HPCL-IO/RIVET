@@ -1,0 +1,183 @@
+"""Verify committed release content and run the packaged server and CLI locally."""
+import argparse
+import contextlib
+import gzip
+import hashlib
+import io
+import json
+import os
+from pathlib import Path
+import platform
+import socket
+import subprocess
+import tarfile
+import tempfile
+import time
+import uuid
+import zipfile
+
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def check(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def source_revision(source):
+    with zipfile.ZipFile(source) as files:
+        revision = files.read("rivet/SOURCE-REVISION").decode().strip()
+        check(len(revision) in (40, 64) and all(c in "0123456789abcdef" for c in revision), "invalid commit ID")
+        raw = subprocess.check_output(["git", "ls-tree", "-r", "-z", revision], cwd=ROOT)
+        expected = {"rivet/SOURCE-REVISION"}
+        for entry in raw.split(b"\0"):
+            if not entry:
+                continue
+            header, path = entry.split(b"\t",1)
+            mode, kind, oid = header.decode().split()
+            name = "rivet/" + path.decode()
+            check(kind == "blob" and mode in ("100755", "100644"), f"unsupported source entry {name}")
+            data = files.read(name)
+            hasher = hashlib.new("sha1" if len(oid) == 40 else "sha256")
+            hasher.update(f"blob {len(data)}\0".encode())
+            hasher.update(data)
+            check(hasher.hexdigest() == oid, f"source blob mismatch: {name}")
+            expected.add(name)
+        check(len(files.namelist()) == len(expected) and set(files.namelist()) == expected,
+              "source archive entries differ from the Git tree")
+    return revision
+
+
+def free_port():
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1",0))
+        return sock.getsockname()[1]
+
+
+def smoke(cli, alive, env=None):
+    def call(*args):
+        return subprocess.run([*cli,*args], capture_output=True, env=env, timeout=20)
+    end = time.monotonic() + 30
+    while True:
+        probe = call("PING")
+        if probe.returncode == 0 and probe.stdout.strip() == b"PONG":
+            break
+        if not alive() or time.monotonic() >= end:
+            raise RuntimeError(f"packaged server did not respond: {probe.stderr.decode(errors='replace')}")
+        time.sleep(.1)
+    for args, expected in [(("SET","release:key","verified"),b"OK"), (("GET","release:key"),b"verified")]:
+        result = call(*args)
+        check(result.returncode == 0 and result.stdout.strip() == expected, f"packaged CLI command failed: {args[0]}")
+
+
+def native(binaries, root, suffix):
+    for name, data in binaries.items():
+        path = root / name
+        path.write_bytes(data)
+        path.chmod(0o755)
+    redis, native_port = free_port(), free_port()
+    while redis == native_port:
+        native_port = free_port()
+    env = {k:v for k,v in os.environ.items() if not k.startswith("RIVET_")}
+    env.update(RIVET_REDIS_BIND=f"127.0.0.1:{redis}",RIVET_NATIVE_BIND=f"127.0.0.1:{native_port}")
+    with (root / "server.log").open("w+b") as log:
+        process = subprocess.Popen([root / ("rivet-server"+suffix)], env=env, cwd=root, stdout=log, stderr=log)
+        try:
+            smoke([root / ("rivet-cli"+suffix), "--addr", f"127.0.0.1:{native_port}"], lambda: process.poll() is None,env)
+        finally:
+            if process.poll() is None:
+                process.terminate()
+            process.wait(20)
+
+
+def oci(archive, linux, revision, temporary, podman):
+    with tarfile.open(archive) as outer:
+        index = json.load(outer.extractfile("index.json"))
+        check(len(index["manifests"]) == 1, "expected one image manifest")
+        ref = index["manifests"][0]
+        def read(desc):
+            content = outer.extractfile("blobs/" + desc["digest"].replace(":","/")).read()
+            check(len(content) == desc["size"] and desc["digest"] == "sha256:"+digest(content), "bad OCI descriptor")
+            return content
+        manifest = json.loads(read(ref))
+        config = json.loads(read(manifest["config"]))
+        check(config["architecture"] == "amd64" and config["os"] == "linux", "unexpected OCI target")
+        check(config["config"]["User"] == "65532:65532" and config["config"]["Entrypoint"] == ["/usr/bin/rivet-server"],
+              "unexpected OCI runtime configuration")
+        check(config["config"]["Labels"]["org.opencontainers.image.revision"] == revision, "OCI revision mismatch")
+        layer = gzip.decompress(read(manifest["layers"][0]))
+        check(config["rootfs"]["diff_ids"] == ["sha256:"+digest(layer)], "bad uncompressed OCI layer")
+        with tarfile.open(fileobj=io.BytesIO(layer)) as filesystem:
+            for name,data in linux.items():
+                check(filesystem.extractfile("usr/bin/"+name).read() == data, f"Linux and OCI binaries differ: {name}")
+            check(not any(n.startswith(("lib/","lib64/","usr/lib/")) for n in filesystem.getnames()), "expected a scratch image")
+        if not podman:
+            return
+        token = uuid.uuid4().hex
+        name, tag = "rivet-release-"+token, "localhost/rivet-release-smoke:"+token
+        ref["annotations"]["org.opencontainers.image.ref.name"] = tag
+        disposable = temporary / "local-image.tar"
+        with tarfile.open(disposable, "w") as out:
+            for member in outer:
+                if member.name == "index.json":
+                    content = json.dumps(index).encode()
+                    member.size = len(content)
+                    out.addfile(member,io.BytesIO(content))
+                elif member.isfile():
+                    out.addfile(member,outer.extractfile(member))
+    with contextlib.ExitStack() as cleanup:
+        def remove(*args):
+            subprocess.run([podman,*args],capture_output=True,timeout=30)
+        subprocess.run([podman,"load","-i",disposable],check=True,timeout=180)
+        cleanup.callback(remove,"image","rm",tag)
+        subprocess.run([podman,"run","--detach","--pull=never","--read-only","--cap-drop=ALL",
+                        "--security-opt=no-new-privileges","--name",name,tag],check=True,timeout=45)
+        cleanup.callback(remove,"rm","--force",name)
+        smoke([podman,"exec",name,"/usr/bin/rivet-cli"],lambda: True)
+
+
+def verify(directory, podman):
+    sums, = directory.glob("rivet-*-SHA256SUMS")
+    prefix = sums.name.removesuffix("-SHA256SUMS")
+    contents = dict()
+    for line in sums.read_text(encoding="ascii").splitlines():
+        sha, name = line.split("  ")
+        check(Path(name).name == name and name not in contents, "unsafe or duplicate checksum entry")
+        contents[name] = sha
+    expected = {prefix+s for s in ("-source.zip","-windows-x64.zip","-linux-amd64.tar.gz","-linux-amd64.oci.tar")}
+    check(set(contents) == expected, "incomplete release checksums")
+    for name, sha in contents.items():
+        check(digest((directory/name).read_bytes()) == sha, f"checksum mismatch: {name}")
+    revision = source_revision(directory/(prefix+"-source.zip"))
+    required = {"deploy/windows/Install-RivetService.ps1","deploy/kubernetes/crd.yaml","deploy/rivet.container",
+                "tools/upgrade.py","tools/cdc.py","bindings/python/rivet.py","gateway/server.py","ha/regions.py"}
+    with zipfile.ZipFile(directory/(prefix+"-windows-x64.zip")) as archive:
+        check(required <= set(archive.namelist()), "missing Windows runtime assets")
+        check(archive.read("SOURCE-REVISION").decode().strip()==revision,"Windows revision mismatch")
+        windows = {name:archive.read(name) for name in ("rivet-server.exe","rivet-cli.exe")}
+    with tarfile.open(directory/(prefix+"-linux-amd64.tar.gz")) as archive:
+        check(required <= set(archive.getnames()), "missing Linux runtime assets")
+        check(archive.extractfile("SOURCE-REVISION").read().decode().strip()==revision,"Linux revision mismatch")
+        linux = {name:archive.extractfile(name).read() for name in ("rivet-server","rivet-cli")}
+    with tempfile.TemporaryDirectory() as folder:
+        temporary = Path(folder)
+        if platform.machine().lower() in ("x86_64","amd64"):
+            if os.name == "nt":
+                native(windows, temporary, ".exe")
+            elif platform.system() == "Linux":
+                native(linux, temporary, "")
+        oci(directory/(prefix+"-linux-amd64.oci.tar"),linux,revision,temporary,podman)
+    print(f"Verified release tree {revision}, four SHA-256 entries, binary distributions and OCI contents")
+
+
+if __name__ == "__main__":
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--out", type=Path, required=True)
+    p.add_argument("--podman", help="also launch the scratch image using this Podman executable")
+    args = p.parse_args()
+    verify(args.out, args.podman)
