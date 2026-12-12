@@ -73,6 +73,39 @@ impl Local {
         &self.state.epoch
     }
 
+    /// Avoid a worker handoff for bounded, resident reads. Any contention,
+    /// pending publication, disk access or possible expiry uses the worker.
+    pub(in crate::server) fn try_native_read(
+        &self,
+        user: &Bytes,
+        addr: SocketAddr,
+        epoch: &[u8],
+        items: &[Item],
+    ) -> Option<Result<Vec<Outcome>, Failure>> {
+        if self.state.nodes.len() > 16
+            || items.len() > 64
+            || items
+                .iter()
+                .any(|i| i.key.len() > 256 || i.op != kernel::Operation::Get)
+        {
+            return None;
+        }
+        let nodes = nodes(&self.state).ok()?;
+        let engines = nodes
+            .iter()
+            .map(|m| m.try_lock())
+            .collect::<Option<Engines>>()?;
+        if engines.iter().any(|e| {
+            e.dbs[0].has_expirations()
+                || e.dbs
+                    .iter()
+                    .any(|db| db.tier.is_some() || db.journal_dirty())
+        }) {
+            return None;
+        }
+        Some(self.native_locked(engines, None, user, addr, epoch, items))
+    }
+
     pub(in crate::server) fn native_batch(
         &self,
         client: u64,
@@ -84,7 +117,20 @@ impl Local {
         let unavailable = Failure::global(Fault::Unavailable);
         let nodes = nodes(&self.state).map_err(|_| unavailable)?;
         // The participant order is shared by migration, recovery and commits.
-        let mut engines: Engines = nodes.iter().map(|m| m.lock()).collect();
+        let engines = nodes.iter().map(|m| m.lock()).collect();
+        self.native_locked(engines, Some(client), user, addr, epoch, items)
+    }
+
+    fn native_locked(
+        &self,
+        mut engines: Engines<'_>,
+        writer: Option<u64>,
+        user: &Bytes,
+        addr: SocketAddr,
+        epoch: &[u8],
+        items: &[Item],
+    ) -> Result<Vec<Outcome>, Failure> {
+        let unavailable = Failure::global(Fault::Unavailable);
         if self.state.fault.load(Ordering::Acquire) {
             return Err(unavailable);
         }
@@ -129,8 +175,10 @@ impl Local {
             );
         }
         // Publish expirations first so the guards use the resulting feed cursor.
-        for e in &mut engines {
-            e.commit_journal().map_err(|_| unavailable)?;
+        if writer.is_some() {
+            for e in &mut engines {
+                e.commit_journal().map_err(|_| unavailable)?;
+            }
         }
         for (key, loc) in &mut locations {
             loc.revision = feed::key_revision(&engines[usize::from(loc.node)], key)
@@ -150,7 +198,7 @@ impl Local {
                 effects: view.effects,
                 ownership: None,
             };
-            engines[home].tracking_writer = Some(client);
+            engines[home].tracking_writer = Some(writer.ok_or(unavailable)?);
             let result = self.apply(&mut engines, decision);
             engines[home].tracking_writer = None;
             result.map_err(|e| match e {

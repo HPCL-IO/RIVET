@@ -196,6 +196,15 @@ def verify(exe):
         new0 = clients[0].execute_command("RVCLUSTER", "GET", keys[0])
         new2 = clients[0].execute_command("RVCLUSTER", "GET", keys[2])
         assert new0[1] == new2[1] > key2
+        with Typed(ports[4]) as native:
+            for count in (2, 64, 65):
+                reads = [item(1, keys[2 * (i % 2)], expected=new0[1]) for i in range(count)]
+                token, rows = native.request(coordinated(count, *reads, epoch=new0[0]))
+                assert token == new0[0]
+                assert rows == [(new0[1], 1, (new0, new2)[i % 2][2]) for i in range(count)]
+                reads[-1] = item(1, keys[2], expected=key2)
+                assert native.request(coordinated(count, *reads))[1] == (count - 1, 3)
+        assert clients[0].execute_command("RVCLUSTER", "CURSOR") == new0[:2]
         for client in clients:
             client.execute_command(
                 "ACL",

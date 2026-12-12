@@ -118,26 +118,35 @@ async fn execute(endpoint: &Endpoint, s: &mut NativeSession, request: Request) -
             let Some(local) = acquire(&endpoint.engine).await.cluster.clone() else {
                 return error(id, Fault::Unsupported);
             };
-            let user = s.user.clone();
-            let addr = s.addr;
-            let client = s.id;
-            let result = tokio::task::spawn_blocking(move || {
-                let result = local.native_batch(client, &user, addr, &epoch, &items);
-                let epoch = if matches!(
-                    result,
-                    Err(Failure {
-                        fault: Fault::Auth | Fault::Denied,
-                        ..
-                    })
-                ) {
-                    Bytes::new()
+            let result =
+                if let Some(result) = local.try_native_read(&s.user, s.addr, &epoch, &items) {
+                    result
                 } else {
-                    local.epoch().clone()
+                    let user = s.user.clone();
+                    let addr = s.addr;
+                    let client = s.id;
+                    let worker = local.clone();
+                    let Ok(result) = tokio::task::spawn_blocking(move || {
+                        worker.native_batch(client, &user, addr, &epoch, &items)
+                    })
+                    .await
+                    else {
+                        return error(id, Fault::Unavailable);
+                    };
+                    result
                 };
-                Response { id, epoch, result }
-            })
-            .await;
-            result.unwrap_or_else(|_| error(id, Fault::Unavailable))
+            let epoch = if matches!(
+                result,
+                Err(Failure {
+                    fault: Fault::Auth | Fault::Denied,
+                    ..
+                })
+            ) {
+                Bytes::new()
+            } else {
+                local.epoch().clone()
+            };
+            Response { id, epoch, result }
         }
         Command::Batch { epoch, items } => {
             if !s.authed {
