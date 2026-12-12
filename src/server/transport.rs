@@ -898,11 +898,29 @@ async fn connection(
                         }
                     };
                     (smallvec::smallvec![reply],None)
-                } else { loop {
+                } else { 'execute: loop {
                     let coordinated=cluster.as_ref().filter(|c|c.coordinated(&s,&r)).cloned();
                     let run_on_worker = coordinated.is_some() || (runs_lua(&r) && s.queue.is_none()) || (r.op == Op::Exec && s.queue.as_ref().is_some_and(|q| q.iter().any(runs_lua)));
                     let mut paused = {
-                        let mut engine = acquire(&db).await;
+                        let mut attempts = 0;
+                        let mut engine = loop {
+                            if let Some(engine) = db.try_lock() { break engine; }
+                            if s.authed && control.0.busy() {
+                                break 'execute (smallvec::smallvec![match control.1.check(&s.user, r.op, &r.args, "toplevel", s.addr) {
+                                    Err(reason) => {
+                                        let _ = control.1.audit(&s,r.op,&r.args,"denied");
+                                        Reply::Error(reason)
+                                    }
+                                    Ok(()) => Reply::error("BUSY RIVET is busy running a script."),
+                                }], None);
+                            }
+                            if attempts < 4 {
+                                attempts += 1;
+                                tokio::task::yield_now().await;
+                            } else {
+                                time::sleep(Duration::from_millis(1)).await;
+                            }
+                        };
                         match engine.pause_for(&s, &r) {
                             Some(paused) => Some(paused),
                             None if run_on_worker => None,

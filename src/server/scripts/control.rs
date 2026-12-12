@@ -4,7 +4,7 @@ use parking_lot::Mutex;
 use std::{
     sync::{
         Arc,
-        atomic::{AtomicU8, Ordering},
+        atomic::{AtomicU8, AtomicU64, Ordering},
     },
     time::Instant,
 };
@@ -24,6 +24,7 @@ struct Job {
 #[derive(Default)]
 pub(in crate::server) struct Running {
     job: Mutex<Option<Job>>,
+    threshold_ms: AtomicU64,
     catalog_counts: Mutex<(usize, usize)>,
 }
 
@@ -33,6 +34,18 @@ pub(super) struct Execution<'a> {
 }
 
 impl Running {
+    pub(in crate::server) fn set_threshold(&self, ms: u64) {
+        self.threshold_ms.store(ms, Ordering::Relaxed);
+    }
+    pub(in crate::server) fn busy(&self) -> bool {
+        let threshold = self.threshold_ms.load(Ordering::Relaxed);
+        threshold != 0
+            && self
+                .job
+                .lock()
+                .as_ref()
+                .is_some_and(|j| j.start.elapsed().as_millis() >= u128::from(threshold))
+    }
     pub(super) fn start(&self, op: Op, args: &[Bytes]) -> Execution<'_> {
         let state = Arc::new(AtomicU8::new(CLEAN));
         *self.job.lock() = Some(Job {

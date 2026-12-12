@@ -9,12 +9,16 @@ use mlua::{Function, MultiValue, Value};
 use std::{
     cell::RefCell,
     collections::{BTreeMap, BTreeSet},
-    sync::Arc,
+    sync::{
+        Arc,
+        atomic::{AtomicU64, Ordering},
+    },
 };
 mod dump;
 
 pub(super) const CATALOG_DB: usize = 16;
-const MAX_LIBRARIES: usize = 128;
+const MAX_LIBRARIES: usize = 4096;
+const MAX_CATALOG_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_CODE: usize = 8 * 1024 * 1024;
 
 fn name(s: &[u8]) -> mlua::Result<String> {
@@ -42,10 +46,14 @@ impl Registered {
         let (n, callback) = match args.as_slice() {
             [n, callback] => {
                 let Value::String(n) = n else {
-                    return Err(error("first argument to redis.register_function must be a string"));
+                    return Err(error(
+                        "first argument to redis.register_function must be a string",
+                    ));
                 };
                 let Value::Function(callback) = callback else {
-                    return Err(error("second argument to redis.register_function must be a function"));
+                    return Err(error(
+                        "second argument to redis.register_function must be a function",
+                    ));
                 };
                 (n.clone(), callback.clone())
             }
@@ -54,30 +62,40 @@ impl Registered {
                 let mut callback = None;
                 for entry in t.clone().pairs::<Value, Value>() {
                     let (Value::String(k), value) = entry? else {
-                        return Err(error("named argument key given to redis.register_function is not a string"));
+                        return Err(error(
+                            "named argument key given to redis.register_function is not a string",
+                        ));
                     };
                     match k.as_bytes().to_ascii_lowercase().as_slice() {
                         b"function_name" => {
                             let Value::String(text) = value else {
-                                return Err(error("function_name argument given to redis.register_function must be a string"));
+                                return Err(error(
+                                    "function_name argument given to redis.register_function must be a string",
+                                ));
                             };
                             name = Some(text);
                         }
                         b"callback" => {
                             let Value::Function(f) = value else {
-                                return Err(error("callback argument given to redis.register_function must be a function"));
+                                return Err(error(
+                                    "callback argument given to redis.register_function must be a function",
+                                ));
                             };
                             callback = Some(f);
                         }
                         b"description" => {
                             let Value::String(text) = value else {
-                                return Err(error("description argument given to redis.register_function must be a string"));
+                                return Err(error(
+                                    "description argument given to redis.register_function must be a string",
+                                ));
                             };
                             description = Some(Bytes::copy_from_slice(&text.as_bytes()));
                         }
                         b"flags" => {
                             let Value::Table(options) = value else {
-                                return Err(error("flags argument to redis.register_function must be a table representing function flags"));
+                                return Err(error(
+                                    "flags argument to redis.register_function must be a table representing function flags",
+                                ));
                             };
                             for flag in options.sequence_values::<Value>() {
                                 let Value::String(text) = flag? else {
@@ -88,16 +106,37 @@ impl Registered {
                                 flags.insert(flag);
                             }
                         }
-                        _ => return Err(error("unknown argument given to redis.register_function")),
+                        _ => {
+                            return Err(error("unknown argument given to redis.register_function"));
+                        }
                     }
                 }
-                (name.ok_or_else(|| error("redis.register_function must get a function name argument"))?,
-                 callback.ok_or_else(|| error("redis.register_function must get a callback argument"))?)
+                (
+                    name.ok_or_else(|| {
+                        error("redis.register_function must get a function name argument")
+                    })?,
+                    callback.ok_or_else(|| {
+                        error("redis.register_function must get a callback argument")
+                    })?,
+                )
             }
-            [_] => return Err(error("calling redis.register_function with a single argument is only applicable to Lua table")),
-            _ => return Err(error("wrong number of arguments to redis.register_function")),
+            [_] => {
+                return Err(error(
+                    "calling redis.register_function with a single argument is only applicable to Lua table",
+                ));
+            }
+            _ => {
+                return Err(error(
+                    "wrong number of arguments to redis.register_function",
+                ));
+            }
         };
-        Ok(Self { name: name(&n.as_bytes())?, callback, flags, description })
+        Ok(Self {
+            name: name(&n.as_bytes())?,
+            callback,
+            flags,
+            description,
+        })
     }
     fn info(&self) -> Reply {
         Reply::Map(vec![
@@ -136,22 +175,40 @@ impl Library {
         if !source.starts_with(b"#!") {
             return Err("ERR Missing library metadata".into());
         }
-        let end = source.iter().position(|b| *b == b'\n').ok_or("ERR Invalid library metadata")?;
-        let words = super::wire::split_arguments(source.slice(..end)).map_err(|_| "ERR Invalid library metadata")?;
+        let end = source
+            .iter()
+            .position(|b| *b == b'\n')
+            .ok_or("ERR Invalid library metadata")?;
+        let words = super::wire::split_arguments(source.slice(..end))
+            .map_err(|_| "ERR Invalid library metadata")?;
         let (engine, metadata) = words.split_first().ok_or("ERR Invalid library metadata")?;
         let mut library_name = None;
         for word in metadata {
-            if !word.get(..5).is_some_and(|s| s.eq_ignore_ascii_case(b"name=")) {
-                return Err(format!("ERR Invalid metadata value given: {}", String::from_utf8_lossy(word)));
+            if !word
+                .get(..5)
+                .is_some_and(|s| s.eq_ignore_ascii_case(b"name="))
+            {
+                return Err(format!(
+                    "ERR Invalid metadata value given: {}",
+                    String::from_utf8_lossy(word)
+                ));
             }
             if library_name.replace(&word[5..]).is_some() {
-                return Err("ERR Invalid metadata value, name argument was given multiple times".into());
+                return Err(
+                    "ERR Invalid metadata value, name argument was given multiple times".into(),
+                );
             }
         }
-        let n = name(library_name.ok_or("ERR Library name was not given")?).map_err(|e| format!("ERR {e}"))?;
-        let engine = engine.strip_prefix(b"#!").ok_or("ERR Invalid library metadata")?;
+        let n = name(library_name.ok_or("ERR Library name was not given")?)
+            .map_err(|e| format!("ERR {e}"))?;
+        let engine = engine
+            .strip_prefix(b"#!")
+            .ok_or("ERR Invalid library metadata")?;
         if !engine.eq_ignore_ascii_case(b"lua") {
-            return Err(format!("ERR Engine '{}' not found", String::from_utf8_lossy(engine)));
+            return Err(format!(
+                "ERR Engine '{}' not found",
+                String::from_utf8_lossy(engine)
+            ));
         }
         let vm = Vm::new().map_err(|e| format!("ERR {e}"))?;
         let chunk = vm
@@ -168,7 +225,9 @@ impl Library {
                         let mut map = functions.borrow_mut();
                         let name = f.name.to_ascii_lowercase();
                         if map.contains_key(&name) {
-                            return Err(mlua::Error::runtime("Function already exists in the library"));
+                            return Err(mlua::Error::runtime(
+                                "Function already exists in the library",
+                            ));
                         }
                         if map.len() >= 4096 {
                             return Err(mlua::Error::runtime("function limit reached"));
@@ -177,7 +236,7 @@ impl Library {
                         Ok(())
                     })?,
                 )?;
-                vm.globals.raw_set("redis", api)?;
+                vm.globals.raw_set("redis", vm.readonly(api, true)?)?;
                 chunk.call::<()>(())
             })
             .map_err(|e| format!("ERR Error registering functions: {e}"))?;
@@ -217,6 +276,9 @@ impl Library {
 #[derive(Default, Clone)]
 pub(super) struct Catalog(BTreeMap<String, Arc<Library>>);
 impl Catalog {
+    pub(super) fn vm_bytes(&self) -> usize {
+        self.0.values().map(|l| l.vm.lua.used_memory()).sum()
+    }
     pub fn memory_bytes(&self) -> u64 {
         self.0
             .values()
@@ -249,11 +311,13 @@ impl Catalog {
             return Err(format!("ERR Library '{}' already exists", lib.name));
         }
         let mut size = lib.source.len();
+        let mut vm_bytes = lib.vm.lua.used_memory() as u64;
         for (name, existing) in &self.0 {
             if *name == key {
                 continue;
             }
             size += existing.source.len();
+            vm_bytes = vm_bytes.saturating_add(existing.vm.lua.used_memory() as u64);
             if let Some(collision) = lib
                 .functions
                 .keys()
@@ -262,11 +326,21 @@ impl Catalog {
                 return Err(format!("ERR Function {collision} already exists"));
             }
         }
-        if size > MAX_CODE || self.0.len() >= MAX_LIBRARIES && !self.0.contains_key(&key) {
+        if size > MAX_CODE
+            || vm_bytes.saturating_add(size as u64) > MAX_CATALOG_BYTES
+            || self.0.len() >= MAX_LIBRARIES && !self.0.contains_key(&key)
+        {
             return Err("ERR library limit reached".into());
         }
         self.0.insert(key, lib);
         Ok(())
+    }
+    pub(super) fn flags(&self, name: &[u8]) -> Option<&BTreeSet<String>> {
+        let name = std::str::from_utf8(name).ok()?.to_ascii_lowercase();
+        self.0
+            .values()
+            .find_map(|lib| lib.functions.get(&name))
+            .map(|f| &f.flags)
     }
     pub fn invoke(&self, mut call: Call<'_>) -> Result<Reply, String> {
         let key = name(&call.argv[0])
@@ -290,8 +364,73 @@ impl Catalog {
     }
 }
 
+#[derive(Default)]
+pub(super) struct Released {
+    pending: AtomicU64,
+    bytes: AtomicU64,
+    completed: AtomicU64,
+}
+
+impl Released {
+    pub(super) fn retained_bytes(&self) -> u64 {
+        self.bytes.load(Ordering::Acquire)
+    }
+    pub(super) fn counters(&self) -> (u64, u64) {
+        (
+            self.pending.load(Ordering::Relaxed),
+            self.completed.load(Ordering::Relaxed),
+        )
+    }
+    pub(super) fn reset_stats(&self) {
+        self.completed.store(0, Ordering::Relaxed);
+    }
+    fn defer(self: &Arc<Self>, catalog: Catalog) {
+        let weight = 1 + catalog.0.len() as u64;
+        if weight < 64
+            || self
+                .pending
+                .compare_exchange(0, weight, Ordering::AcqRel, Ordering::Relaxed)
+                .is_err()
+        {
+            return;
+        }
+        self.bytes.store(catalog.memory_bytes(), Ordering::Release);
+        let metrics = self.clone();
+        if std::thread::Builder::new()
+            .name("function-cleanup".into())
+            .spawn(move || {
+                drop(catalog);
+                metrics.completed.fetch_add(weight, Ordering::Relaxed);
+                metrics.bytes.store(0, Ordering::Release);
+                metrics.pending.store(0, Ordering::Release);
+            })
+            .is_err()
+        {
+            self.bytes.store(0, Ordering::Release);
+            self.pending.store(0, Ordering::Release);
+        }
+    }
+}
+
 impl Engine {
+    fn catalog_headroom(&self) -> u64 {
+        MAX_CATALOG_BYTES.saturating_sub(self.released_functions.retained_bytes())
+    }
+    pub(super) fn script_headroom(&self) -> u64 {
+        self.catalog_headroom()
+            .saturating_sub(self.functions.memory_bytes())
+    }
     fn install_catalog(&mut self, next: Catalog) -> Result<(), String> {
+        let previous = self.functions.memory_bytes();
+        let size = next.memory_bytes();
+        let limit = self.admin.memory_limit().0;
+        if limit > 0 && size > previous && self.live_bytes().saturating_add(size - previous) > limit
+        {
+            return Err("OOM command not allowed when used memory exceeds maxmemory".into());
+        }
+        if size > self.catalog_headroom() {
+            return Err("OOM function catalog exceeds its memory budget".into());
+        }
         if let Some(free) = self.tenant_remaining()
             && next.memory_bytes() > free.saturating_add(self.functions.memory_bytes())
         {
@@ -347,8 +486,17 @@ impl Engine {
                         || opts.len() == 1
                             && (eq(&opts[0], b"SYNC") || eq(&opts[0], b"ASYNC"))) =>
             {
+                let old = (opts.first().is_some_and(|opt| eq(opt, b"ASYNC"))
+                    && self.functions.0.len() >= 64)
+                    .then(|| self.functions.clone());
                 self.install_catalog(Catalog::default())?;
+                if let Some(catalog) = old {
+                    self.released_functions.defer(catalog);
+                }
                 Ok(Reply::ok())
+            }
+            [cmd, ..] if eq(cmd, b"FLUSH") => {
+                Err("ERR FUNCTION FLUSH only supports SYNC|ASYNC".into())
             }
             [cmd] if eq(cmd, b"DUMP") => Ok(Reply::Bulk(dump::encode(
                 self.functions.0.values().map(|l| &l.source),
@@ -357,7 +505,7 @@ impl Engine {
                 let mode = match opts {
                     [] => b"APPEND".as_slice(),
                     [opt] => opt.as_ref(),
-                    _ => return Err("ERR syntax error".into()),
+                    _ => return Err("ERR unknown subcommand or wrong number of arguments for 'restore'. Try FUNCTION HELP.".into()),
                 };
                 let flush = eq(mode, b"FLUSH");
                 let replace = eq(mode, b"REPLACE");
@@ -377,6 +525,9 @@ impl Engine {
                     next.0.retain(|name, _| !incoming.0.contains_key(name));
                 }
                 for (_, lib) in incoming.0 {
+                    if next.0.contains_key(&lib.name) {
+                        return Err(format!("ERR Library {} already exists", lib.name));
+                    }
                     next.insert(lib, false)?;
                 }
                 self.install_catalog(next)?;
@@ -396,7 +547,10 @@ impl Engine {
                     } else if eq(opt, b"WITHCODE") && !code {
                         code = true;
                     } else {
-                        return Err(format!("ERR Unknown argument {}", String::from_utf8_lossy(opt)));
+                        return Err(format!(
+                            "ERR Unknown argument {}",
+                            String::from_utf8_lossy(opt)
+                        ));
                     }
                 }
                 Ok(Reply::Array(

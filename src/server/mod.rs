@@ -64,6 +64,7 @@ struct Engine {
     cluster_log: cluster::History,
     dbs: Vec<Db>,
     functions: functions::Catalog,
+    released_functions: Arc<functions::Released>,
     extensions: extensions::Extensions,
     wasm: wasm::Runtime,
     trigger_heads: [u64; 16],
@@ -146,6 +147,7 @@ impl Engine {
             cluster: None,
             cluster_log: Default::default(),
             functions: Default::default(),
+            released_functions: Default::default(),
             extensions: cfg.extensions.clone(),
             wasm: wasm::Runtime::new()?,
             trigger_heads: [0; 16],
@@ -229,6 +231,7 @@ impl Engine {
         search::rebuild(&mut e.dbs, definitions);
         e.reset_trigger_heads();
         e.functions.publish_counts(&e.running);
+        e.running.set_threshold(e.admin.script_busy_ms());
         e.track_memory(e.admin.memory_limit().0 > 0);
         e.update_notifications();
         e.saved_changes = e.total_changes();
@@ -282,12 +285,33 @@ impl Engine {
                 Op::Eval | Op::Evalsha | Op::EvalRo | Op::EvalshaRo | Op::Fcall | Op::FcallRo
             );
         if capture {
-            self.dbs[s.db].script_reads = Some(Default::default());
+            for db in &mut self.dbs[..functions::CATALOG_DB] {
+                db.script_reads = Some(Default::default());
+            }
         }
         let selected = s.db;
         let previous_no_touch = self.dbs[selected].no_touch;
         self.dbs[selected].no_touch = s.no_touch;
-        let reply = if self.admin.memory_limit().0 > 0
+        let limit = self.admin.memory_limit().0;
+        let mut allow_oom = false;
+        if limit > 0
+            && matches!(r.op, Op::Fcall | Op::FcallRo)
+            && let Some(flags) = self.functions.flags(&r.args[0])
+        {
+            allow_oom = self.tenant_rate.is_none() && flags.contains("allow-oom");
+        }
+        let deny_oom = limit > 0
+            && matches!(r.op, Op::Fcall | Op::FcallRo)
+            && !allow_oom
+            && self
+                .functions
+                .flags(&r.args[0])
+                .is_some_and(|flags| !flags.contains("no-writes"))
+            && self.live_bytes() > limit;
+        let reply = if deny_oom {
+            Reply::error("OOM command not allowed when used memory exceeds maxmemory")
+        } else if limit > 0
+            && !allow_oom
             && !self.dbs[s.db].in_transaction()
             && transactions::data_command(r.op)
             && !read_only(r.op)
@@ -305,7 +329,13 @@ impl Engine {
         if self.tracking.enabled() {
             self.invalidate_reads(Some(s.id));
             let reads = if capture {
-                self.dbs[s.db].script_reads.take()
+                Some(
+                    self.dbs[..functions::CATALOG_DB]
+                        .iter_mut()
+                        .filter_map(|db| db.script_reads.take())
+                        .flatten()
+                        .collect(),
+                )
             } else {
                 None
             };
@@ -638,7 +668,9 @@ impl Engine {
             Eval | Evalsha | EvalRo | EvalshaRo | Fcall | FcallRo => {
                 let n = match integer(&a[1]) {
                     Ok(n) => n,
-                    Err(_) if matches!(r.op, Fcall | FcallRo) => return Reply::error("ERR Bad number of keys provided"),
+                    Err(_) if matches!(r.op, Fcall | FcallRo) => {
+                        return Reply::error("ERR Bad number of keys provided");
+                    }
                     Err(e) => return Reply::error(e),
                 };
                 if n < 0 {
@@ -657,10 +689,15 @@ impl Engine {
                     }
                     _ => match self.scripts.get(a[0].to_ascii_lowercase().as_slice()) {
                         Some(src) => Some(src.clone()),
-                        None => return Reply::error("NOSCRIPT No matching script. Please use EVAL."),
+                        None => {
+                            return Reply::error("NOSCRIPT No matching script. Please use EVAL.");
+                        }
                     },
                 };
-                let free = self.tenant_remaining();
+                let free = match (src.as_ref(), self.tenant_remaining()) {
+                    (None, free) => Some(free.unwrap_or(u64::MAX).min(self.script_headroom())),
+                    (_, free) => free,
+                };
                 let acknowledgements = scripts::Acknowledgements {
                     replicas: self.replication.count(s.last_replication, false),
                     durable: self.replication.count(s.last_replication, true),

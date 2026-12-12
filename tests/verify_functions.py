@@ -2,10 +2,12 @@
 import argparse
 import hashlib
 import os
+import socket
 import tempfile
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from contextlib import contextmanager
 
 import redis
 
@@ -52,6 +54,13 @@ def client(rp, db=0):
 def exercise(db):
     cmd = db.execute_command
     assert db.eval("return _G", 0) == []
+    blob = bytes(range(256))
+    assert db.eval("return cmsgpack.unpack(cmsgpack.pack(ARGV[1]))", 0, blob) == blob
+    assert db.eval("local a=cjson.decode(ARGV[1]); return {a.name, a.list[2], cjson.decode(cjson.encode(a)).list[1]}", 0,
+                   '{"name":"binary","list":[11,22]}') == [b"binary", 22, 11]
+    assert db.eval("local s=cmsgpack.pack(1,2); local o,v=cmsgpack.unpack_one(s); local e,w=cmsgpack.unpack_one(s,o); return {o,v,e,w}", 0) == [1, 1, -1, 2]
+    expect_error(lambda: db.eval("return cmsgpack.unpack(ARGV[1])", 0, bytes([218, 1])), "MessagePack")
+
     assert db.eval("return _G.redis.call('PING')", 0) == b"PONG"
     expect_error(lambda: db.eval("_G.intruder=1", 0))
     assert db.eval("local t=setmetatable({}, {__index={answer=42}}); return {t.answer,rawget(t,'answer') or 0}", 0) == [42, 0]
@@ -145,8 +154,14 @@ def check(server, reference, root, journal):
         env.update(RIVET_JOURNAL=str(root / "functions.rvlog"), RIVET_FSYNC="always")
     else:
         env.update(RIVET_SNAPSHOT=str(root / "functions.rvdb"), RIVET_SNAPSHOT_SECONDS="600")
+    @contextmanager
     def start():
-        return process(server, [], env, root / "functions.log")
+        with process(server, [], env, root / "functions.log") as child:
+            def accepting():
+                with socket.create_connection(("127.0.0.1", rp), timeout=1):
+                    return True
+            wait_for(accepting, [child])
+            yield child
     with start() as child, client(rp) as db, client(rp, 15) as other:
         wait_for(db.ping, [child])
         rivet_dump = exercise(db)
@@ -156,6 +171,16 @@ def check(server, reference, root, journal):
                 for target, payload in [(db, redis_dump), (ref, rivet_dump)]:
                     target.execute_command("FUNCTION", "RESTORE", payload, "FLUSH")
                     assert target.fcall_ro("lookup", 1, "fixture", "arg") == [b"\xff\0", b"arg"]
+        choose = "redis.call('SELECT',ARGV[1]); return redis.call('SET',KEYS[1],ARGV[2])"
+        assert db.eval(choose, 1, "lua:db", 15, "cross") == b"OK"
+        assert db.get("lua:db") is None and other.get("lua:db") == b"cross"
+        assert db.eval_ro("redis.call('SELECT',ARGV[1]); return redis.call('GET',KEYS[1])", 1, "lua:db", 15) == b"cross"
+        expect_error(lambda: db.eval(choose, 1, "lua:internal", 16, "hidden"), "out of range")
+        db.execute_command("MULTI", "ROLLBACK")
+        db.execute_command("EVAL", choose, 1, "lua:db", 15, "discard")
+        db.execute_command("EVAL", "return redis.error_reply('rollback')", 0)
+        expect_error(lambda: db.execute_command("EXEC"), "rollback")
+        assert other.get("lua:db") == b"cross"
         expect_error(lambda: db.execute_command("SELECT", 16))
         assert b"db16" not in db.info("keyspace") and "db16" not in db.info("keyspace")
         other.set("fixture", "other")
@@ -174,6 +199,9 @@ def check(server, reference, root, journal):
         child.wait(5)
     with start() as child, client(rp) as db:
         wait_for(db.ping, [child])
+        with client(rp, 15) as other:
+            assert other.get("lua:db") == b"cross"
+        assert db.get("lua:db") is None
         assert db.get("selective") == (b"durable" if journal else b"live")
         assert db.get("discarded") is None
         assert db.fcall_ro("lookup", 1, "fixture", "recovered") == [b"\xff\0", b"recovered"]

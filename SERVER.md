@@ -160,7 +160,7 @@ redis.register_function{
 
 Call this function with `FCALL_RO available 1 inventory:42`. Both `FCALL` and `FCALL_RO` enforce the registered `no-writes` flag. `EVAL_RO` and `EVALSHA_RO` enforce the same restriction on scripts. An EVAL script that declares a shebang must include `flags=no-writes` for read-only execution.
 
-Snapshots and the effect journal keep the registered library sources. Startup runs each registration again. Store durable application state in database keys. `FUNCTION LOAD REPLACE` and `FUNCTION RESTORE` validate their entire input before replacing any library. Two-way library exchange was tested with Redis 8.0.4 and 8.10.5. The catalog accepts 128 libraries and 8 MiB of source in total.
+Snapshots and the effect journal keep the registered library sources. Startup runs each registration again. Store durable application state in database keys. `FUNCTION LOAD REPLACE` and `FUNCTION RESTORE` validate their entire input before replacing any library. Two-way library exchange was tested with Redis 8.0.4 and 8.10.5. The catalog accepts up to 4096 libraries and 8 MiB of source and accounts for source and Lua VM memory within a shared 64 MiB budget. Tenant memory quotas can lower this limit. Large asynchronous library flushes release their VMs in a background worker.
 
 Inspect a running call with `FUNCTION STATS` on a second established connection. Use `SCRIPT KILL` for EVAL or `FUNCTION KILL` for FCALL before its first write. A call that has already issued a write returns `UNKILLABLE` to the control connection and keeps its original deadline. `redis.set_repl` controls effect propagation per call. The AOF flag includes the effect in the journal. A full snapshot captures the live database.
 

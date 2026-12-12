@@ -247,17 +247,20 @@ impl Engine {
         })
     }
     pub(super) fn live_bytes(&self) -> u64 {
+        let scripts = self
+            .functions
+            .memory_bytes()
+            .saturating_add(self.released_functions.retained_bytes())
+            .saturating_add(self.script_bytes as u64);
         let metadata = if self.tenant_rate.is_some() {
-            self.functions
-                .memory_bytes()
-                .saturating_add(self.script_bytes as u64)
+            scripts
                 .saturating_add(self.dbs[super::wasm::PROGRAM_DB].bytes_used())
                 .saturating_add(
                     self.dbs[super::triggers::TRIGGER_DB].data.entries.len() as u64
                         * super::triggers::RESERVATION,
                 )
         } else {
-            0
+            scripts
         };
         self.dbs[..16]
             .iter()

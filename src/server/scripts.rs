@@ -5,6 +5,8 @@ use super::{
 use bytes::Bytes;
 use mlua::{ChunkMode, HookTriggers, Lua, LuaOptions, MultiValue, StdLib, Value, VmState};
 mod control;
+mod json;
+mod msgpack;
 use control::Execution;
 pub(super) use control::Running;
 use mlua::{Function, Table};
@@ -51,8 +53,7 @@ pub(super) struct Call<'a> {
     pub declared_only: bool,
 }
 
-fn time_limit(lua: &Lua, state: Option<Arc<AtomicU8>>) -> mlua::Result<()> {
-    let end = Instant::now() + Duration::from_millis(100);
+fn time_limit(lua: &Lua, state: Option<Arc<AtomicU8>>, end: Instant) -> mlua::Result<()> {
     lua.set_hook(
         HookTriggers::new().every_nth_instruction(1000),
         move |_, _| {
@@ -114,7 +115,7 @@ impl Vm {
         meta.raw_set(
             "__newindex",
             lua.create_function(|_, _: MultiValue| -> mlua::Result<()> {
-                Err(mlua::Error::runtime("attempt to modify a readonly global"))
+                Err(mlua::Error::runtime("Attempt to modify a readonly table"))
             })?,
         )?;
         meta.raw_set("__metatable", false)?;
@@ -128,8 +129,39 @@ impl Vm {
             .set_environment(self.env.clone())
             .into_function()
     }
+    pub(super) fn readonly(&self, table: Table, strict: bool) -> mlua::Result<Table> {
+        let proxy = self.lua.create_table()?;
+        let meta = self.lua.create_table()?;
+        meta.raw_set(
+            "__index",
+            self.lua
+                .create_function(move |_, (_, key): (Table, Value)| {
+                    let result = table.raw_get::<Value>(key.clone())?;
+                    if strict
+                        && result == Value::Nil
+                        && let Value::String(name) = key
+                    {
+                        return Err(mlua::Error::runtime(format!(
+                            "Script attempted to access nonexistent global variable '{}'",
+                            name.to_string_lossy()
+                        )));
+                    }
+                    Ok(result)
+                })?,
+        )?;
+        meta.raw_set(
+            "__newindex",
+            self.lua
+                .create_function(|_, _: MultiValue| -> mlua::Result<()> {
+                    Err(mlua::Error::runtime("Attempt to modify a readonly table"))
+                })?,
+        )?;
+        meta.raw_set("__metatable", false)?;
+        proxy.set_metatable(Some(meta))?;
+        Ok(proxy)
+    }
     pub fn load_api(&self) -> mlua::Result<Table> {
-        time_limit(&self.lua, None)?;
+        time_limit(&self.lua, None, Instant::now() + Duration::from_millis(100))?;
         let api = self.lua.create_table()?;
         api.set("REDIS_VERSION", "8.0.4")?;
         api.set("REDIS_VERSION_NUM", 0x80004)?;
@@ -184,9 +216,18 @@ impl Vm {
             "tonumber", "tostring", "type", "pairs", "ipairs", "next", "unpack", "select",
             "assert", "error", "table", "math", "string", "rawget", "rawequal",
         ] {
-            self.globals
-                .raw_set(name, self.lua.globals().raw_get::<Value>(name)?)?;
+            let value = match self.lua.globals().raw_get::<Value>(name)? {
+                Value::Table(t) => Value::Table(self.readonly(t, false)?),
+                other => other,
+            };
+            self.globals.raw_set(name, value)?;
         }
+        self.globals
+            .raw_set("cjson", self.readonly(json::library(&self.lua)?, false)?)?;
+        self.globals.raw_set(
+            "cmsgpack",
+            self.readonly(msgpack::library(&self.lua)?, false)?,
+        )?;
         let globals = self.globals.clone();
         let change = self.lua.globals().raw_get::<Function>("setmetatable")?;
         self.globals.raw_set(
@@ -207,7 +248,24 @@ impl Vm {
         let function = matches!(call.op, Op::Fcall | Op::FcallRo);
         let execution = call.running.start(call.op, call.argv);
         let api = self.load_api()?;
-        time_limit(&self.lua, Some(execution.state()))?;
+        let deadline = Instant::now() + Duration::from_millis(100);
+        time_limit(&self.lua, Some(execution.state()), deadline)?;
+        for method in ["pcall", "xpcall"] {
+            let protected = self.lua.globals().raw_get::<Function>(method)?;
+            let state = execution.state();
+            self.globals.raw_set(
+                method,
+                self.lua.create_function(move |_, args: MultiValue| {
+                    let values = protected.call::<MultiValue>(args)?;
+                    if Execution::killed(&state) || Instant::now() >= deadline {
+                        return Err(mlua::Error::runtime(
+                            "script time limit exceeded or script killed",
+                        ));
+                    }
+                    Ok(values)
+                })?,
+            )?;
+        }
         for (name, n) in [
             ("REPL_NONE", 0),
             ("REPL_AOF", 1),
@@ -342,7 +400,8 @@ impl Vm {
                                 to_lua(lua, Reply::error(e), resp3.get())
                             };
                         }
-                        let write = !super::read_only(op) && !matches!(op, Op::Select | Op::Wait | Op::Waitaof);
+                        let write = !super::read_only(op)
+                            && !matches!(op, Op::Select | Op::Wait | Op::Waitaof);
                         let result = if matches!(
                             op,
                             Op::Sync
@@ -388,19 +447,34 @@ impl Vm {
                                     .unwrap_or(Reply::Simple("PONG"))),
                                 Op::Echo => Ok(Reply::Bulk(args[0].clone())),
                                 Op::Wait => {
-                                    match (super::db::integer(&args[0]), super::db::integer(&args[1])) {
+                                    match (
+                                        super::db::integer(&args[0]),
+                                        super::db::integer(&args[1]),
+                                    ) {
                                         (Err(e), _) | (_, Err(e)) => Err(e),
                                         (Ok(n), _) if n < 0 => Err("ERR negative replica count"),
                                         (_, Ok(ms)) if ms < 0 => Err("ERR negative timeout"),
-                                        _ => Ok(Reply::Int(if changed.get() { 0 } else { call.acknowledgements.replicas })),
+                                        _ => Ok(Reply::Int(if changed.get() {
+                                            0
+                                        } else {
+                                            call.acknowledgements.replicas
+                                        })),
                                     }
                                 }
                                 Op::Waitaof => match super::Engine::wait_args(&args) {
                                     Err(e) => Err(e),
-                                    Ok((true, _, _)) if !call.acknowledgements.journal => Err("ERR WAITAOF requires an enabled local journal"),
+                                    Ok((true, _, _)) if !call.acknowledgements.journal => {
+                                        Err("ERR WAITAOF requires an enabled local journal")
+                                    }
                                     Ok(_) => Ok(Reply::Array(vec![
-                                        Reply::Int(i64::from(!changed.get() && call.acknowledgements.local)),
-                                        Reply::Int(if changed.get() { 0 } else { call.acknowledgements.durable }),
+                                        Reply::Int(i64::from(
+                                            !changed.get() && call.acknowledgements.local,
+                                        )),
+                                        Reply::Int(if changed.get() {
+                                            0
+                                        } else {
+                                            call.acknowledgements.durable
+                                        }),
                                     ])),
                                 },
                                 Op::Select => match super::db::integer(&args[0]) {
@@ -449,7 +523,7 @@ impl Vm {
                     )?;
                 }
             }
-            self.globals.raw_set("redis", api)?;
+            self.globals.raw_set("redis", self.readonly(api, false)?)?;
             let value = if function {
                 callback.call((keys, args))?
             } else {

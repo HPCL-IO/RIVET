@@ -26,6 +26,7 @@ struct Settings {
     slow_us: i64,
     slow_limit: usize,
     latency_ms: u64,
+    script_busy_ms: u64,
     latency_tracking: bool,
     notifications: String,
     stream_node_entries: usize,
@@ -46,6 +47,7 @@ impl Default for Settings {
             slow_us: 10000,
             slow_limit: 128,
             latency_ms: 0,
+            script_busy_ms: 5000,
             latency_tracking: true,
             notifications: String::new(),
             stream_node_entries: 100,
@@ -151,6 +153,8 @@ impl Settings {
             self.tracking_limit = usize::try_from(val).map_err(|_| SYNTAX)?;
         } else if eq(name, b"slowlog-max-len") {
             self.slow_limit = usize::try_from(val).map_err(|_| SYNTAX)?;
+        } else if eq(name, b"busy-reply-threshold") || eq(name, b"lua-time-limit") {
+            self.script_busy_ms = u64::try_from(val).map_err(|_| SYNTAX)?;
         } else if eq(name, b"latency-monitor-threshold") {
             self.latency_ms = u64::try_from(val).map_err(|_| SYNTAX)?;
         } else {
@@ -158,7 +162,7 @@ impl Settings {
         }
         Ok(())
     }
-    fn values(&self) -> [(&'static str, String); 21] {
+    fn values(&self) -> [(&'static str, String); 22] {
         [
             (
                 "save",
@@ -209,6 +213,7 @@ impl Settings {
             ("tracking-table-max-keys", self.tracking_limit.to_string()),
             ("slowlog-max-len", self.slow_limit.to_string()),
             ("latency-monitor-threshold", self.latency_ms.to_string()),
+            ("busy-reply-threshold", self.script_busy_ms.to_string()),
         ]
     }
     fn load(path: &Path, mut config: Self) -> io::Result<Self> {
@@ -359,6 +364,9 @@ impl Admin {
                 .borrow()
                 .is_some_and(|(until, _)| until > Instant::now())
         })
+    }
+    pub(super) fn script_busy_ms(&self) -> u64 {
+        self.settings.script_busy_ms
     }
     pub(super) fn memory_limit(&self) -> (u64, &'static str) {
         (self.settings.memory, self.settings.policy)
@@ -837,6 +845,7 @@ impl Engine {
                         self.admin.settings.collections.hash_entries.to_string(),
                     ),
                     ("databases", "16".into()),
+                    ("lua-time-limit", self.admin.script_busy_ms().to_string()),
                     ("port", self.admin.port.to_string()),
                     ("maxclients", self.max_clients.to_string()),
                     (
@@ -891,6 +900,7 @@ impl Engine {
                 self.track_memory(next.memory > 0);
                 self.admin.settings = next;
                 self.limit_tracking_table();
+                self.running.set_threshold(self.admin.script_busy_ms());
                 self.apply_zset_limits();
                 self.update_notifications();
                 Ok(Reply::ok())
@@ -899,6 +909,7 @@ impl Engine {
                 self.admin.commands = 0;
                 self.admin.stats.clear();
                 self.evicted_keys = 0;
+                self.released_functions.reset_stats();
                 self.total_connections = 0;
                 Ok(Reply::ok())
             }

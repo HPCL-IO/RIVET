@@ -74,7 +74,7 @@ impl Engine {
                     .data
                     .entries
                     .keys()
-                    .filter(|k| !restored.data.entries.contains_key(*k))
+                    .filter(|k| !restored.data.entries.contains_key(k))
                     .cloned()
                     .collect();
                 for key in remove {

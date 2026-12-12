@@ -33,10 +33,11 @@ impl Engine {
         }
         if include(b"memory") {
             let (limit, policy) = self.admin.memory_limit();
+            let (pending, freed) = self.released_functions.counters();
             write!(
                 out,
-                "# Memory\r\nused_memory:{}\r\nmaxmemory:{limit}\r\nmaxmemory_policy:{policy}\r\n",
-                self.live_bytes()
+                "# Memory\r\nused_memory:{}\r\nmaxmemory:{limit}\r\nmaxmemory_policy:{policy}\r\nused_memory_vm_functions:{}\r\nlazyfree_pending_objects:{pending}\r\nlazyfreed_objects:{freed}\r\n",
+                self.live_bytes(), self.functions.vm_bytes()
             )
             .unwrap();
         }

@@ -39,7 +39,12 @@ impl Engine {
                 Ok(Reply::ok())
             }
             [cmd] if eq(cmd, b"LOADAOF") => self.debug_loadaof(),
-            [cmd, rest @ ..] if eq(cmd, b"RELOAD") => self.debug_reload(rest),
+            [cmd, rest @ ..] if eq(cmd, b"RELOAD") => {
+                if self.replication.upstream.is_some() {
+                    return Err("READONLY You can't write against a read only replica.");
+                }
+                self.debug_reload(rest)
+            }
             [cmd, kind] if eq(cmd, b"PROTOCOL") => protocol(kind),
             [cmd, state] if eq(cmd, b"SET-ACTIVE-EXPIRE") => {
                 self.active_expire = match state.as_ref() {
