@@ -78,6 +78,9 @@ impl Engine {
     }
 
     fn journal_failure(&mut self, error: io::Error) -> io::Error {
+        if let Some(cluster) = &self.cluster {
+            cluster.halt();
+        }
         let message = format!("journal I/O failure: {error}");
         self.journal_error = Some(message.clone());
         io::Error::other(message)
@@ -86,6 +89,9 @@ impl Engine {
     pub(super) fn commit_journal(&mut self) -> io::Result<Option<u64>> {
         self.journal_ok()?;
         self.capture_triggers()?;
+        let cluster_write = self
+            .record_cluster_batch()
+            .map_err(|e| self.journal_failure(e))?;
         let now = self.now();
         let committed = if let Some(log) = self.journal.as_mut() {
             match log.append(&mut self.dbs, now) {
@@ -99,7 +105,9 @@ impl Engine {
         self.replication.wake();
         self.publish_invalidations(self.tracking_writer);
         self.publish_key_events();
-        self.record_cluster_batch();
+        if cluster_write {
+            self.sync_journal()?;
+        }
         Ok(committed)
     }
 

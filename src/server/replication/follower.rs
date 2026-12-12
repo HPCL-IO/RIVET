@@ -87,7 +87,7 @@ fn read_batch(source: impl Read) -> io::Result<Vec<Change>> {
             .with_limit(super::HISTORY_LIMIT as u64)
             .deserialize_from(&mut source)
             .map_err(io::Error::other)?;
-        if usize::from(change.db) > crate::server::triggers::TRIGGER_DB
+        if usize::from(change.db) == crate::server::cluster::RECEIPT_DB
             || (change.value.is_none() && change.expires.is_some())
         {
             return Err(io::Error::other("invalid replicated change"));
@@ -245,6 +245,12 @@ impl Connection {
         let link = engine.replication.upstream.as_ref().unwrap();
         if link.epoch != epoch || link.applied.checked_add(1) != Some(revision) {
             return Err(io::Error::other("gap in replication history"));
+        }
+        if changes
+            .iter()
+            .any(|change| usize::from(change.db) >= engine.dbs.len())
+        {
+            return Err(io::Error::other("unknown replicated database"));
         }
         let stage_catalog = |index: usize| {
             if !changes.iter().any(|c| usize::from(c.db) == index) {

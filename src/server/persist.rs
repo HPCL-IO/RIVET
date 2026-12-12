@@ -133,6 +133,13 @@ impl Snapshot {
         }
     }
 
+    pub(super) fn for_replication(engine: &Engine, now: i64) -> Self {
+        let mut snapshot = Self::capture(engine, now);
+        snapshot.dbs[super::cluster::RECEIPT_DB].entries.clear();
+        snapshot.dbs[super::cluster::RECEIPT_DB].deadlines.clear();
+        snapshot
+    }
+
     fn write(&self, path: &Path, replace: bool) -> io::Result<()> {
         let parent = parent(path);
         let mut tmp = tempfile::NamedTempFile::new_in(parent)?;

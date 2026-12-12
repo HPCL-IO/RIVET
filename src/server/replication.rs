@@ -155,6 +155,12 @@ impl Replication {
         let mut changed = false;
         self.revisions.resize(dbs.len(), 0);
         for (i, db) in dbs.iter_mut().enumerate() {
+            if i == super::cluster::RECEIPT_DB {
+                if let Some(keys) = &mut db.replica_keys {
+                    keys.clear();
+                }
+                continue;
+            }
             changed |= self.revisions[i] != db.data.revision;
             self.revisions[i] = db.data.revision;
             if let Some(keys) = &mut db.replica_keys {
@@ -459,7 +465,7 @@ impl Engine {
             Reply::Array(ancestors.into_iter().map(Reply::Bulk).collect()),
             feed.lineage.reply(),
         ]);
-        let snapshot = persist::Snapshot::capture(self, self.now());
+        let snapshot = persist::Snapshot::for_replication(self, self.now());
         s.replication_stream = Some(SessionTransfer {
             stream: Transfer::start(move |w| snapshot.write_rows(w))?,
         });
