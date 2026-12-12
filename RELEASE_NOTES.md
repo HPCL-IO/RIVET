@@ -1,4 +1,10 @@
-# RIVET 0.3.0-rc.3
+# RIVET 0.3.0-rc.4
+
+The native Rust client decodes replies straight into the destination buffers. Short RESP requests use checked word comparisons for case-insensitive command names and inline parsing for common field lengths. With bounded polling enabled, the server can read an immediately available continuation of an incomplete request before flushing a partial pipeline. It sends all completed replies even if the client waits before sending the rest. The default polling budget remains zero.
+
+[Native reply measurements](benches/NATIVE_CLIENT.md) · [Frame decoding](benches/PROFILING.md#short-resp-headers) · [TCP measurements on two routes](benches/RYZEN_RESPONSE_FRAMES.md) · [Fragmented request checks](tests/verify_fragmented.py)
+
+## Changes included from RC3
 
 The standalone server uses a keyed, copy-on-write page index. Short reads encode directly from stored bytes. Plain string writes transfer their input to the revision log, and newly inserted keys own their storage. In a keyspace larger than the history window, short values can reuse a private allocation across overwrites. Every accepted SET still receives a new revision.
 

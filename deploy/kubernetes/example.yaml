@@ -3,7 +3,7 @@ kind: RivetCluster
 metadata:
   name: orders
 spec:
-  image: rivet:0.3.0-rc.3
+  image: rivet:0.3.0-rc.4
   credentialsSecret: orders-auth
   replicas: 2
   storage: 10Gi
