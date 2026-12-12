@@ -479,6 +479,23 @@ fn drain_buffered(
     Buffered::More
 }
 
+async fn read_available(
+    stream: &mut (impl AsyncRead + Unpin),
+    input: &mut BytesMut,
+) -> io::Result<usize> {
+    input.reserve(8192);
+    let mut target = input.limit(8192);
+    let read = stream.read_buf(&mut target);
+    tokio::pin!(read);
+    std::future::poll_fn(|cx| {
+        std::task::Poll::Ready(match read.as_mut().poll(cx) {
+            std::task::Poll::Ready(result) => result,
+            std::task::Poll::Pending => Ok(0),
+        })
+    })
+    .await
+}
+
 async fn reject(
     stream: &mut (impl AsyncWrite + Unpin),
     native: bool,
@@ -795,13 +812,26 @@ async fn connection(
                 && !input.is_empty() && input.len() <= 65536
                 && cluster.is_none() && endpoint.name.is_none() && router.telemetry.is_none()
             {
-                for _ in 0..4 {
-                    let Some(mut engine) = db.try_lock() else { break };
-                    let buffered = drain_buffered(&mut engine, &mut s, &mut input, &mut output, native);
-                    drop(engine);
+                for pass in 0..4 {
+                    let buffered = {
+                        let Some(mut engine) = db.try_lock() else { break };
+                        drain_buffered(&mut engine, &mut s, &mut input, &mut output, native)
+                    };
                     match buffered {
                         Buffered::More => continue,
-                        Buffered::Done => {}
+                        Buffered::Done => {
+                            if !input.is_empty() && !output.is_empty() && output.len() < 65536
+                                && !s.quit && pass < 3 && input.len() < 8192
+                                && let Some(activity) = &client.activity
+                            {
+                                let extra = read_available(&mut stream, &mut input).await?;
+                                if extra > 0 {
+                                    previous_read = (previous_read + extra).min(8192);
+                                    activity.received();
+                                    continue;
+                                }
+                            }
+                        }
                         Buffered::Request(request) => first = Some(request),
                         Buffered::Replies(replies) => {
                             for reply in &replies {
@@ -1036,6 +1066,22 @@ mod tests {
         assert!(!activity.starts_burst(t + Duration::from_millis(2)));
         assert!(activity.starts_burst(t + Duration::from_micros(2100)));
         assert!(!activity.starts_burst(t + Duration::from_millis(3)));
+    }
+
+    #[tokio::test]
+    async fn partial_batch_only_appends_already_available_bytes() {
+        let (mut tx, mut rx) = tokio::io::duplex(16384);
+        let mut input = BytesMut::from(&b"tail"[..]);
+        assert_eq!(read_available(&mut rx, &mut input).await.unwrap(), 0);
+        assert_eq!(input.as_ref(), b"tail");
+        tx.write_all(&[0xa5; 8193]).await.unwrap();
+        assert_eq!(read_available(&mut rx, &mut input).await.unwrap(), 8192);
+        assert_eq!(&input[..4], b"tail");
+        assert_eq!(&input[4..], &[0xa5; 8192]);
+        drop(tx);
+        assert_eq!(read_available(&mut rx, &mut input).await.unwrap(), 1);
+        assert_eq!(read_available(&mut rx, &mut input).await.unwrap(), 0);
+        assert_eq!(&input[4..], &[0xa5; 8193]);
     }
 
     fn write_set(bytes: &mut BytesMut, native: bool, key: &[u8], value: &[u8]) {
