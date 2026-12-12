@@ -52,7 +52,7 @@ impl Db {
         Reply::Int(1)
     }
 
-    fn members(&mut self, key: &Bytes, now: i64) -> Result<Members<Bytes>> {
+    fn members(&mut self, key: &Bytes, now: i64) -> Result<Members> {
         self.expire_key(key, now);
         match self.get(key) {
             None => Ok(Members::new()),

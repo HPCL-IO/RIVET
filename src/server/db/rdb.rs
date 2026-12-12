@@ -1,6 +1,6 @@
 use super::{
-    ARITY, Db, Fields, Members, Object, Op, Reply, Result as CommandResult, SYNTAX, eq, integer,
-    sorted::SortedSet,
+    ARITY, Db, HashFields, Members, Object, Op, Reply, Result as CommandResult, SYNTAX, eq,
+    integer, sorted::SortedSet,
 };
 use crate::server::{Config, Engine, persist};
 use bytes::Bytes;
@@ -53,14 +53,14 @@ fn encode(out: &mut impl Write, key: &Bytes, value: &Object, full: bool) -> io::
         }
         Object::Set(set) => {
             write_len(out, set.len())?;
-            for item in set {
+            for item in set.iter() {
                 write_string(out, item)?;
             }
             Ok(())
         }
         Object::Hash(hash) => {
             write_len(out, hash.len())?;
-            for (field, value) in hash {
+            for (field, value) in hash.iter() {
                 write_string(out, field)?;
                 write_string(out, value)?;
             }
@@ -129,7 +129,7 @@ impl<R: Read> Reader<R> {
                         Ok(Object::Set(set))
                     }
                     4 => {
-                        let mut hash = Fields::new();
+                        let mut hash = HashFields::new();
                         for _ in 0..n {
                             let field = self.string()?;
                             if hash.insert(field, self.string()?).is_some() {

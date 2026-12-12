@@ -1,5 +1,7 @@
 use super::wire::{Op, Reply};
 mod bitmap;
+mod compact;
+use compact::{HashFields, Members};
 pub(super) mod data_commands;
 mod decimal;
 mod elements;
@@ -18,7 +20,7 @@ pub(super) mod stream;
 mod transaction;
 use crate::State;
 use bytes::Bytes;
-use imbl::{HashMap as Fields, HashSet as Members};
+use imbl::HashMap as Fields;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::sync::{
@@ -29,8 +31,8 @@ use std::sync::{
 #[derive(Clone, Serialize, Deserialize)]
 pub(super) enum Object {
     String(Bytes),
-    Hash(Fields<Bytes, Bytes>),
-    Set(Members<Bytes>),
+    Hash(HashFields),
+    Set(Members),
     List(imbl::Vector<Bytes>),
     Sorted(sorted::SortedSet),
     Stream(Box<stream::Stream>),
@@ -42,7 +44,9 @@ impl Object {
     pub(super) fn encoding(&self) -> &'static str {
         match self {
             Self::String(_) => "raw",
-            Self::Hash(_) | Self::HashWithExpiry(_) | Self::Set(_) => "hash-trie",
+            Self::Hash(h) => h.encoding(),
+            Self::HashWithExpiry(h) => h.values.encoding(),
+            Self::Set(s) => s.encoding(),
             Self::List(_) | Self::Sorted(_) => "vector",
             Self::Stream(_) => "tree",
             Self::Json(_) => "json",
