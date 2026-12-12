@@ -59,19 +59,31 @@ pub(super) fn size_limit(value: &[u8]) -> Result<u64, &'static str> {
 }
 
 impl Db {
-    pub(super) fn record_access(&mut self, key: &Bytes) {
-        if !self.observing || !self.data.entries.contains_key(key) {
+    pub(super) fn record_access(&mut self, key: &Bytes, stored: bool) {
+        if !self.observing {
             return;
         }
-        let access = self.heat.entry(key.clone()).or_insert_with(|| Access {
-            count: 0,
-            seen: self.sequence.wrapping_sub(1),
-            last: Instant::now(),
-        });
-        if access.seen != self.sequence {
-            access.count = access.count.saturating_add(1);
-            access.seen = self.sequence;
-            access.last = Instant::now();
+        let in_transaction = self.in_transaction();
+        match self.heat.get_mut(key) {
+            Some(access)
+                if access.seen != self.sequence
+                    && (stored || !in_transaction || self.data.entries.contains_key(key)) =>
+            {
+                access.count = access.count.saturating_add(1);
+                access.seen = self.sequence;
+                access.last = Instant::now();
+            }
+            None if stored || self.data.entries.contains_key(key) => {
+                self.heat.insert(
+                    key.clone(),
+                    Access {
+                        count: 1,
+                        seen: self.sequence,
+                        last: Instant::now(),
+                    },
+                );
+            }
+            _ => {}
         }
     }
 

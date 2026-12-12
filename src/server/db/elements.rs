@@ -72,12 +72,7 @@ impl Object {
 }
 
 impl Db {
-    pub(super) fn record_elements(
-        &mut self,
-        key: &Bytes,
-        after: Option<&Object>,
-        fields: Option<&[Bytes]>,
-    ) {
+    pub(super) fn trim_element_history(&mut self) {
         let revision = self.data.revision + 1;
         let floor = revision.saturating_sub(self.data.capacity as u64);
         while self
@@ -88,19 +83,20 @@ impl Db {
         {
             self.element_log.changes.pop_front();
         }
+    }
+    pub(super) fn record_elements(
+        &mut self,
+        key: &Bytes,
+        after: Option<&Object>,
+        fields: Option<&[Bytes]>,
+    ) {
+        let revision = self.data.revision + 1;
         let before = self.get(key);
         if before.zip(after).is_some_and(|(a, b)| a.same_elements(b)) {
             return;
         }
         let a_kind = before.map(Object::name);
         let b_kind = after.map(Object::name);
-        if ![a_kind, b_kind]
-            .into_iter()
-            .flatten()
-            .any(|kind| kind != "string")
-        {
-            return;
-        }
         let mut candidates = BTreeSet::new();
         if a_kind == b_kind
             && let Some(fields) = fields

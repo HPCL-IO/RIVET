@@ -14,6 +14,8 @@ pub(super) mod json;
 mod lcs;
 pub(super) mod list;
 mod listpack;
+#[cfg(test)]
+mod mutation_tests;
 pub(super) mod pop;
 pub(super) mod rdb;
 mod sample;
@@ -309,21 +311,27 @@ impl Db {
         }
     }
     fn set_deadline(&mut self, k: &Bytes, new: Option<i64>) {
-        if let Some(old) = self.deadlines.remove(k) {
-            self.due.remove(&(old, k.clone()));
+        if self.deadlines.is_empty() && new.is_none() {
+            return;
+        }
+        let old = self.deadlines.get(k).copied();
+        if old == new {
+            return;
+        }
+        if let Some(at) = old {
+            self.due.remove(&(at, k.clone()));
         }
         if let Some(at) = new {
             self.deadlines.insert(k.clone(), at);
             self.due.insert((at, k.clone()));
+        } else {
+            self.deadlines.remove(k);
         }
     }
     pub fn store(&mut self, k: &Bytes, v: Object, until: Option<i64>) {
         self.store_elements(k, v, until, None);
     }
     fn index_search(&mut self, k: &Bytes, v: Option<&Object>) {
-        if self.searches.is_empty() {
-            return;
-        }
         let names: Vec<_> = self.searches.keys().cloned().collect();
         for name in names {
             self.searches.get_mut(&name).unwrap().update(k, v)
@@ -365,28 +373,7 @@ impl Db {
                 _ => {}
             }
         }
-        if self.key_events.is_some() {
-            self.notice(k, Some(&v), until);
-        }
-        if !matches!(&v, Object::Series(_)) {
-            self.detach_series(k, None);
-        }
-        self.capture(k);
-        self.resize_key(k, Some(&v));
-        self.record_elements(k, Some(&v), fields);
-        self.index_series(k, Some(&v));
-        self.index_search(k, Some(&v));
-        if matches!(&v, Object::Crdt(_)) {
-            self.crdt_keys.insert(k.clone());
-        } else if matches!(self.get(k), Some(Object::Crdt(_))) {
-            self.crdt_keys.remove(k);
-        }
-        if let Some(old) = self.get(k).and_then(Object::first_field_deadline) {
-            self.field_due.remove(&(old, k.clone()));
-        }
-        if let Some(new) = v.first_field_deadline() {
-            self.field_due.insert((new, k.clone()));
-        }
+        self.prepare_change(k, Some(&v), until, fields);
         self.set_deadline(k, until);
         self.changed(k);
         for keys in [&mut self.journal_keys, &mut self.replica_keys]
@@ -406,7 +393,7 @@ impl Db {
         self.data
             .entries
             .insert(k.clone(), crate::Entry { revision, value: v });
-        self.record_access(k);
+        self.record_access(k, true);
     }
     fn update(&mut self, k: &Bytes, v: Object) {
         let ttl = self.deadlines.get(k).copied();
@@ -417,27 +404,68 @@ impl Db {
             .as_ref()
             .is_some_and(|keys| !keys.is_empty())
     }
-    pub(super) fn delete(&mut self, k: &Bytes) -> bool {
-        if self.key_events.is_some() {
-            self.notice(k, None, None);
-        }
-        self.detach_series(k, None);
-        self.resize_key(k, None);
-        if self.data.entries.contains_key(k) {
-            self.capture(k);
-            self.record_elements(k, None, None);
-            self.index_series(k, None);
-            self.index_search(k, None);
-        }
-        if let Some(old) = self.get(k).and_then(Object::first_field_deadline) {
-            self.field_due.remove(&(old, k.clone()));
-        }
-        if matches!(self.get(k), Some(Object::Crdt(_))) {
-            self.crdt_keys.remove(k);
-        }
-        if self.data.entries.remove(k).is_none() {
+    fn prepare_change(
+        &mut self,
+        k: &Bytes,
+        next: Option<&Object>,
+        until: Option<i64>,
+        fields: Option<&[Bytes]>,
+    ) -> bool {
+        let old = self.get(k);
+        if old.is_none() && next.is_none() {
             return false;
         }
+        let had_series = matches!(old, Some(Object::Series(_)));
+        let has_series = matches!(next, Some(Object::Series(_)));
+        let had_crdt = matches!(old, Some(Object::Crdt(_)));
+        let field_deadline = old.and_then(Object::first_field_deadline);
+        let strings_only = matches!(old, None | Some(Object::String(_)))
+            && matches!(next, None | Some(Object::String(_)));
+        let update_search = !self.searches.is_empty()
+            && [old, next].into_iter().flatten().any(|v| {
+                matches!(
+                    v,
+                    Object::Hash(_) | Object::HashWithExpiry(_) | Object::Json(_)
+                )
+            });
+
+        if self.key_events.is_some() {
+            self.notice(k, next, until);
+        }
+        if had_series && !has_series {
+            self.detach_series(k, None);
+        }
+        self.capture(k);
+        self.resize_key(k, next);
+        self.trim_element_history();
+        if strings_only {
+            return true;
+        }
+        self.record_elements(k, next, fields);
+        if had_series || has_series {
+            self.index_series(k, next);
+        }
+        if update_search {
+            self.index_search(k, next);
+        }
+        if matches!(next, Some(Object::Crdt(_))) {
+            self.crdt_keys.insert(k.clone());
+        } else if had_crdt {
+            self.crdt_keys.remove(k);
+        }
+        if let Some(old) = field_deadline {
+            self.field_due.remove(&(old, k.clone()));
+        }
+        if let Some(at) = next.and_then(Object::first_field_deadline) {
+            self.field_due.insert((at, k.clone()));
+        }
+        true
+    }
+    pub(super) fn delete(&mut self, k: &Bytes) -> bool {
+        if !self.prepare_change(k, None, None, None) {
+            return false;
+        }
+        self.data.entries.remove(k);
         if self.transaction.is_none() {
             self.heat.remove(k);
         }
@@ -460,10 +488,10 @@ impl Db {
         true
     }
     pub fn expire_key(&mut self, k: &Bytes, now: i64) {
-        self.record_access(k);
-        if self.deadlines.get(k).is_some_and(|d| *d <= now) {
+        self.record_access(k, false);
+        if !self.deadlines.is_empty() && self.deadlines.get(k).is_some_and(|d| *d <= now) {
             self.delete_because(k, super::notifications::Cause::Expired);
-        } else {
+        } else if self.field_due.first().is_some_and(|(at, _)| *at <= now) {
             self.expire_fields(k, now);
         }
     }
@@ -516,6 +544,12 @@ impl Db {
     }
     fn run_inner(&mut self, op: Op, a: &[Bytes], now: i64) -> Result<Reply> {
         use Op::*;
+        if op == Set && a.len() >= 2 {
+            if a.len() > 2 || !self.deadlines.is_empty() || !self.field_due.is_empty() {
+                self.expire_key(&a[0], now);
+            }
+            return self.set(a, now);
+        }
         if op == Rvcrdtpage {
             return self.crdt_page(a);
         }
@@ -645,7 +679,6 @@ impl Db {
                     optional(v)
                 })
             }
-            Set if a.len() >= 2 => self.set(a, now),
             Setnx | Getset if a.len() == 2 => {
                 if op == Setnx && self.get(&a[0]).is_some() {
                     return Ok(Reply::Int(0));
@@ -902,10 +935,14 @@ impl Db {
         if nx && xx || keep && ttl.is_some() {
             return Err(SYNTAX);
         }
-        let old = self.get(&a[0]);
         if expected.is_some_and(|n| n != self.key_revision(&a[0])) {
             return Ok(Reply::Null);
         }
+        let old = if get || nx || xx {
+            self.get(&a[0])
+        } else {
+            None
+        };
         let previous = if get {
             optional(string(old)?)
         } else {
@@ -918,7 +955,9 @@ impl Db {
             ttl = self.deadlines.get(&a[0]).copied();
         }
         self.store(&a[0], Object::string(a[1].clone()), ttl);
-        self.expire_key(&a[0], now);
+        if ttl.is_some_and(|at| at <= now) {
+            self.delete_because(&a[0], super::notifications::Cause::Expired);
+        }
         Ok(if get { previous } else { Reply::ok() })
     }
     fn hash(&mut self, op: Op, a: &[Bytes]) -> Result<Reply> {
