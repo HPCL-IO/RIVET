@@ -409,7 +409,8 @@ commands!(
     Ftsearch = "FT.SEARCH",
     Ftinfo = "FT.INFO",
     Ftlist = "FT._LIST",
-    Fttagvals = "FT.TAGVALS"
+    Fttagvals = "FT.TAGVALS",
+    Debug
 );
 #[derive(Clone, Debug)]
 pub struct Request {

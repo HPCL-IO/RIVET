@@ -56,7 +56,28 @@ pub(super) enum Object {
     Crdt(Box<crdt::Document>),
     Vector(Box<vector::VectorSet>),
 }
+// Cache decimal encodings lazily. Clones of these Bytes share one allocation.
+static SMALL_INTS: [std::sync::OnceLock<Bytes>; 10_000] =
+    [const { std::sync::OnceLock::new() }; 10_000];
+
 impl Object {
+    fn counter(n: i64) -> Self {
+        Self::string(match SMALL_INTS.get(n as usize) {
+            Some(slot) => slot.get_or_init(|| n.to_string().into()).clone(),
+            None => n.to_string().into(),
+        })
+    }
+    pub(super) fn refcount(&self) -> i64 {
+        if let Self::String(super::tier::Blob::Heap(value)) = self
+            && value.len() <= 4
+            && let Ok(n) = integer(value)
+            && let Some(shared) = SMALL_INTS.get(n as usize).and_then(|slot| slot.get())
+            && shared.as_ptr() == value.as_ptr()
+        {
+            return i32::MAX.into();
+        }
+        1
+    }
     pub(super) fn list(value: imbl::Vector<super::tier::Blob>) -> Self {
         Self::List(Arc::new(value))
     }
@@ -65,6 +86,12 @@ impl Object {
     }
     pub(super) fn encoding(&self) -> &'static str {
         match self {
+            Self::String(super::tier::Blob::Heap(value))
+                if value.len() <= 20 && integer(value).is_ok() =>
+            {
+                "int"
+            }
+            Self::String(super::tier::Blob::Heap(value)) if value.len() <= 44 => "embstr",
             Self::String(_) => "raw",
             Self::Hash(h) => h.encoding(),
             Self::HashWithExpiry(h) => h.values.encoding(),
@@ -907,7 +934,7 @@ impl Db {
                     n.checked_add(delta)
                 }
                 .ok_or(INTEGER)?;
-                self.update(&a[0], Object::string(next.to_string().into()));
+                self.update(&a[0], Object::counter(next));
                 Ok(Reply::Int(next))
             }
             Append if a.len() == 2 => {

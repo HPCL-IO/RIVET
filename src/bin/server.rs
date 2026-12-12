@@ -17,7 +17,14 @@ fn password(variable: &str, file: &str) -> io::Result<Option<bytes::Bytes>> {
 }
 
 fn config() -> io::Result<Config> {
-    let mut c = Config::default();
+    let mut c = Config {
+        enable_debug: match env::var("RIVET_ENABLE_DEBUG").as_deref() {
+            Ok("1") => true,
+            Ok("0") | Err(env::VarError::NotPresent) => false,
+            _ => return Err(io::Error::other("RIVET_ENABLE_DEBUG must be 0 or 1")),
+        },
+        ..Config::default()
+    };
     if let Ok(value) = env::var("RIVET_NETWORK_BACKEND") {
         c.uring_network = match value.as_str() {
             "tokio" => false,

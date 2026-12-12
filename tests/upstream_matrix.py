@@ -42,6 +42,7 @@ def execute(args, unit, reference):
             RIVET_REDIS_BIND=f"127.0.0.1:{rp}",
             RIVET_NATIVE_BIND=f"127.0.0.1:{np}",
             RIVET_SNAPSHOT=str(root / "state.rvt"),
+            RIVET_ENABLE_DEBUG="1",
         )
         start = (
             [

@@ -21,7 +21,7 @@ const OOM: &str = "OOM command not allowed when used memory exceeds maxmemory";
 pub(super) struct Access {
     count: u64,
     seen: u64,
-    last: Instant,
+    pub(super) last: Instant,
 }
 
 impl Access {
@@ -133,6 +133,23 @@ impl Db {
         now: i64,
     ) -> Result<Reply, &'static str> {
         use Op::*;
+        if matches!(a,[cmd] if eq(cmd,b"HELP")) {
+            let items: &[&str] = match op {
+                Memory => &[
+                    "MEMORY <subcommand> [<arg> ...]",
+                    "USAGE <key> [SAMPLES <count>]",
+                ],
+                ObjectInfo => &[
+                    "OBJECT <subcommand> [<arg> ...]",
+                    "ENCODING <key>",
+                    "FREQ <key>",
+                    "IDLETIME <key>",
+                    "REFCOUNT <key>",
+                ],
+                _ => return Err(SYNTAX),
+            };
+            return Ok(Reply::Array(items.iter().map(|s| Reply::text(s)).collect()));
+        }
         if matches!(op, Rvhotkeys | Rvbigkeys) {
             let n = usize::try_from(integer(&a[0])?)
                 .ok()
@@ -176,12 +193,19 @@ impl Db {
                     .map_or(Reply::Null, |v| Reply::Int(v as i64)))
             }
             ObjectInfo if rest.is_empty() => {
-                if !(eq(cmd, b"FREQ") || eq(cmd, b"IDLETIME") || eq(cmd, b"ENCODING")) {
+                if !(eq(cmd, b"FREQ")
+                    || eq(cmd, b"IDLETIME")
+                    || eq(cmd, b"ENCODING")
+                    || eq(cmd, b"REFCOUNT"))
+                {
                     return Err(SYNTAX);
                 }
                 let Some(entry) = self.data.entries.get(key) else {
                     return Ok(Reply::Null);
                 };
+                if eq(cmd, b"REFCOUNT") {
+                    return Ok(Reply::Int(entry.value.refcount()));
+                }
                 let access = self.data.entries.access(key);
                 if eq(cmd, b"FREQ") {
                     return Ok(Reply::Int(access.map_or(0, |v| v.count as i64)));

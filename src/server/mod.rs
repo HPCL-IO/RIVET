@@ -4,6 +4,7 @@ mod blocking;
 mod cluster;
 pub use cluster::{serve_cluster, serve_cluster_ready};
 mod db;
+mod debug;
 mod encryption;
 pub use db::rdb::{export_file as export_rdb, import_file as import_rdb};
 pub mod extensions;
@@ -56,6 +57,8 @@ use std::{
 pub use tls::ServerTls;
 pub use transport::{Config, serve, serve_ready, serve_with_tls};
 struct Engine {
+    debug_enabled: bool,
+    active_expire: bool,
     cluster: Option<cluster::Local>,
     cluster_log: cluster::History,
     dbs: Vec<Db>,
@@ -134,6 +137,8 @@ impl Engine {
         let mut nonce = [0u8; 16];
         getrandom::fill(&mut nonce).map_err(std::io::Error::other)?;
         let mut e = Self {
+            debug_enabled: cfg.enable_debug,
+            active_expire: true,
             cluster: None,
             cluster_log: Default::default(),
             functions: Default::default(),
@@ -325,6 +330,7 @@ impl Engine {
             ]),
             Auth => self.authenticate(s, a),
             Acl => self.acl_command(s, a).unwrap_or_else(Reply::Error),
+            Debug => self.debug_command(s.db, a, now).unwrap_or_else(Reply::error),
             Config => self.config_command(a).unwrap_or_else(Reply::error),
             Slowlog => self.admin.slowlog(a).unwrap_or_else(Reply::error),
             Latency => self.admin.latency(a).unwrap_or_else(Reply::error),
@@ -1039,7 +1045,7 @@ fn bounds(op: Op) -> (usize, usize) {
         Rvvalidate => (3, any),
         Rvcas => (5, any),
         Flushall => (0, 1),
-        Config | Slowlog | Latency => (1, any),
+        Config | Slowlog | Latency | Debug => (1, any),
         Xadd => (4, any),
         Xlen => (1, 1),
         Sort | SortRo => (1, any),
@@ -1135,7 +1141,7 @@ fn bounds(op: Op) -> (usize, usize) {
         Httl | Hpttl | Hexpiretime | Hpexpiretime | Hpersist | Hgetex | Hgetdel => (4, any),
         Info => (0, any),
         Rvbackup => (0, 3),
-        Memory | ObjectInfo => (2, any),
+        Memory | ObjectInfo => (1, any),
         Rvhotkeys | Rvbigkeys => (1, 1),
         Dump => (1, 1),
         Restore => (3, any),

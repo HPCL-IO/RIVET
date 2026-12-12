@@ -331,7 +331,8 @@ impl Vm {
                         let write = !super::read_only(op);
                         let result = if matches!(
                             op,
-                            Op::Flushdb
+                            Op::Debug
+                                | Op::Flushdb
                                 | Op::Rvchanges
                                 | Op::Rvsnapshot
                                 | Op::Script

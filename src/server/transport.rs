@@ -17,6 +17,7 @@ use tokio::{
 };
 #[derive(Clone)]
 pub struct Config {
+    pub enable_debug: bool,
     pub observability: super::Observability,
     pub tier_directory: Option<PathBuf>,
     pub tier_min_bytes: usize,
@@ -43,6 +44,7 @@ pub struct Config {
 impl Default for Config {
     fn default() -> Self {
         Self {
+            enable_debug: false,
             tier_directory: None,
             tier_min_bytes: 256 << 10,
             tier_hot_bytes: 16 << 20,
@@ -231,8 +233,10 @@ pub(super) async fn listen_router(
                     let Some(mut engine) = endpoint.engine.try_lock() else { continue };
                     engine.run_trigger()?;
                     let now = engine.now();
-                    for space in &mut engine.dbs {
-                        space.expire_due(now, 128);
+                    if engine.active_expire {
+                        for space in &mut engine.dbs {
+                            space.expire_due(now, 128);
+                        }
                     }
                     let completed = engine.wake_waiters(true, 0, now);
                     let revision = engine.commit_journal()?.unwrap_or(0);
