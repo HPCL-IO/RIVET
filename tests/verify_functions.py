@@ -51,6 +51,9 @@ def client(rp, db=0):
 
 def exercise(db):
     cmd = db.execute_command
+    assert db.eval("return _G", 0) == []
+    assert db.eval("return _G.redis.call('PING')", 0) == b"PONG"
+    expect_error(lambda: db.eval("_G.intruder=1", 0))
     cmd("FUNCTION", "FLUSH", "SYNC")
     assert db.function_load(LIBRARY) == b"Shelf"
     assert db.fcall("STORE", 1, "fixture", b"\xff\0") == b"OK"

@@ -69,7 +69,10 @@ impl Vm {
         let names = globals.clone();
         meta.raw_set(
             "__index",
-            lua.create_function(move |_, (_, name): (Table, mlua::String)| {
+            lua.create_function(move |_, (env, name): (Table, mlua::String)| {
+                if name.as_bytes().as_ref() == b"_G" {
+                    return Ok(Value::Table(env));
+                }
                 let value = names.raw_get::<Value>(name.clone())?;
                 if value == Value::Nil {
                     return Err(mlua::Error::runtime(format!(

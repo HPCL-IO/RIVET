@@ -20,7 +20,7 @@ def verify(executable):
         env = dict(os.environ, RIVET_REDIS_BIND=f"127.0.0.1:{rp}", RIVET_NATIVE_BIND=f"127.0.0.1:{np}",
                    RIVET_CONFIG=str(root / "server.conf"))
         with process(executable, [], env, root / "first.log") as child:
-            control = redis.Redis(port=rp, protocol=2, socket_timeout=4)
+            control = redis.Redis(port=rp, protocol=3, socket_timeout=4)
             wait_for(control.ping, [child])
             control.config_resetstat()
             control.set("histogram", "sample")
