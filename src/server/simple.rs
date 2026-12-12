@@ -62,14 +62,23 @@ impl Engine {
 
 impl SimpleStrings<'_> {
     pub(super) fn get(&mut self, key: &[u8]) -> Option<Reply> {
+        self.get_heap_string(key)
+            .map(|value| value.map_or(Reply::Null, |b| Reply::Bulk(b.clone())))
+    }
+
+    pub(super) fn get_heap_string(&mut self, key: &[u8]) -> Option<Option<&Bytes>> {
         if !self.engine.acl.unrestricted_default(&self.session.user) {
             return None;
         }
         let start = Instant::now();
-        let now = self.expiration_time(start);
-        let reply =
-            self.engine.dbs[self.session.db].get_borrowed(key, now.unwrap_or(self.engine.epoch))?;
-        Some(self.finish(Op::Get, &[key], start, now, reply))
+        let (now, seconds) = self.command_clock(start);
+        let value = self.engine.dbs[self.session.db].get_heap_string(key, now)?;
+        let finished =
+            self.engine
+                .admin
+                .finish_simple(self.session, Op::Get, &[key], start, seconds, false);
+        self.last_command = Some((Op::Get, finished));
+        Some(value)
     }
 
     pub(super) fn set(&mut self, args: &[Bytes; 2]) -> Option<Reply> {
@@ -77,54 +86,39 @@ impl SimpleStrings<'_> {
             return None;
         }
         let start = Instant::now();
-        let now = self.expiration_time(start);
+        let (now, seconds) = self.command_clock(start);
         let reply = self.engine.dbs[self.session.db]
-            .run(Op::Set, args, now.unwrap_or(self.engine.epoch))
+            .run(Op::Set, args, now)
             .unwrap_or_else(Reply::error);
-        Some(self.finish(Op::Set, &[&args[0], &args[1]], start, now, reply))
-    }
-
-    fn expiration_time(&self, start: Instant) -> Option<i64> {
-        self.has_expirations.then(|| {
-            self.engine.epoch + start.duration_since(self.engine.started).as_millis() as i64
-        })
-    }
-
-    fn finish(
-        &mut self,
-        op: Op,
-        args: &[&[u8]],
-        start: Instant,
-        now: Option<i64>,
-        reply: Reply,
-    ) -> Reply {
-        let epoch = self.engine.epoch;
-        let origin = self.engine.started;
         let finished = self.engine.admin.finish_simple(
             self.session,
-            op,
-            args,
+            Op::Set,
+            &[&args[0], &args[1]],
             start,
-            || {
-                now.unwrap_or_else(|| epoch + start.duration_since(origin).as_millis() as i64)
-                    / 1000
-            },
+            seconds,
             reply.error_message().is_some(),
         );
-        self.last_command = Some((op, finished));
-        if op == Op::Get {
-            return reply;
-        }
+        self.last_command = Some((Op::Set, finished));
         let previous = self.engine.replication.revision;
         if !self.engine.commit_local(self.session.db)
             && let Err(error) = self.engine.commit_journal()
         {
-            return Reply::Error(format!("MISCONF {error}"));
+            return Some(Reply::Error(format!("MISCONF {error}")));
         }
         if self.engine.replication.revision != previous {
             self.session.last_replication = self.engine.replication.revision;
         }
-        reply
+        Some(reply)
+    }
+
+    fn command_clock(&self, start: Instant) -> (i64, impl FnOnce() -> i64 + use<>) {
+        let epoch = self.engine.epoch;
+        let origin = self.engine.started;
+        let wall_time = move || epoch + start.duration_since(origin).as_millis() as i64;
+        let now = self.has_expirations.then(wall_time);
+        (now.unwrap_or(epoch), move || {
+            now.unwrap_or_else(wall_time) / 1000
+        })
     }
 }
 

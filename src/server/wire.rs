@@ -487,6 +487,19 @@ fn decimal(buf: &[u8], pos: &mut usize, prefix: u8) -> io::Result<Option<usize>>
             *pos += 5;
             return Ok(Some(((a - b'0') * 10 + (b - b'0')) as usize));
         }
+        [
+            a @ b'0'..=b'9',
+            b @ b'0'..=b'9',
+            c @ b'0'..=b'9',
+            b'\r',
+            b'\n',
+            ..,
+        ] => {
+            *pos += 6;
+            return Ok(Some(
+                usize::from(a - b'0') * 100 + usize::from(b - b'0') * 10 + usize::from(c - b'0'),
+            ));
+        }
         _ => {}
     }
     let Some(end) = body.iter().take(13).position(|b| *b == b'\r') else {
@@ -784,6 +797,16 @@ fn line(out: &mut Vec<u8>, marker: u8, n: i64) {
     } else if (10..100).contains(&n) {
         let n = n as u8;
         out.extend_from_slice(&[marker, b'0' + n / 10, b'0' + n % 10, b'\r', b'\n']);
+    } else if (100..1000).contains(&n) {
+        let n = n as u16;
+        out.extend_from_slice(&[
+            marker,
+            b'0' + (n / 100) as u8,
+            b'0' + (n / 10 % 10) as u8,
+            b'0' + (n % 10) as u8,
+            b'\r',
+            b'\n',
+        ]);
     } else {
         out.push(marker);
         out.extend_from_slice(itoa::Buffer::new().format(n).as_bytes());
@@ -797,7 +820,7 @@ fn native_bytes(out: &mut Vec<u8>, tag: u8, data: &[u8]) {
     out.extend_from_slice(data);
 }
 
-fn bulk(out: &mut Vec<u8>, format: Format, data: &[u8]) {
+pub(crate) fn bulk(out: &mut Vec<u8>, format: Format, data: &[u8]) {
     if format == Format::Native {
         native_bytes(out, 4, data);
     } else {

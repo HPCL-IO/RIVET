@@ -408,7 +408,7 @@ fn drain_buffered(
             let Ok(Some(frame)) = wire::string_frame(&input[read..], native) else {
                 break;
             };
-            let reply = if let Some(value) = frame.value {
+            if let Some(value) = frame.value {
                 consume(input, read);
                 read = 0;
                 let args = wire::take_string_pair(input, frame.end, frame.key, value);
@@ -419,21 +419,26 @@ fn drain_buffered(
                         args: smallvec::smallvec![key, value],
                     });
                 };
-                reply
+                if !small_reply(&reply) {
+                    return Buffered::Replies(smallvec::smallvec![reply]);
+                }
+                wire::encode(&reply, format, output);
             } else {
-                let Some(reply) = strings.get(&input[read + frame.key.start..read + frame.key.end])
-                else {
+                let key = &input[read + frame.key.start..read + frame.key.end];
+                let Some(value) = strings.get_heap_string(key) else {
                     break;
                 };
                 read += frame.end;
-                reply
-            };
-            remaining -= 1;
-            if !small_reply(&reply) {
-                consume(input, read);
-                return Buffered::Replies(smallvec::smallvec![reply]);
+                match value {
+                    Some(bytes) if bytes.len() <= 4096 => wire::bulk(output, format, bytes),
+                    Some(bytes) => {
+                        consume(input, read);
+                        return Buffered::Replies(smallvec::smallvec![Reply::Bulk(bytes.clone())]);
+                    }
+                    None => wire::encode(&Reply::Null, format, output),
+                }
             }
-            wire::encode(&reply, format, output);
+            remaining -= 1;
             if output.len() >= 65536 || read == input.len() {
                 consume(input, read);
                 return Buffered::Done;
