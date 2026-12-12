@@ -1,4 +1,14 @@
-# RIVET 0.3.0-rc.2
+# RIVET 0.3.0-rc.3
+
+The standalone server uses a keyed, copy-on-write page index. Short reads encode directly from stored bytes. Plain string writes transfer their input to the revision log, and newly inserted keys own their storage. In a keyspace larger than the history window, short values can reuse a private allocation across overwrites. Every accepted SET still receives a new revision.
+
+A dedicated single-threaded server can poll for more network work after two closely spaced reads. Set `TOKIO_WORKER_THREADS=1` and `RIVET_NETWORK_POLL_US=300` to reproduce the measured configuration. The default poll budget is zero. The 300 microsecond setting can consume a full server core under load. [Ryzen measurements](benches/RESP_RYZEN.md) · [Instruction and memory profiles](benches/PROFILING.md)
+
+Four matched runs on the 65,536-key Ryzen workload reduced peak RSS from 108.20 to 51.72 MiB after the short-value change. The corresponding 1,024-key workloads used roughly 2 MiB more at their peak. A separate 65,536-key workload verified the complete contents of 1,048,576 changing-value writes. [Memory and throughput samples](benches/RESP_RYZEN.md#reusing-short-value-buffers)
+
+## Earlier release candidate
+
+### RIVET 0.3.0-rc.2
 
 This release candidate extends the embedded library, network server and deployment tools. The [server guide](SERVER.md) lists commands and configuration. The [verification report](VERIFICATION.md) records reference versions, upstream pass rates and measured workloads.
 
