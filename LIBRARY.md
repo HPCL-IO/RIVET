@@ -45,6 +45,20 @@ Ring capacity is counted in events. Each table provides one mutation order. Assi
 
 Build the shared and static libraries with `cargo build --release --locked -p rivet-c`. Include [rivet.h](bindings/c/rivet.h) and link against `rivet_c`. On MSVC the import library is `rivet_c.dll.lib` and the static library is `rivet_c.lib`.
 
+The Windows x64 and Linux amd64 binary archives include the header, a static library under `lib/`, and a runnable C11 test. From an extracted Windows archive, use an x64 Visual Studio developer shell with the Windows SDK and the static multithreaded C runtime.
+
+```bat
+cl /nologo /std:c11 /MT /Ibindings/c tests/bindings/c_api.c /link lib/rivet_c.lib kernel32.lib ntdll.lib userenv.lib ws2_32.lib dbghelp.lib /OUT:c_api.exe
+c_api.exe
+```
+
+On GNU/Linux amd64, use GCC and the development libraries for glibc and libgcc. Keep the native libraries in the reported linker order.
+
+```sh
+cc -std=c11 -Ibindings/c tests/bindings/c_api.c lib/librivet_c.a -lutil -lrt -lpthread -lm -ldl -lc -lgcc_eh -lgcc -lc -o c_api
+./c_api
+```
+
 Use `rivet_open` with a positive ring capacity and release the handle with `rivet_close`. Keys are length-delimited UTF-8 and values are arbitrary bytes. A zero-length slice may carry a null pointer. `rivet_put` copies its arguments and returns the new revision, or zero for invalid input. Reads, takes and conditional removals return one on success, zero for an absent key or failed condition, and `RIVET_INVALID` for invalid arguments.
 
 `rivet_snapshot` visits the current entries and returns a cursor at the matching revision. `rivet_subscribe` starts at the current tail. `rivet_drain` visits up to the requested number of changes and returns their count. The callback's `present` flag distinguishes a deletion from an empty value. On `RIVET_LAGGED` the output parameter receives the oldest retained change revision and callers can obtain a fresh snapshot. Release a cursor with `rivet_unsubscribe`.

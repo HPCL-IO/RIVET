@@ -100,6 +100,27 @@ def native(binaries, root, suffix, version):
             process.wait(20)
 
 
+def embedded(sdk, folder, compiler, windows):
+    for name, data in sdk.items():
+        path = folder / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+    source = "tests/bindings/c_api.c"
+    if windows:
+        args = [compiler, "/nologo", "/std:c11", "/MT", "/W4", "/WX", "/Ibindings/c", source,
+                "/link", "lib/rivet_c.lib", "kernel32.lib", "ntdll.lib", "userenv.lib", "ws2_32.lib",
+                "dbghelp.lib", "/OUT:c_api.exe"]
+        executable = "c_api.exe"
+    else:
+        args = [compiler, "-std=c11", "-Wall", "-Wextra", "-Werror", "-Ibindings/c", source,
+                "lib/librivet_c.a", "-lutil", "-lrt", "-lpthread", "-lm", "-ldl", "-lc",
+                "-lgcc_eh", "-lgcc", "-lc", "-o", "c_api"]
+        executable = "c_api"
+    subprocess.run(args, cwd=folder, check=True, timeout=120)
+    subprocess.run([folder / executable], cwd=folder, check=True, timeout=30)
+    print(f"Linked and ran {source} against the packaged static library")
+
+
 def oci(archive, linux, revision, version, temporary, podman):
     with tarfile.open(archive) as outer:
         index = json.load(outer.extractfile("index.json"))
@@ -149,7 +170,10 @@ def oci(archive, linux, revision, version, temporary, podman):
         smoke([podman,"exec",name,"/usr/bin/rivet-cli"],lambda: True)
 
 
-def verify(directory, podman):
+def verify(directory, podman, compiler):
+    host_x64 = platform.machine().lower() in ("x86_64", "amd64")
+    if compiler:
+        check(host_x64 and platform.system() in ("Windows", "Linux"), "--cc requires an x64 Windows or Linux host")
     sums, = directory.glob("rivet-*-SHA256SUMS")
     prefix = sums.name.removesuffix("-SHA256SUMS")
     version = prefix.removeprefix("rivet-")
@@ -162,7 +186,10 @@ def verify(directory, podman):
     check(set(contents) == expected, "incomplete release checksums")
     for name, sha in contents.items():
         check(digest((directory/name).read_bytes()) == sha, f"checksum mismatch: {name}")
-    revision = source_revision(directory/(prefix+"-source.zip"))
+    source = directory/(prefix+"-source.zip")
+    revision = source_revision(source)
+    with zipfile.ZipFile(source) as archive:
+        c_files = {name:archive.read("rivet/" + name) for name in ("bindings/c/rivet.h", "tests/bindings/c_api.c")}
     required = {"deploy/windows/Install-RivetService.ps1","deploy/kubernetes/crd.yaml","deploy/rivet.container",
                 "tools/upgrade.py","tools/cdc.py","tools/migrate.py","tools/search_migration.py","bindings/python/rivet.py",
                 "bindings/java/io/hpcl/rivet/Client.java","gateway/server.py","ha/regions.py",".github/assets/rivet-logo-light.svg"}
@@ -170,17 +197,25 @@ def verify(directory, podman):
         check(required <= set(archive.namelist()), "missing Windows runtime assets")
         check(archive.read("SOURCE-REVISION").decode().strip()==revision,"Windows revision mismatch")
         windows = {name:archive.read(name) for name in ("rivet-server.exe","rivet-cli.exe")}
+        windows_sdk = {name:archive.read(name) for name in (*c_files, "lib/rivet_c.lib")}
     with tarfile.open(directory/(prefix+"-linux-amd64.tar.gz")) as archive:
         check(required <= set(archive.getnames()), "missing Linux runtime assets")
         check(archive.extractfile("SOURCE-REVISION").read().decode().strip()==revision,"Linux revision mismatch")
         linux = {name:archive.extractfile(name).read() for name in ("rivet-server","rivet-cli")}
+        linux_sdk = {name:archive.extractfile(name).read() for name in (*c_files, "lib/librivet_c.a")}
+    for name, data in c_files.items():
+        check(windows_sdk[name] == linux_sdk[name] == data, f"packaged C source mismatch: {name}")
     with tempfile.TemporaryDirectory() as folder:
         temporary = Path(folder)
-        if platform.machine().lower() in ("x86_64","amd64"):
+        if host_x64:
             if os.name == "nt":
                 native(windows, temporary, ".exe", version)
+                if compiler:
+                    embedded(windows_sdk, temporary, compiler, True)
             elif platform.system() == "Linux":
                 native(linux, temporary, "", version)
+                if compiler:
+                    embedded(linux_sdk, temporary, compiler, False)
         oci(directory/(prefix+"-linux-amd64.oci.tar"),linux,revision,version,temporary,podman)
     print(f"Verified release tree {revision}, four SHA-256 entries, binary distributions and OCI contents")
 
@@ -189,5 +224,6 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--podman", help="also launch the scratch image using this Podman executable")
+    p.add_argument("--cc", help="compile and run the packaged C test using the host x64 MSVC or Linux C compiler")
     args = p.parse_args()
-    verify(args.out, args.podman)
+    verify(args.out, args.podman, args.cc)

@@ -45,7 +45,7 @@ def exclude_build_paths(binaries, roots):
     for name, data in binaries.items():
         folded = data.lower()
         if any(prefix in folded for prefix in patterns):
-            raise ValueError(f"builder path present in release executable: {name}")
+            raise ValueError(f"builder path present in release artifact: {name}")
 
 def tar(entries):
     buf = io.BytesIO()
@@ -208,7 +208,7 @@ def main():
     p.add_argument("--linux", type=Path, required=True)
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--exclude-build-path", action="append", default=[], metavar="PATH",
-                   help="reject an additional build machine path in any executable (repeatable)")
+                   help="reject an additional build machine path in any native binary or library (repeatable)")
     a = p.parse_args()
     revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
     sources, executable = source_tree(revision)
@@ -217,7 +217,7 @@ def main():
     prefix = "rivet-" + version
     a.out.mkdir(parents=True, exist_ok=True)
     docs = {name: data for name, data in sources.items()
-            if name == "LICENSE" or ("/" not in name and name.endswith(".md"))
+            if name in ("LICENSE", "tests/bindings/c_api.c") or ("/" not in name and name.endswith(".md"))
             or name.startswith((".github/assets/", "deploy/", "gateway/", "ha/", "bindings/", "tools/"))}
     for name in ("rivet.container", "rivet-data.volume"):
         docs[name] = sources["deploy/" + name]
@@ -226,7 +226,11 @@ def main():
     sources["SOURCE-REVISION"] = docs["SOURCE-REVISION"]
     windows = {n + ".exe": (a.windows / (n + ".exe")).read_bytes() for n in ("rivet-server", "rivet-cli")}
     linux = {n: (a.linux / n).read_bytes() for n in ("rivet-server", "rivet-cli")}
-    exclude_build_paths(windows | linux, [Path.home(), *a.exclude_build_path])
+    libraries = {"lib/rivet_c.lib": (a.windows / "rivet_c.lib").read_bytes(),
+                 "lib/librivet_c.a": (a.linux / "librivet_c.a").read_bytes()}
+    for name, data in libraries.items():
+        verify(data.startswith(b"!<arch>\n") and b"rivet_open\x00" in data, f"invalid C static library: {name}")
+    exclude_build_paths(windows | linux | libraries, [Path.home(), *a.exclude_build_path])
     for data in windows.values():
         portable_pe(data)
     for data in linux.values():
@@ -234,8 +238,8 @@ def main():
     with tempfile.TemporaryDirectory(dir=a.out) as temporary:
         stage = Path(temporary)
         zipped(stage / (prefix + "-source.zip"), {"rivet/" + n:b for n,b in sources.items()}, executable)
-        zipped(stage / (prefix + "-windows-x64.zip"), windows | docs, windows)
-        package_linux(stage, prefix, version, revision, linux, docs)
+        zipped(stage / (prefix + "-windows-x64.zip"), windows | docs | {"lib/rivet_c.lib": libraries["lib/rivet_c.lib"]}, windows)
+        package_linux(stage, prefix, version, revision, linux, docs | {"lib/librivet_c.a": libraries["lib/librivet_c.a"]})
         names = sorted(p.name for p in stage.iterdir())
         sums = prefix + "-SHA256SUMS"
         (stage / sums).write_text("".join(f"{sha((stage / n).read_bytes())}  {n}\n" for n in names), encoding="ascii", newline="\n")
