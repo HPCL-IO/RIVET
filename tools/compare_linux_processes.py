@@ -14,6 +14,7 @@ import statistics
 import subprocess
 import tempfile
 import time
+from contextlib import nullcontext
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -122,6 +123,7 @@ def measure_one(args, label, base, command, reports):
         RIVET_NATIVE_BIND=f"127.0.0.1:{native}",
         LC_ALL="C",
     )
+    server_env = env | reports[label].get("environment", {})
     if label in ("Redis", "Valkey"):
         command += [
             "--bind",
@@ -133,14 +135,14 @@ def measure_one(args, label, base, command, reports):
             "--appendonly",
             "no",
         ]
-    elif label == "Dragonfly":
+    elif reports[label].get("engine", label) == "Dragonfly":
         command += [
-            "--force_epoll",
             "--proactor_threads=1",
             "--maxmemory=256mb",
             "--bind=127.0.0.1",
             f"--port={port}",
         ]
+        command += reports[label].get("network_options", ["--force_epoll"])
     bench = commands(base, "redis", "redis-benchmark") + [
         "--csv",
         "-h",
@@ -149,8 +151,6 @@ def measure_one(args, label, base, command, reports):
         str(port),
         "-c",
         str(args.connections),
-        "-P",
-        str(args.pipeline),
         "-d",
         str(args.value_bytes),
         "-r",
@@ -166,7 +166,7 @@ def measure_one(args, label, base, command, reports):
     ):
         proc = subprocess.Popen(
             command,
-            env=env,
+            env=server_env,
             cwd=wd,
             stdout=log,
             stderr=subprocess.STDOUT,
@@ -183,9 +183,9 @@ def measure_one(args, label, base, command, reports):
             else:
                 raise RuntimeError(f"{label} did not bind its own loopback listener")
 
-            def bench_run(ops, count):
+            def bench_run(ops, count, depth):
                 return subprocess.run(
-                    [*bench, "-t", ops, "-n", str(count)],
+                    [*bench, "-P", str(depth), "-t", ops, "-n", str(count)],
                     cwd=wd,
                     env=env,
                     capture_output=True,
@@ -195,12 +195,24 @@ def measure_one(args, label, base, command, reports):
                     preexec_fn=cpu_worker(client_cpus),
                 )
 
-            bench_run("set", args.warmup)
+            warmup_depth = args.warmup_pipeline or args.pipeline
+            bench_run("set", args.warmup, warmup_depth)
             keys = int(probe(port, "DBSIZE").removeprefix(b":"))
+            additional_warmups = 0
+            if args.full_warmup:
+                for _ in range(8):
+                    if keys == args.keys:
+                        break
+                    bench_run("set", args.keys * 4, warmup_depth)
+                    additional_warmups += args.keys * 4
+                    keys = int(probe(port, "DBSIZE").removeprefix(b":"))
+                if keys != args.keys:
+                    raise RuntimeError(f"{label} did not populate the full keyspace")
             if keys < 0.99 * args.keys:
                 raise RuntimeError(f"{label} warmed only {keys} keys")
             sample = {
                 "seeded_keys": keys,
+                "additional_warmup_requests": additional_warmups,
                 "started_at": datetime.now(timezone.utc).isoformat(),
             }
             for op in ("SET", "GET"):
@@ -209,7 +221,14 @@ def measure_one(args, label, base, command, reports):
                 cpus_prev = current_host_cpu(client_cpus | server_cpus)
                 load = os.getloadavg()[0]
                 start = time.monotonic()
-                run = bench_run(op.lower(), args.requests)
+                if args.perf_events:
+                    from linux_process_counters import ProcessCounters
+
+                    counter = ProcessCounters(proc.pid)
+                else:
+                    counter = None
+                with counter or nullcontext():
+                    run = bench_run(op.lower(), args.requests, args.pipeline)
                 wall = time.monotonic() - start
                 after = resource.getrusage(resource.RUSAGE_CHILDREN)
                 now = process_cpu(proc.pid)
@@ -218,6 +237,12 @@ def measure_one(args, label, base, command, reports):
                 if len(rows) != 1 or rows[0].pop("test") != op:
                     raise RuntimeError(f"{label} unexpected CSV: {run.stdout}")
                 record = {key: float(value) for key, value in rows[0].items()}
+                if counter:
+                    record["server_counters"] = counter.result
+                    record["client_context_switches"] = {
+                        "voluntary": after.ru_nvcsw - before.ru_nvcsw,
+                        "involuntary": after.ru_nivcsw - before.ru_nivcsw,
+                    }
                 record.update(
                     wall_s=wall,
                     server_user_s=now[0] - prev[0],
@@ -276,6 +301,16 @@ def main():
     ap.add_argument("--server-cpus", default="4")
     ap.add_argument("--client-cpus", default="6")
     ap.add_argument("--memory-gib", default=8, type=int)
+    ap.add_argument("--perf-events", action="store_true")
+    ap.add_argument("--warmup-pipeline", type=int)
+    ap.add_argument("--full-warmup", action="store_true")
+    ap.add_argument("--rivet-poll-us", action="append", default=[], metavar="LABEL=US")
+    ap.add_argument(
+        "--dragonfly-network",
+        action="append",
+        default=[],
+        metavar="LABEL=BACKEND,POLL_US",
+    )
     args = ap.parse_args()
     if (
         min(
@@ -308,6 +343,14 @@ def main():
     for spec in args.rivet:
         label, filename = spec.split("=", 1)
         config[label] = [str((base / filename).resolve())]
+    server_env = {}
+    for spec in args.rivet_poll_us:
+        label, value = spec.split("=", 1)
+        if label not in config or int(value) < 0:
+            ap.error(
+                "poll settings require a configured RIVET label and nonnegative microseconds"
+            )
+        server_env[label] = {"RIVET_NETWORK_POLL_US": str(int(value))}
     peers = {
         "Redis": ("redis", "redis-server"),
         "Valkey": (args.valkey_package, "valkey-server"),
@@ -315,6 +358,19 @@ def main():
     }
     for label in filter(None, args.peers.split(",")):
         config[label] = commands(base, *peers[label])
+    dragonfly_options = {}
+    for spec in args.dragonfly_network:
+        label, value = spec.split("=", 1)
+        backend, delay = value.split(",", 1)
+        if label in config or backend not in ("epoll", "uring") or int(delay) < 0:
+            ap.error(
+                "Dragonfly profiles need a distinct label, epoll or uring, and nonnegative microseconds"
+            )
+        config[label] = commands(base, *peers["Dragonfly"])
+        opts = [f"--shard_thread_busy_polling_usec={int(delay)}"]
+        if backend == "epoll":
+            opts.append("--force_epoll")
+        dragonfly_options[label] = opts
     if not config:
         ap.error("at least one server is required")
     args.warmup = max(args.warmup, args.keys * 12)
@@ -330,6 +386,8 @@ def main():
         "server_cpus",
         "client_cpus",
         "memory_gib",
+        "warmup_pipeline",
+        "full_warmup",
     )
     data = {
         "parameters": {name: getattr(args, name) for name in field_names},
@@ -352,11 +410,16 @@ def main():
     for label, cmd in config.items():
         data["servers"][label] = {
             "sha256": digest(Path(cmd[-1])),
+            "environment": server_env.get(label, {}),
             "version": subprocess.run(
                 cmd + ["--version"], capture_output=True, text=True, check=True
             ).stdout.strip(),
             "runs": [],
         }
+        if label in dragonfly_options:
+            data["servers"][label].update(
+                engine="Dragonfly", network_options=dragonfly_options[label]
+            )
     labels = list(config)
 
     def write():

@@ -84,3 +84,54 @@ Product revision 2877a216 reused the RC2 compiler profile and produced static se
 | 64 | 2 × 300,000 | 1,077,338 | 1,142,983 | 1,222,676 | 1,313,214 | 0.823 / 0.647 | 0.783 / 0.643 |
 
 The trial improved median throughput at depth 64 by 6.1% for SET and 7.4% for GET. At depth 16, SET fell by 2.4% and GET rose by 2.9%. Both depth-one rate changes were within 1.1%. [Depth 1 samples](results/ryzen-7945hx/trial-2877a216-p1.json) · [Depth 16 samples](results/ryzen-7945hx/trial-2877a216-p16.json) · [Depth 64 samples](results/ryzen-7945hx/trial-2877a216-p64.json)
+
+## Fresh compiler profile and single-core engine
+
+Product revision 0c7ae643 used a freshly trained compiler profile and a single-core command path. The tested server had SHA-256 cbf963699137b5025a4f0e5f821a1d90816f9d97a2edc3487b7329213a2f7cc0. Each timed sample used the original single-client CPU assignment and three rounds. P16 and P64 included all the baseline peers. P1 retained Dragonfly, the highest preceding peer median on both commands.
+
+| Depth | Measured requests per command | RC2 SET/s | Candidate SET/s | Best peer SET/s | RC2 GET/s | Candidate GET/s | Best peer GET/s | Candidate p99 SET/GET (ms) |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 160,000 | 37,409 | 37,331 | 36,004 (Dragonfly) | 37,771 | 36,892 | 36,731 (Dragonfly) | 0.359 / 0.343 |
+| 16 | 500,000 | 470,367 | 481,232 | 488,759 (Redis) | 547,645 | 580,046 | 512,820 (Valkey) | 0.423 / 0.383 |
+| 64 | 500,000 | 1,094,118 | 1,213,641 | 1,243,861 (Redis) | 1,243,781 | 1,385,130 | 1,329,808 (Redis) | 0.679 / 0.575 |
+
+At depth 16 the candidate exceeded the leading GET peer by 13.1%. At depth 64 it was 2.4% behind Redis on SET and 4.2% ahead on GET. [P1](results/ryzen-7945hx/trial-0c7ae643-p1.json) · [P16](results/ryzen-7945hx/trial-0c7ae643-p16.json) · [P64](results/ryzen-7945hx/trial-0c7ae643-p64.json)
+
+## Hardware events and scheduling
+
+A separate run used Linux perf_event_open with user-mode cycles and retired instructions enabled for every existing server thread, plus inheritance for threads created during the run. The driver read voluntary and involuntary context switches from /proc and client resource usage. The median values are per command. Voluntary server switches are per 1,000 requests. Each counter had full running-time coverage. P1 used one run per server. P16 and P64 used two each.
+
+| Depth | Server | Instructions SET/GET | Cycles SET/GET | Voluntary switches SET/GET per 1,000 |
+|---:|---|---:|---:|---:|
+| 1 | RC2 | 8,702 / 7,476 | 18,563 / 16,906 | 199.05 / 240.69 |
+| 1 | Candidate | 7,386 / 5,759 | 17,457 / 15,753 | 232.69 / 214.34 |
+| 1 | Dragonfly | 12,136 / 10,308 | 17,357 / 17,184 | 199.01 / 180.60 |
+| 16 | RC2 | 4,075 / 2,876 | 3,268 / 2,332 | 11.17 / 11.63 |
+| 16 | Candidate | 3,087 / 1,694 | 2,896 / 1,982 | 11.75 / 12.51 |
+| 16 | Redis | 5,241 / 4,048 | 2,324 / 1,821 | 13.34 / 10.26 |
+| 16 | Valkey | 6,656 / 5,195 | 2,729 / 1,995 | 11.41 / 10.25 |
+| 64 | RC2 | 3,851 / 2,672 | 2,538 / 1,776 | 1.62 / 2.23 |
+| 64 | Candidate | 2,886 / 1,511 | 2,156 / 1,314 | 1.75 / 2.96 |
+| 64 | Redis | 5,120 / 3,960 | 1,872 / 1,435 | 2.18 / 3.00 |
+| 64 | Valkey | 6,558 / 5,122 | 2,150 / 1,733 | 1.91 / 2.56 |
+
+The depth-64 SET path retired fewer instructions in the candidate than in Redis, while consuming 15% more userspace cycles. Depth-one server context switches occurred roughly two orders of magnitude more frequently per request than at depth 64. [P1](results/ryzen-7945hx/counters-0c7ae643-p1.json) · [P16](results/ryzen-7945hx/counters-0c7ae643-p16.json) · [P64](results/ryzen-7945hx/counters-0c7ae643-p64.json)
+
+## Client-thread calibration
+
+A four-thread stock client restricted to guest CPUs 6, 8, 10 and 12 served eight connections against the same single-core servers. With 400,000 requests, its own reported finish times clustered at 250 ms intervals. Several depth-64 servers consequently reported 798,403 requests/s. These short samples identify a timing-resolution limit. The single-thread comparisons above retain independent CPU times and finer throughput resolution. [P16](results/ryzen-7945hx/headroom-four-p16.json) · [P64](results/ryzen-7945hx/headroom-four-p64.json)
+
+## Bounded reactor polling
+
+All three configurations used the same static RIVET server from revision 1c1be25f, SHA-256 a6fc3f6b20c4953989bf075ce7ece048afdbd7015e2c140b4cbbba59740741bf. Only the server received RIVET_NETWORK_POLL_US. Each case ran three times with the entire keyspace populated before timing. The depth-one warm-up used depth 64 to populate all 65,536 keys, followed by 160,000 timed single-request operations per command and eight connections.
+
+| Depth | Maximum poll (µs) | SET/s | GET/s | p99 SET/GET (ms) | Server CPU SET/GET |
+|---:|---:|---:|---:|---:|---:|
+| 1 | 0 | 36,943 | 36,422 | 0.343 / 0.359 | 46% / 45% |
+| 1 | 25 | 37,089 | 35,682 | 0.383 / 0.367 | 61% / 59% |
+| 1 | 100 | 41,984 | 40,952 | 0.335 / 0.311 | 95% / 95% |
+| 16 | 0 | 462,963 | 551,471 | 0.447 / 0.351 | 70% / 56% |
+| 16 | 25 | 471,698 | 573,980 | 0.431 / 0.383 | 81% / 74% |
+| 16 | 100 | 513,699 | 606,469 | 0.391 / 0.351 | 96% / 96% |
+
+At 100 µs, the server used about 95% of its assigned core at depth one. Throughput increased by 13.6% for SET and 12.4% for GET compared with the same binary at zero. [P1](results/ryzen-7945hx/poll-1c1be25f-p1.json) · [P16](results/ryzen-7945hx/poll-1c1be25f-p16.json)
