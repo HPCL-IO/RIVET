@@ -4,6 +4,10 @@ This candidate expands Redis client compatibility, compact collection storage an
 
 Runtime append-only logging is available on standalone servers configured with a snapshot path. RIVET stores a binary effects journal. It does not write a Redis AOF. Diagnostic commands require an explicit startup setting.
 
+RC5 matched 1,794 of 2,288 passing assertions from the Redis 8.0.4 external test run, up from 582 in RC4. Both Redis reference versions passed the separate command comparisons. Remaining differences include Lua execution budgets, propagation of blocking operations, consumer group wakeups and administrative commands. [Compatibility and performance results](VERIFICATION.md)
+
+The server now stores contiguous list position revisions as ranges. A runtime SSSE3 path accelerates dense HyperLogLog merges while retaining portable scalar decoding. Redis clients can use MOVE, SWAPDB, CLIENT UNBLOCK, compact collections and expanded Lua libraries. Lua unpack checks the requested result count before reading any elements.
+
 ## Previous release candidate
 
 ### RIVET 0.3.0-rc.4

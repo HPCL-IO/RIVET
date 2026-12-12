@@ -65,11 +65,60 @@ def check(server, policy, root):
         assert other.hget("h", "f") == b"v"
 
 
+def check_runtime(server, root):
+    rp, np = port(), port()
+    while rp == np:
+        np = port()
+    env = {k: v for k, v in os.environ.items() if not k.startswith("RIVET_")}
+    snapshot = root / "dynamic.rvt"
+    log = root / "dynamic.rvt.appendonly.rvlog"
+    env.update(RIVET_REDIS_BIND=f"127.0.0.1:{rp}", RIVET_NATIVE_BIND=f"127.0.0.1:{np}",
+               RIVET_SNAPSHOT=str(snapshot), RIVET_ENABLE_DEBUG="1")
+
+    def start():
+        return process(server, [], env, root / "dynamic.log")
+
+    def client():
+        return redis.Redis(port=rp, protocol=2, socket_timeout=5)
+
+    with start() as child, client() as db:
+        wait_for(db.ping, [child])
+        db.set("before", "old")
+        assert db.save()
+        wait_for(lambda: db.info("persistence")["rdb_bgsave_in_progress"] == 0, [child])
+        db.set("before", b"live\x00\xff")
+        assert db.config_set("appendfsync", "always")
+        assert db.config_set("appendonly", "yes")
+        assert log.is_file()
+        assert db.rpush("after", "one", "two") == 2
+        assert db.execute_command("DEBUG", "LOADAOF") == b"OK"
+        assert db.get("before") == b"live\x00\xff"
+        assert db.rpush("after", "three") == 3
+        child.kill()
+        child.wait(5)
+    with start() as child, client() as db:
+        wait_for(db.ping, [child])
+        assert db.config_get("appendonly") == {"appendonly": "yes"}
+        assert db.get("before") == b"live\x00\xff"
+        assert db.lrange("after", 0, -1) == [b"one", b"two", b"three"]
+        assert db.config_set("appendonly", "no")
+        assert snapshot.is_file() and not log.exists()
+        child.kill()
+        child.wait(5)
+    with start() as child, client() as db:
+        wait_for(db.ping, [child])
+        assert db.config_get("appendonly") == {"appendonly": "no"}
+        assert db.get("before") == b"live\x00\xff"
+        assert db.lrange("after", 0, -1) == [b"one", b"two", b"three"]
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--server", type=Path, required=True)
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as tmp:
+        check_runtime(args.server.resolve(), Path(tmp))
+        print("Runtime logging, replay, forced restart and durable disable passed", flush=True)
         for policy in ["always", "everysec", "no"]:
             check(args.server.resolve(), policy, Path(tmp))
             print(f"{policy}: transaction, script, blocking move, fsync and crash recovery passed", flush=True)

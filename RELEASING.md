@@ -66,7 +66,7 @@ python tests/verify_release.py --out /path/to/package --podman podman
 
 The source ZIP takes every file from the committed Git tree. Both binary distributions include the deployment directories, gateways, high-availability tools, language clients, embedded C header and static library, migration helpers and operator scripts. The benchmark guides, drivers, raw measurements and compatibility reports accompany the binaries. Linux retains the Git executable bit on shipped scripts. `SOURCE-REVISION` records the Git commit. The OCI image carries the same revision label. The version comes from the root Cargo package.
 
-For the measured RC4 distribution, add `--measurements release-9f918891.json` to the verifier. It checks all six native files against the report in the verified source ZIP. The packaging command accepts an existing identical distribution and refuses to replace differing files.
+For the measured RC5 distribution, add `--measurements release-8ebdd540.json` to the verifier. It checks all six native files against the report in the verified source ZIP. The packaging command accepts an existing identical distribution and refuses to replace differing files.
 
 The packager checks the executable formats, static runtime requirements and archive contents. It rejects the packaging user's home path in UTF-8 and UTF-16 executable data. For a build performed elsewhere, pass `--exclude-build-path PATH` for each additional private checkout, dependency or target directory. It stages its files before placing them in the output directory and writes the SHA-256 manifest last. Use a separate output directory for each release revision. Archive timestamps are fixed, so repeated packaging with the same inputs and compression tools produces the same checksums.
 

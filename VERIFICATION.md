@@ -2,6 +2,30 @@
 
 ## Official Redis functional tests
 
+RC5 at `8ebdd540` matched **1,794 of 2,288 reference passes (78.41%)** in the same 93 Redis 8.0.4 units as RC4. This adds 1,212 matching assertions. All 93 per-unit reference totals were unchanged and no unit lost matches. [Full results and Linux server SHA-256](tests/results/redis-8.0.4-8ebdd540.json)
+
+| Redis unit | RC4 matches | RC5 matches | Redis passes |
+|---|---:|---:|---:|
+| type/list | 0 | 282 | 286 |
+| type/zset | 222 | 320 | 324 |
+| type/set | 0 | 107 | 107 |
+| type/hash | 0 | 81 | 81 |
+| type/string | 19 | 81 | 82 |
+| type/stream | 12 | 77 | 82 |
+| type/stream-cgroups | 23 | 44 | 62 |
+| functions | 13 | 93 | 96 |
+| scripting | 21 | 45 | 307 |
+| multi | 11 | 42 | 60 |
+| tracking | 5 | 32 | 58 |
+| sort | 0 | 54 | 54 |
+| pubsub | 10 | 36 | 36 |
+| protocol | 1 | 27 | 27 |
+| scan | 4 | 25 | 25 |
+
+The unmodified upstream Tcl runner used fresh external servers and a 120-second timeout per unit. Both isolated servers enabled diagnostic commands. RC5 uses `RIVET_ENABLE_DEBUG=1` for these tests only. The [comparison tool](tests/upstream_matrix.py) intersects passing names within each unit, including multiplicities. Of 93 units, 54 produced no reference passes, including cluster units. No score is assigned to those cases. The percentage measures this fixture only.
+
+The 494 unmatched passes include assertions that did not run after earlier failures. The large MessagePack script reached the Lua memory ceiling. Three function tests expect a busy script after the 100 ms deadline. Client tracking encountered the stricter write memory check. Other differences include wakeup and propagation order for blocked clients, consumer group errors, introspection, command help and diagnostic counters. The set unit matched every counted case but exited with an error on the unsupported `rdb-key-save-delay` configuration. A matching assertion count alone does not imply a clean runner exit.
+
 RC4 at `9f918891` matched **582 of 2,288 reference passes (25.44%)** across 93 Redis 8.0.4 units. The number of matches in every unit was unchanged from RC3. One initial fixture lacked the executable at `src/redis-cli`. Both servers repeated that unit using the stock 8.0.4 CLI, yielding 41 matching passes out of 51. [RC4 results by unit](tests/results/redis-8.0.4-9f918891.json) · [Release digests](tests/results/release-9f918891.json)
 
 The RC3 Linux server at `deee0a3e` matched **582 of 2,288 reference passes (25.44%)** in 93 Redis 8.0.4 units. Its binary digest matches the server used for the six-round benchmark. [RC3 results by unit](tests/results/redis-8.0.4-deee0a3e.json) · [Release binary digests](tests/results/release-deee0a3e.json)
@@ -26,6 +50,21 @@ python tests/upstream_matrix.py --server /path/to/rivet-server \
   --rivet-revision "$(git rev-parse HEAD)" --logs /tmp/rivet-tcl-logs \
   --report /tmp/rivet-tcl-results.json --scope functional --timeout 120
 ```
+
+## Dense HyperLogLog
+
+The [paired benchmark](tests/bench_hll.py) populates eight dense HyperLogLogs with 8,192 input values each. It alternates the order of scalar and vectorized execution for six pairs in a single process on each host. A TCP client sends batches of 16 PFCOUNT commands. Each sample warms up for five batches, then measures 1,600 requests. Every response was checked against the same cardinality estimate of 64,771.
+
+| Host and RC5 binary | Scalar requests/s | SSSE3 requests/s | Median ratio |
+|---|---:|---:|---:|
+| Ryzen 9 7945HX, Windows x64 | 7,224.75 | 51,128.25 | 7.08× |
+| Ryzen AI Max+ 395, Linux amd64 under WSL2 | 7,473.55 | 48,880.65 | 6.54× |
+
+Use `python tests/bench_hll.py --server /path/to/rivet-server` on an SSSE3 host. Each ratio compares medians from one binary with only the decoder setting changed. These figures apply to multi-key dense counts. They do not measure a lead over another server. The two hosts ran different operating systems. [All paired samples and binary hashes](tests/results/release-8ebdd540.json)
+
+## List position revisions
+
+In isolated two-CPU development builds the [list revision check](tests/verify_list_revisions.py) issued 1,536 LPUSH operations with distinct values. Individual elapsed times in milliseconds were 2,059.5 / 2,090.7 / 2,350.5 before range storage and 538.0 / 501.4 / 461.3 afterwards. The median improved by 4.17×. Repeating a single value yielded 507.9 / 462.1 / 456.6 and 528.7 / 454.2 / 463.5 respectively, a 0.3% increase in median time. The test checks 240 model updates and six full snapshots. This comparison isolates a development change. It is separate from the packaged server measurements.
 
 ## Workload comparisons
 
@@ -84,6 +123,10 @@ The repeated run on revision `e579006` measured the following median requests pe
 | Dragonfly 1.34.1 | 134,409 | 213,220 |
 
 ## Redis command comparisons
+
+RC5 at `8ebdd540` passed 13 suites each against Redis 8.0.4 and 8.10.5. Nine of these compared 9,623 and 9,705 data replies respectively. Each version also contributed 44 sorted-set encoding checks. Separate suites covered tracking, RESP and function interchange. HNSW retrieved 238 of 240 exact neighbors on each version. [Release hashes, counts and command results](tests/results/release-8ebdd540.json)
+
+Linux and Windows each passed 66 workspace tests and Clippy with all features and targets. One opt-in measurement was ignored on each. Linux passed ten standalone integration checks including a stock Redis follower and 37 compact collection comparisons. Windows passed nine integration checks. Both hosts exercised journal enablement with a stale snapshot, an explicit reload, a forced restart, a durable disable and a second forced restart.
 
 The RC4 Linux server passed all 13 reference suites on both Redis 8.0.4 and 8.10.5. The nine data suites matched 9,623 and 9,705 replies respectively, with 44 additional sorted-set encoding comparisons per reference. HNSW returned 238 of 240 exact neighbors on each. [Command counts and suite output](tests/results/data-9f918891.json)
 

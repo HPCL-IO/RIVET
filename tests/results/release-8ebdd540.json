@@ -1,0 +1,163 @@
+{
+  "version": "0.3.0-rc.5",
+  "source_revision": "8ebdd540d68c131c6206ba9829cbcd20519a46e0",
+  "windows": {
+    "target": "x86_64-pc-windows-msvc",
+    "server_sha256": "efa9fb164fbb3191c51b0a20820ad119b99a4360e0fde173a40d7e63d44deea8",
+    "artifacts_sha256": {
+      "rivet-cli.exe": "119f8d62ae767ed671a0e5b1df6bb6d398a879abcf59a5410857b351eee65e75",
+      "rivet_c.lib": "8b7c67139591b17eb6f52c8ca29ad0fd4c931196aa4f734604c6db7a2f873227",
+      "rivet-server.exe": "efa9fb164fbb3191c51b0a20820ad119b99a4360e0fde173a40d7e63d44deea8"
+    },
+    "rust_tests_passed": 66,
+    "rust_tests_ignored": 1,
+    "clippy_all_features_all_targets": "pass",
+    "server_build": "MSVC static CRT, reproducible link",
+    "integration_passed": [
+      "memory",
+      "admin",
+      "elements",
+      "lazyfree",
+      "swapdb",
+      "list_revisions",
+      "functions",
+      "tracking",
+      "journal"
+    ],
+    "dense_pfcount": {
+      "cpu": "Ryzen 9 7945HX",
+      "server_sha256": "efa9fb164fbb3191c51b0a20820ad119b99a4360e0fde173a40d7e63d44deea8",
+      "dense_keys": 8,
+      "pipeline_depth": 16,
+      "requests_per_sample": 1600,
+      "estimated_cardinality": 64771,
+      "requests_per_second": [
+        {
+          "OFF": 7216.0,
+          "ON": 52297.7
+        },
+        {
+          "ON": 52962.9,
+          "OFF": 7317.5
+        },
+        {
+          "OFF": 7408.9,
+          "ON": 49958.8
+        },
+        {
+          "ON": 55894.6,
+          "OFF": 7233.5
+        },
+        {
+          "OFF": 6930.1,
+          "ON": 47913.2
+        },
+        {
+          "ON": 42280.2,
+          "OFF": 7092.5
+        }
+      ],
+      "median": {
+        "OFF": 7224.75,
+        "ON": 51128.25
+      }
+    }
+  },
+  "linux": {
+    "target": "x86_64-unknown-linux-gnu",
+    "server_sha256": "53fa1a5e017cfc1f28f354fbf2a093705c1ad217a7759c3e873f1a0d23369b5c",
+    "artifacts_sha256": {
+      "rivet-cli": "a7add274a0c4189515cbd2cf0a6e69b57d9ea766a62278871b2d65e9d664888d",
+      "rivet-server": "53fa1a5e017cfc1f28f354fbf2a093705c1ad217a7759c3e873f1a0d23369b5c",
+      "librivet_c.a": "42a5064101101c1eda73313b300bcb9ad3d4bb3ea589457123db819a13081ae9"
+    },
+    "rust_tests_passed": 66,
+    "rust_tests_ignored": 1,
+    "clippy_all_features_all_targets": "pass",
+    "server_build": "static PIE, profile-guided",
+    "training_profdata_sha256": "91aae557a0c2bc7aacc376ed7afc8d01dc7fe895bed3ac336361c43d05f109c0",
+    "training_validated_replies": 129600,
+    "integration_passed": [
+      "redis_sync",
+      "compact_hash_set",
+      "elements",
+      "lazyfree",
+      "list_revisions",
+      "swapdb",
+      "admin",
+      "memory",
+      "journal",
+      "replication"
+    ],
+    "redis_comparisons": {
+      "8.0.4": {
+        "data": "3095 data command comparisons passed against Redis 8.0.4",
+        "sorted": "1618 sorted set responses matched across RESP2 and RESP3. Blocking and snapshot recovery passed.",
+        "sorted_encoding": "44 storage transitions and replies matched. Memory, rollback and config rewrite/restart passed.",
+        "field_expiry": "932 hash field responses matched across RESP2 and RESP3. Active expiry, copy, rename and recovery passed.",
+        "streams": "102 stream responses matched across RESP2 and RESP3. Blocking and snapshot recovery passed.",
+        "tracking": "Tracking, redirect, broadcast, expiration, opt-in, NOLOOP, flush and rollback passed",
+        "functions": "Function commands, read-only scripts, cancellation and recovery passed.",
+        "resp": "Quoted binary inline commands, RESP2/3 sample shapes, SCAN TYPE and empty geo queries passed on both servers.",
+        "json": "464 JSON responses matched across RESP2 and RESP3. Cross-restores, snapshot and script checks passed.",
+        "vectors": "576 vector replies matched. HNSW returned 238/240 exact neighbors. RDB, migration and snapshot checks passed.",
+        "series": "592 time-series replies matched. Compaction, snapshot and access-control checks passed.",
+        "search": "188 Redis search replies matched; ACL, rollback, replica and restart checks passed.",
+        "probabilistic": "2056 probabilistic command replies matched. Both object transfers and restart passed."
+      },
+      "8.10.5": {
+        "data": "3095 data command comparisons passed against Redis 8.10.5",
+        "sorted": "1634 sorted set responses matched across RESP2 and RESP3. Blocking and snapshot recovery passed.",
+        "sorted_encoding": "44 storage transitions and replies matched. Memory, rollback and config rewrite/restart passed.",
+        "field_expiry": "932 hash field responses matched across RESP2 and RESP3. Active expiry, copy, rename and recovery passed.",
+        "streams": "140 stream responses matched across RESP2 and RESP3. Blocking and snapshot recovery passed.",
+        "tracking": "Tracking, redirect, broadcast, expiration, opt-in, NOLOOP, flush and rollback passed",
+        "functions": "Function commands, read-only scripts, cancellation and recovery passed.",
+        "resp": "Quoted binary inline commands, RESP2/3 sample shapes, SCAN TYPE and empty geo queries passed on both servers.",
+        "json": "468 JSON responses matched across RESP2 and RESP3. Cross-restores, snapshot and script checks passed.",
+        "vectors": "588 vector replies matched. HNSW returned 238/240 exact neighbors. RDB, migration and snapshot checks passed.",
+        "series": "604 time-series replies matched. Compaction, snapshot and access-control checks passed.",
+        "search": "188 Redis search replies matched; ACL, rollback, replica and restart checks passed.",
+        "probabilistic": "2056 probabilistic command replies matched. Both object transfers and restart passed."
+      }
+    },
+    "dense_pfcount": {
+      "cpu": "Ryzen AI Max+ 395",
+      "server_sha256": "53fa1a5e017cfc1f28f354fbf2a093705c1ad217a7759c3e873f1a0d23369b5c",
+      "dense_keys": 8,
+      "pipeline_depth": 16,
+      "requests_per_sample": 1600,
+      "estimated_cardinality": 64771,
+      "requests_per_second": [
+        {
+          "OFF": 7474.1,
+          "ON": 49916.1
+        },
+        {
+          "ON": 48223.6,
+          "OFF": 7515.8
+        },
+        {
+          "OFF": 7473.0,
+          "ON": 49629.2
+        },
+        {
+          "ON": 48568.8,
+          "OFF": 7509.4
+        },
+        {
+          "OFF": 7405.4,
+          "ON": 49192.5
+        },
+        {
+          "ON": 47527.2,
+          "OFF": 7455.9
+        }
+      ],
+      "median": {
+        "OFF": 7473.55,
+        "ON": 48880.65
+      }
+    }
+  }
+}

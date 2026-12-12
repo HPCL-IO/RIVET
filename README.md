@@ -144,9 +144,15 @@ The same RC4 Linux executable led all 12 combinations of host, command and pipel
 
 RC4 used one dedicated worker and a bounded 300 µs poll interval. Under load this can use a full core. Polling defaults to zero. Depth one used 65,536 keys and 256-byte values. Deeper pipelines used 1,024 keys and 64-byte values. The hosts used different WSL2 network routes. Compare servers within the same host and workload. [Ryzen 9 results](benches/RYZEN_RC4.md) · [Ryzen AI results](benches/RYZEN_395.md) · [Recalculate both](VERIFICATION.md#workload-comparisons)
 
+The largest measured lead on the Ryzen AI Max+ 395 came from deep pipelines. Both depth-64 margins increased on this host, while both depth-one margins decreased. Three of the six margins grew overall. Differences in networking and kernels prevent attributing the change to the CPU generation alone. RC5 selects a vectorized dense HyperLogLog decoder at runtime on x86-64 CPUs with SSSE3. With eight dense keys per PFCOUNT, this path delivered 6.54× and 7.08× the throughput of the same binary with SIMD disabled on the two test hosts. [Paired measurements](VERIFICATION.md#dense-hyperloglog)
+
 The 20% throughput target was reached in seven of the 12 cases. A separate test on the 7945HX used four independent load processes on private loopback. At depth one, RC4 trailed Redis by 6.0% for SET and 2.7% for GET. [Independent clients](benches/completion/RYZEN_INDEPENDENT_CLIENTS.md) · [CPU profiles](benches/PROFILING.md) · [Windows measurements](SERVER.md#benchmarks)
 
 At 128 connections and depth 64, RC3 reached **2,985,292 SET/s and 3,460,802 GET/s**, 52.2% and 50.2% ahead of the strongest peer medians. At depth one the same client used 97% of its CPU across participants. RC3 led by 0.4% on SET and trailed by 2.3% on GET. [128-connection runs](benches/RYZEN_RC3.md#more-connections-at-the-same-request-counts) · [Depth-one data checks](benches/completion/RYZEN_CEILING_128.md)
+
+## Redis compatibility
+
+RC5 matched **1,794 of 2,288 passing Redis 8.0.4 assertions (78.41%)** in the 93-unit external run, up from 582 on RC4. The runner counted matching test names within each unit. Only 39 units produced reference passes. This measures the selected tests and does not establish full drop-in compatibility. All 13 separate comparison suites passed against both Redis 8.0.4 and 8.10.5. [Results and limitations](VERIFICATION.md#official-redis-functional-tests) · [Command guide](SERVER.md#redis-compatibility)
 
 ## Server capabilities in this checkout
 
@@ -161,7 +167,7 @@ At 128 connections and depth 64, RC3 reached **2,985,292 SET/s and 3,460,802 GET
 | Kubernetes reconciliation, Windows service lifecycle and Unix upgrades | [Kubernetes](SERVER.md#kubernetes-operator) · [Operation and upgrades](SERVER.md#unix-process-upgrades) |
 | Compatibility results, workload comparisons and reproduction | [Verification](VERIFICATION.md) |
 
-The source tree and local 0.3.0-rc.4 packages include these features. The downloadable v0.2.0 release predates them. See the [local release guide](RELEASING.md) to build, package and verify this version.
+The source tree and local 0.3.0-rc.5 packages include these features. The downloadable v0.2.0 release predates them. See the [local release guide](RELEASING.md) to build, package and verify this version.
 
 ## Quick start
 

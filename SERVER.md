@@ -113,14 +113,14 @@ RESP2 and RESP3 support binary bulk arguments, pipelined requests, typed replies
 
 | Area | Commands |
 |---|---|
-| Strings and keys | GET, SET, SETNX, SETEX, PSETEX, GETDEL, GETEX, GETSET, MGET, MSET, MSETNX, APPEND, STRLEN, INCR, DECR, INCRBY, DECRBY, DEL, UNLINK, EXISTS, TYPE |
+| Strings and keys | GET, SET, SETNX, SETEX, PSETEX, GETDEL, GETEX, GETSET, MGET, MSET, MSETNX, APPEND, STRLEN, INCR, DECR, INCRBY, DECRBY, DEL, UNLINK, EXISTS, TOUCH, TYPE |
 | Expiration | EXPIRE, PEXPIRE, EXPIREAT, PEXPIREAT, EXPIRETIME, PEXPIRETIME, TTL, PTTL, PERSIST. SET supports NX, XX, GET, KEEPTTL, EX, PX, EXAT and PXAT. |
 | Hashes and sets | HSET, HMSET, HSETNX, HGET, HMGET, HGETALL, HDEL, HKEYS, HVALS, HLEN, HEXISTS, HINCRBY, SADD, SREM, SMEMBERS, SISMEMBER, SCARD |
 | Hash field expiration | HEXPIRE, HPEXPIRE, HEXPIREAT, HPEXPIREAT, HTTL, HPTTL, HEXPIRETIME, HPEXPIRETIME, HPERSIST, HGETEX, HSETEX, HGETDEL |
 | JSON | JSON.GET, SET, MGET, MSET, MERGE, DEL, FORGET, CLEAR, TYPE, RESP, STRLEN, STRAPPEND, TOGGLE, NUMINCRBY, NUMMULTBY, NUMPOWBY, OBJKEYS, OBJLEN, ARRAPPEND, ARRINSERT, ARRINDEX, ARRLEN, ARRPOP, ARRTRIM, DEBUG. Each command takes the JSON. prefix. |
-| String ranges and arithmetic | GETRANGE, SETRANGE, LCS, INCRBYFLOAT, HINCRBYFLOAT, HSTRLEN |
+| String ranges and arithmetic | GETRANGE, SUBSTR, SETRANGE, LCS, INCRBYFLOAT, HINCRBYFLOAT, HSTRLEN |
 | Set operations | SMOVE, SMISMEMBER, SINTER, SUNION, SDIFF, SINTERSTORE, SUNIONSTORE, SDIFFSTORE, SINTERCARD |
-| Key operations | RENAME, RENAMENX, COPY with DB and REPLACE |
+| Key operations | RENAME, RENAMENX, MOVE, SWAPDB, COPY with DB and REPLACE |
 | Bitmaps | SETBIT, GETBIT, BITCOUNT, BITPOS, BITOP, BITFIELD, BITFIELD_RO |
 | HyperLogLog | PFADD, PFCOUNT, PFMERGE. Sparse and dense values can be transferred as Redis binary strings. |
 | Geospatial | GEOADD, GEOPOS, GEOHASH, GEODIST, GEOSEARCH, GEOSEARCHSTORE, GEORADIUS, GEORADIUSBYMEMBER and their read-only variants |
@@ -130,18 +130,28 @@ RESP2 and RESP3 support binary bulk arguments, pipelined requests, typed replies
 | Pub/Sub | PUBLISH, SUBSCRIBE, UNSUBSCRIBE, PSUBSCRIBE, PUNSUBSCRIBE, PUBSUB NUMSUB / NUMPAT / CHANNELS |
 | Transactions and scripts | WATCH, UNWATCH, MULTI, EXEC, DISCARD, EVAL, EVALSHA, SCRIPT LOAD / EXISTS / FLUSH / KILL, EVAL_RO, EVALSHA_RO |
 | Function libraries | FUNCTION LOAD / LIST / STATS / DELETE / FLUSH / DUMP / RESTORE / KILL, FCALL, FCALL_RO |
-| Discovery and administration | SCAN, HSCAN, SSCAN, KEYS, DBSIZE, SELECT, FLUSHDB, FLUSHALL, SAVE, LASTSAVE, TIME, INFO, PING, ECHO, QUIT, HELLO, AUTH, CLIENT ID / SETNAME / GETNAME / SETINFO / KILL / PAUSE / UNPAUSE, COMMAND / COUNT / INFO |
+| Discovery and administration | SCAN, HSCAN, SSCAN, KEYS, DBSIZE, SELECT, FLUSHDB, FLUSHALL, SAVE, LASTSAVE, TIME, INFO, PING, ECHO, QUIT, HELLO, AUTH, CLIENT ID / SETNAME / GETNAME / SETINFO / KILL / PAUSE / UNPAUSE / UNBLOCK / REPLY / TRACKING / TRACKINGINFO, COMMAND / COUNT / INFO |
 | Diagnostics | CONFIG GET / SET / RESETSTAT / REWRITE, SLOWLOG LEN / GET / RESET, LATENCY LATEST / HISTORY / RESET, MONITOR |
 
-Strings, hash fields, set members, Pub/Sub payloads and keys are binary-safe. SCAN-family commands accept MATCH and COUNT and complete in a single call. Lua 5.1 scripts can call the supported data operations and use KEYS and ARGV. Every execution runs with a 16 MiB heap and a 100 ms deadline, so a runaway script cannot stall the server. Script error semantics match Redis: writes performed before a runtime error are kept.
+Strings, hash fields, set members, Pub/Sub payloads and keys are binary-safe. SCAN-family commands accept MATCH and COUNT and complete in a single call. Lua 5.1 scripts can call the supported data operations and use KEYS and ARGV. The Lua environment includes `bit`, `cjson` and `cmsgpack`. Every execution runs with a 16 MiB heap and a 100 ms deadline, so a runaway script cannot stall the server. Script error semantics match Redis: writes performed before a runtime error are kept.
 
 RIVET works as a standalone Redis for LiveKit: two LiveKit nodes sharing one RIVET register independently, and rooms created on one node can be listed and deleted through the other.
 
-XREAD can wake multiple readers for the same stream entry. XREADGROUP assigns new entries to one consumer per group and tracks the delivery time and delivery count until acknowledgment. A consumer can claim work from another consumer after the configured idle time. MAXLEN and MINID trimming support exact thresholds or approximate removal in groups of 100 entries. Stream reads return key/entry pairs in RESP2 and a map in RESP3 and RVT/1. Snapshots preserve entries, group cursors, pending deliveries, and consumer timestamps.
+XREAD can wake multiple readers for the same stream entry. XREADGROUP assigns new entries to one consumer per group and tracks the delivery time and delivery count until acknowledgment. A consumer can claim work from another consumer after the configured idle time. MAXLEN and MINID trimming support exact thresholds or approximate removal of whole stream nodes. Use `stream-node-max-entries` to adjust the entry limit for new nodes. Stream reads return key/entry pairs in RESP2 and a map in RESP3 and RVT/1. Snapshots preserve entries, group cursors, pending deliveries, and consumer timestamps.
 
 GEO stores each location as a sorted-set score. Radius and box searches scan the set and can return distances, coordinates or scores. BITFIELD supports signed and unsigned fields, scaled offsets and WRAP, SAT and FAIL overflow handling. Bitmap writes and SETRANGE can grow a value to 16 MiB. LCS permits up to 16,777,216 cells in its comparison table.
 
 Set `RIVET_CONFIG` to a dedicated configuration file to persist runtime settings. `CONFIG SET` updates `slowlog-log-slower-than` in microseconds, `slowlog-max-len` in entries, and `latency-monitor-threshold` in milliseconds. `CONFIG REWRITE` saves the settings for the next startup. `CLIENT KILL` accepts a client address or ID, ADDR and SKIPME filters. `CLIENT PAUSE` takes a timeout in milliseconds and an optional ALL or WRITE mode.
+
+### Runtime compatibility settings
+
+`CONFIG SET` accepts Redis compact encoding thresholds for lists, hashes, sets and sorted sets. `list-max-listpack-size` controls packing and `list-compress-depth` keeps the selected number of nodes uncompressed at each end. `DEBUG OBJECT` shows the policy saved on each quicklist. Existing objects can retain a different policy after a configuration change. `HSCAN NOVALUES` returns field names without values.
+
+`UNLINK`, `FLUSHDB ASYNC` and `FLUSHALL ASYNC` detach data before asynchronous reclamation. `lazyfree-lazy-server-del` enables deferred release for server-side deletes. `INFO` reports pending and completed work. `CONFIG RESETSTAT` clears the completed count while queued work remains in progress. RIVET checks the projected size of a write against the memory limit. A write that would still exceed the limit after eviction can fail earlier than on Redis.
+
+`RIVET_ENABLE_DEBUG=1` enables administrator diagnostics in a standalone instance. Leave it disabled in production. `DEBUG SLEEP` blocks execution for up to ten seconds. `DEBUG PAUSE-CRON`, `SET-ACTIVE-EXPIRE`, `RELOAD` and `LOADAOF` alter execution or stored state. `DEBUG OBJECT` masks addresses. `DIGEST-VALUE` uses the RIVET serialization of the value and is intended for within-server comparisons.
+
+Dense HyperLogLog merges use SSSE3 on supported x86-64 processors. The scalar implementation remains available on all targets. With diagnostics enabled, use `PFSELFTEST`, `PFDEBUG ENCODING key`, `PFDEBUG TODENSE key`, `PFDEBUG GETREG key` and `PFDEBUG SIMD ON|OFF`. The SIMD switch affects the selected logical database.
 
 ### Lua functions
 
@@ -165,6 +175,10 @@ Snapshots and the effect journal keep the registered library sources. Startup ru
 Inspect a running call with `FUNCTION STATS` on a second established connection. Use `SCRIPT KILL` for EVAL or `FUNCTION KILL` for FCALL before its first write. A call that has already issued a write returns `UNKILLABLE` to the control connection and keeps its original deadline. `redis.set_repl` controls effect propagation per call. The AOF flag includes the effect in the journal. A full snapshot captures the live database.
 
 ### Persistence and Pub/Sub
+
+A standalone primary with `RIVET_SNAPSHOT` and no fixed `RIVET_JOURNAL` can switch logging on with `CONFIG SET appendonly yes`. It writes the current state and subsequent effects to the snapshot path with `.appendonly.rvlog` appended. Restart with the same snapshot path to recover this log automatically. `CONFIG SET appendonly no` checkpoints the database before retiring the derived log. Use `appendfsync` for the runtime flush policy. RIVET uses a binary journal with its own recovery format. Redis AOF interchange and `BGREWRITEAOF` are unsupported.
+
+A Redis follower can use legacy `SYNC` on a dedicated RESP2 connection to a standalone primary. The initial Redis RDB must fit the 16 MiB frame and contain supported values. The connection then carries committed changes and heartbeats. Private catalog changes or unrepresentable values require a fresh snapshot. Redis `PSYNC` and offsets for partial resynchronization are unsupported. These readers do not count toward native `WAIT` acknowledgements. See the [stock Redis replica check](tests/verify_redis_sync.py).
 
 Set `RIVET_JOURNAL` to an append-only file for crash recovery. A new journal takes its initial state from the configured snapshot or starts empty. Once the journal exists, startup recovers from its last complete frame. Each frame records the resulting values, deletions and absolute expiry times of all keys touched by a command, including its transaction, script and any consumers it wakes. Background expirations also enter the journal. Startup discards an incomplete trailing frame and refuses a frame with a bad checksum.
 
@@ -230,7 +244,7 @@ Pub/Sub follows Redis delivery semantics. Every subscriber has a bounded deliver
 
 ## RESP wire format
 
-RESP commands use binary-safe arrays of bulk strings or Redis inline quoting. Inline arguments support empty quoted strings and double-quoted byte escapes. Native Rust extensions may return RESP3 attributes, binary errors, chunked strings and streamed aggregates with `Reply::Attributed`, `BlobError`, `Chunked` and `Streamed`. RESP2 and RVT/1 receive their corresponding fixed-length values. The frame size limit also applies to streamed replies.
+RESP commands use binary-safe arrays of bulk strings or Redis inline quoting. A multibulk request accepts at most 1,048,576 items including the command, within the 16 MiB frame limit. Inline commands accept at most 4,096 arguments. Inline arguments support empty quoted strings and double-quoted byte escapes. Native Rust extensions may return RESP3 attributes, binary errors, chunked strings and streamed aggregates with `Reply::Attributed`, `BlobError`, `Chunked` and `Streamed`. RESP2 and RVT/1 receive their corresponding fixed-length values. The frame size limit also applies to streamed replies.
 
 ## RVT/1 and Rust
 
@@ -349,6 +363,11 @@ python tests/verify_streams.py --server target/release/rivet-server --reference-
 python tests/verify_field_expiry.py --server target/release/rivet-server --reference-port 16379
 python tests/verify_functions.py --server target/release/rivet-server --disposable-redis-port 16379
 python tests/verify_elements.py --server target/release/rivet-server --cli target/release/rivet-cli
+python tests/verify_list_revisions.py --server target/release/rivet-server
+python tests/verify_lazyfree.py --server target/release/rivet-server
+python tests/verify_swapdb.py --server target/release/rivet-server
+python tests/verify_compact_hash_set.py --server target/release/rivet-server --reference /path/to/redis-server
+python tests/verify_redis_sync.py --server target/release/rivet-server --redis-server /path/to/redis-server
 python tests/verify_acl.py --server target/release/rivet-server --disposable-redis-port 16379
 python tests/verify_tenants.py --server target/release/rivet-server
 python tests/verify_json.py --server target/release/rivet-server --cli target/release/rivet-cli --reference-port 16379
