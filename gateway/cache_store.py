@@ -1,12 +1,11 @@
 """Memcached item operations on one dedicated RIVET database."""
 
-from dataclasses import dataclass
 import hashlib
 import struct
 import time
+from dataclasses import dataclass
 
 from backend import ServerError
-
 
 MAX_VALUE = 1 << 20
 MAX_NUMBER = (1 << 64) - 1
@@ -57,6 +56,11 @@ class Cache:
     def __init__(self, client):
         self.client = client
 
+    def stamp(self):
+        key = b"\0memcached:next-cas"
+        self.client.call("SET", key, str(time.time_ns()), "NX")
+        return self.client.call("INCR", key)
+
     def advance_flush(self):
         epoch, revision, due = self.client.call("RVGET", FLUSH)
         if due is not None and int(due) <= int(time.time()):
@@ -75,14 +79,39 @@ class Cache:
         self.advance_flush()
 
     def get(self, key):
-        return Item.decode(self.client.call("RVGET", PREFIX + key))
+        from meta import META, State
+
+        target, aux = PREFIX + key, META + key
+        for _ in range(64):
+            self.client.call("WATCH", target, aux)
+            item = Item.decode(self.client.call("RVGET", target))
+            if item is None:
+                self.client.call("UNWATCH")
+                return None
+            now = int(time.time())
+            state = State.load(self.client.call("GET", aux), now)
+            state.at, state.hit = now, True
+            deadline = self.client.call("PEXPIRETIME", target)
+            self.client.call("MULTI", "ROLLBACK")
+            self.client.call(
+                "SET",
+                aux,
+                state.encode(),
+                *(["PXAT", str(deadline)] if deadline >= 0 else []),
+            )
+            if self.client.call("EXEC") is not None:
+                return item
+        raise CacheError(0x86, b"concurrent update; retry")
 
     def mutate(
         self, key, op, value=b"", flags=0, seconds=0, cas=0, delta=0, initial=None
     ):
+        from meta import META, State, expiry_args
+
+        aux = META + key
         key = PREFIX + key
         for _ in range(64):
-            self.client.call("WATCH", key)
+            self.client.call("WATCH", key, aux)
             current = Item.decode(self.client.call("RVGET", key))
             try:
                 command = self.command(
@@ -91,9 +120,33 @@ class Cache:
             except CacheError:
                 self.client.call("UNWATCH")
                 raise
+            if command[0] == "SET":
+                flags, saved = HEADER.unpack_from(command[2])
+                if saved == 0:
+                    command[2] = (
+                        HEADER.pack(flags, self.stamp()) + command[2][HEADER.size :]
+                    )
+            deadline = (
+                self.client.call("PEXPIRETIME", key) if "KEEPTTL" in command else None
+            )
             self.client.call("MULTI", "ROLLBACK")
             self.client.call(*command)
             self.client.call("RVGET", key)
+            if op == "delete":
+                self.client.call("DEL", aux)
+            else:
+                ttl_args = (
+                    expiry_args(
+                        deadline // 1000
+                        if deadline is not None and deadline >= 0
+                        else -1
+                    )
+                    if deadline is not None
+                    else expiry(seconds)
+                )
+                self.client.call(
+                    "SET", aux, State(int(time.time())).encode(), *ttl_args
+                )
             result = self.client.call("EXEC")
             if result is not None:
                 return Item.decode(result[1])
@@ -131,7 +184,7 @@ class Cache:
                 flags, keep = old.flags, True
             else:
                 number = initial
-            value = str(number).encode()
+            value = str(number).encode().ljust(len(old.value) if old else 0, b" ")
         if len(value) > MAX_VALUE:
             raise CacheError(3, b"object too large for cache")
         return [

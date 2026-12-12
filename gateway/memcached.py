@@ -1,20 +1,24 @@
 """Expose a dedicated RIVET database over memcached TCP."""
 
 import argparse
-from collections import Counter
-from contextlib import suppress
 import os
-from pathlib import Path
 import socketserver
 import ssl
 import struct
-from threading import BoundedSemaphore, Lock
 import time
+from collections import Counter
+from contextlib import suppress
+from pathlib import Path
+from threading import BoundedSemaphore, Lock
 
 from backend import ServerError, connect
-from cache_store import Cache, CacheError, MAX_NUMBER, MAX_VALUE
+from cache_store import MAX_NUMBER, MAX_VALUE, Cache, CacheError
 
 HEADER = struct.Struct(">BBHBBHIIQ")
+from meta import ALLOWED as META_COMMANDS
+from meta import flags as meta_flags
+from meta import meta
+
 END = b"\r\n"
 VERSION = b"1.6.0-rivet"
 STORES = {"set", "add", "replace", "cas", "append", "prepend"}
@@ -170,7 +174,7 @@ class Connection(socketserver.StreamRequestHandler):
             response = self.text_command(op, fields)
         except ValueError:
             self.wfile.write(b"CLIENT_ERROR bad command line format\r\n")
-            return op not in STORES
+            return op not in STORES and op != "ms"
         except CacheError as err:
             if err.status in (1, 2) and op in {"add", "replace", "append", "prepend"}:
                 response = b"NOT_STORED"
@@ -187,6 +191,22 @@ class Connection(socketserver.StreamRequestHandler):
         return op != "quit"
 
     def text_command(self, op, fields):
+        if op == "mn" and not fields:
+            return b"MN"
+        if op in META_COMMANDS:
+            if not fields or op == "ms" and len(fields) < 2:
+                raise ValueError
+            key = fields[0]
+            data = b""
+            if op == "ms":
+                n = number(fields[1], MAX_VALUE)
+                data = self.read_exact(n)
+                if self.read_exact(2) != END:
+                    raise ValueError
+            options = meta_flags(op, fields[2:] if op == "ms" else fields[1:])
+            if b"b" not in options:
+                key_name(key)
+            return meta(self.cache, op, key, options, data)
         if op in STORES:
             if len(fields) != 4 + (op == "cas"):
                 raise ValueError
@@ -237,7 +257,7 @@ class Connection(socketserver.StreamRequestHandler):
             )
             if op == "delete":
                 return b"DELETED"
-            return b"TOUCHED" if op == "touch" else item.value
+            return b"TOUCHED" if op == "touch" else item.value.rstrip(b" ")
         if op == "flush_all" and len(fields) <= 1:
             self.cache.flush(number(fields[0], (1 << 32) - 1) if fields else 0)
             return b"OK"
