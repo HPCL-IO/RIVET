@@ -30,3 +30,18 @@ From a local Git checkout with Python 3.9 or newer and a native Rust toolchain, 
 ```sh
 python benches/storage/compare.py --baseline e650b17 --candidate 5bb1cd2 --cpu 6 --output key-index.json
 ```
+
+## Ownership of received SET arguments
+
+Revision `6b687e0` transfers the received key and value to the revision ring on ordinary string writes, eliminating two `Bytes` clones. Existing indexed values still share the received value. A new indexed row also retains its key. The comparison uses baseline `ef2121f`, release x86-64 MSVC with static CRT, and the same Core i9-10900KF host as the key-index measurements.
+
+| Local TCP SET | Baseline requests/s | Candidate requests/s | Change |
+| --- | ---: | ---: | ---: |
+| RESP2, pipeline 1 | 21,846 | 24,033 | +10.0% |
+| RVT/1, pipeline 1 | 20,897 | 24,485 | +17.2% |
+| RESP2, pipeline 64 | 577,314 | 641,225 | +11.1% |
+| RVT/1, pipeline 64 | 608,630 | 698,733 | +14.8% |
+
+The existing `tools/compare_windows_wire.py` runner used one client and one server worker, pinned to logical processors 10 and 6. Four fresh servers ran in baseline/candidate/candidate/baseline order. Values were 64 bytes and the workload overwrote 1,024 keys. Each table entry is the median of two process medians, each based on five passes. GET controls at pipeline 64 varied by 39–45% between builds, which limits attribution of the TCP results to SET argument ownership.
+
+A separate in-process test decoded 16 SET frames at a time, executed the database change and encoded the reply. It compared overwrites of 1,024 prefilled keys with distinct insertions using values of 0, 32, 4,096 and 65,536 bytes. Four observations per build and case were taken in each of two orderings on logical processor 6. The adjacent-pair run found RESP2 4,096-byte overwrite and insertion times fell 16.3% and 12.1%. At 32 bytes, RESP2 overwrites rose 53.6% and RVT/1 overwrites fell 24.9%. Several comparisons changed direction across the two runs. Unit tests covered binary and empty SLOWLOG arguments, incomplete input and restricted sessions in both protocols. Live-server suites covered tracking, eviction, transactions and SSD recovery. [Raw TCP and buffered samples, binary hashes and verification](results/owned-set-6b687e0.json)
