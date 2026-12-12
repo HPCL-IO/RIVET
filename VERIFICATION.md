@@ -25,7 +25,17 @@ python tests/upstream_matrix.py --server /path/to/rivet-server \
 
 ## Workload comparisons
 
-The instrumented Linux profile at `9429519` recorded 5,415 instructions per SET and 3,904 per GET, down from 13,374 and 7,700 at `9b640a6`. Both profiles used the production executable's machine code with matching text-section hashes. These instruction counts cover the measured server work. [Callgrind data and reproduction](benches/PROFILING.md)
+Callgrind counted the server's userspace instructions for 20,000 SET requests and a separate 20,000 GET requests. The symbolized copy of each build had the same machine code as its shipping executable. The RC2 Linux server executes 70.8% fewer instructions per SET and 64.4% fewer per GET than RC1 in this workload. [Callgrind data and reproduction](benches/PROFILING.md)
+
+| Linux server | Instructions per SET | Instructions per GET |
+| --- | ---: | ---: |
+| RC1, standard build | 13,374 | 7,700 |
+| RC2, standard build | 5,303 | 3,801 |
+| RC2, shipping profile-guided build | 3,907 | 2,738 |
+
+The compiler training run used 129,600 verified responses across 15 commands and three wire protocols. On the intermediate `5c5d4c0` revision, the median pipelined P16 SET rate rose from 210,927 to 365,512 requests/s with profile feedback. GET rose from 428,272 to 500,107. Median P16 GET p99 also increased from 0.663 to 1.287 ms. At depth one, the two paired runs disagreed on the faster build. [Compiler experiments](benches/PROFILING.md#profile-guided-optimization-trial)
+
+### Earlier benchmark configurations
 
 The earlier 0.3.0-rc.1 comparison ran on WSL2 with the server pinned to CPU 0 and the Redis benchmark client pinned to CPU 1. These logical CPUs share one physical core on the test host. Each of three runs issued one million requests per operation using eight connections, a pipeline depth of 16, 1,024 warm keys and 64-byte values. The table gives the median requests per second. The report records individual latencies, image identifiers and the SHA-256 of the measured executable. [Release candidate measurements](benches/results/resp-9a6b625.json) · [Reproduction instructions](SERVER.md#standalone-server-comparison)
 
