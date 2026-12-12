@@ -13,14 +13,24 @@ pub fn encode_request(op: Op, args: &[&[u8]], out: &mut Vec<u8>) -> io::Result<(
     if op == Op::Unknown || args.len() > protocol::MAX_ARGS {
         return Err(invalid("invalid opcode or argument count"));
     }
+    let fixed = u8::try_from(op as u16).ok();
+    let head_len = if fixed.is_some() {
+        3
+    } else {
+        7 + op.name().len()
+    };
     let size = args
         .iter()
-        .try_fold(3usize, |n, b| n.checked_add(4)?.checked_add(b.len()))
+        .try_fold(head_len, |n, b| n.checked_add(4)?.checked_add(b.len()))
         .filter(|n| *n <= protocol::MAX_FRAME)
         .ok_or_else(|| invalid("request too large"))?;
     out.reserve(size);
-    out.push(op as u8);
-    out.put_u16(args.len() as u16);
+    out.push(fixed.unwrap_or(0));
+    out.put_u16((args.len() + usize::from(fixed.is_none())) as u16);
+    if fixed.is_none() {
+        out.put_u32(op.name().len() as u32);
+        out.extend_from_slice(op.name().as_bytes());
+    }
     for arg in args {
         out.put_u32(arg.len() as u32);
         out.extend_from_slice(arg);

@@ -46,8 +46,12 @@ func Open(conn net.Conn) (*Client, error) {
 
 func (c *Client) Close() error { return c.conn.Close() }
 
+func (c *Client) CallNamed(command string, args ...[]byte) (any, error) {
+	return c.Call(0, append([][]byte{[]byte(command)}, args...)...)
+}
+
 func (c *Client) Call(op byte, args ...[]byte) (any, error) {
-	if op == 0 || len(args) > 4096 {
+	if (op == 0 && (len(args) == 0 || len(args) > 4097)) || (op != 0 && len(args) > 4096) {
 		return nil, errors.New("invalid opcode or argument count")
 	}
 	frame := binary.BigEndian.AppendUint16([]byte{op}, uint16(len(args)))

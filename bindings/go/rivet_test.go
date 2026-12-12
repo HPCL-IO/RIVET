@@ -34,7 +34,9 @@ func TestLiveChangeFeed(t *testing.T) {
 		}
 		return result
 	}
-	call(45, []byte(os.Getenv("RIVET_NATIVE_TEST_PASSWORD")))
+	if _, err := c.CallNamed("AUTH", []byte(os.Getenv("RIVET_NATIVE_TEST_PASSWORD"))); err != nil {
+		t.Fatal(err)
+	}
 	initial, values, err := c.Snapshot()
 	if err != nil {
 		t.Fatal(err)

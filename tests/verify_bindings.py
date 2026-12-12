@@ -38,7 +38,7 @@ def verify(server, go_test):
             while child.poll() is None:
                 try:
                     with Client.connect(port=native) as c:
-                        c.call(45, password)
+                        c.call("AUTH", password)
                         key = b"\x00\xff"
                         assert c.call(3, key, key) == "OK"
                         start, values = c.snapshot()

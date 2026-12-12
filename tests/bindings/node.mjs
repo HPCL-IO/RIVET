@@ -3,7 +3,7 @@ import { Client, ServerError } from "../../bindings/node/rivet.mjs";
 
 const c = await Client.connect(Number(process.env.RIVET_NATIVE_TEST_PORT));
 try {
-    await c.call(45, process.env.RIVET_NATIVE_TEST_PASSWORD);
+    await c.call("AUTH", process.env.RIVET_NATIVE_TEST_PASSWORD);
     const key = Buffer.from([0, 255]);
     const {cursor, values} = await c.snapshot();
     assert([...values].some(([k, v]) => k.equals(key) && v.equals(key)));

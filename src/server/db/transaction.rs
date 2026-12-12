@@ -4,6 +4,7 @@ use std::collections::HashMap;
 
 pub(super) struct Savepoint {
     revision: u64,
+    memory_bytes: Option<u64>,
     previous_journal: Option<HashMap<Bytes, super::JournalValue>>,
     previous: HashMap<Bytes, (Option<Entry<Object>>, Option<i64>)>,
     overwritten: Vec<Change<Bytes, Object>>,
@@ -11,6 +12,14 @@ pub(super) struct Savepoint {
 }
 
 impl Db {
+    pub(in crate::server) fn in_transaction(&self) -> bool {
+        self.transaction.is_some()
+    }
+    pub(in crate::server) fn transaction_touched(&self, k: &Bytes) -> bool {
+        self.transaction
+            .as_ref()
+            .is_some_and(|tx| tx.previous.contains_key(k))
+    }
     pub(in crate::server) fn key_revision(&self, key: &Bytes) -> u64 {
         self.data.entries.get(key).map_or(0, |e| e.revision)
     }
@@ -18,6 +27,7 @@ impl Db {
         debug_assert!(self.transaction.is_none());
         self.transaction = Some(Savepoint {
             revision: self.data.revision,
+            memory_bytes: self.memory_bytes,
             previous_journal: self.journal_keys.as_mut().map(std::mem::take),
             previous: HashMap::new(),
             overwritten: Vec::new(),
@@ -50,9 +60,13 @@ impl Db {
         }
         if commit {
             for k in tx.changes {
+                if !self.data.entries.contains_key(&k) {
+                    self.heat.remove(&k);
+                }
                 self.changed(&k);
             }
         } else {
+            self.memory_bytes = tx.memory_bytes;
             for (key, (old, ttl)) in tx.previous {
                 self.set_deadline(&key, ttl);
                 if let Some(at) = self.get(&key).and_then(Object::first_field_deadline) {
@@ -70,6 +84,7 @@ impl Db {
                     }
                     None => {
                         self.data.entries.remove(&key);
+                        self.heat.remove(&key);
                     }
                 }
             }

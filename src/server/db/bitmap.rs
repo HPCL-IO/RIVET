@@ -56,13 +56,12 @@ pub(super) fn byte_range(start: i64, end: i64, len: usize, invert_empty: bool) -
     low..index(end).min(len - 1).saturating_add(1).max(low)
 }
 
-fn scan_bits(op: Op, value: Option<Bytes>, args: &[Bytes]) -> Result<Reply> {
+fn scan_bits(op: Op, value: Result<Option<Bytes>>, args: &[Bytes]) -> Result<Reply> {
     let (target, bounds) = if op == Op::Bitpos {
         (Some(bit_value(&args[0])?), &args[1..])
     } else {
         (None, args)
     };
-    let len = value.as_ref().map_or(0, Bytes::len);
     let (start, end, unit) = match bounds {
         [] => (0, -1, 8),
         [start] if target.is_some() => (integer(start)?, -1, 8),
@@ -74,10 +73,10 @@ fn scan_bits(op: Op, value: Option<Bytes>, args: &[Bytes]) -> Result<Reply> {
         ),
         _ => return Err(SYNTAX),
     };
-    let Some(value) = value else {
+    let Some(value) = value? else {
         return Ok(Reply::Int(if target == Some(true) { -1 } else { 0 }));
     };
-    let span = byte_range(start, end, len * 8 / unit, target.is_none());
+    let span = byte_range(start, end, value.len() * 8 / unit, target.is_none());
     let (start, end) = (span.start * unit, span.end * unit);
     let mut total = 0;
     for (i, &byte) in value[start / 8..end.div_ceil(8)].iter().enumerate() {
@@ -134,7 +133,10 @@ fn fields(readonly: bool, args: &[Bytes], initial: Bytes) -> Result<(Reply, Opti
         }
         let get = eq(command, b"GET");
         let increment = eq(command, b"INCRBY");
-        if !get && (readonly || !increment && !eq(command, b"SET")) {
+        if readonly && (increment || eq(command, b"SET")) {
+            return Err("ERR BITFIELD_RO only supports the GET subcommand");
+        }
+        if !get && !increment && !eq(command, b"SET") {
             return Err(SYNTAX);
         }
         let args = rest.get(..if get { 3 } else { 4 }).ok_or(SYNTAX)?;
@@ -196,11 +198,11 @@ impl Db {
             return self.bit_op(a, now);
         }
         let key = &a[0];
-        let value = string(self.get(key))?;
+        let value = string(self.get(key));
         if matches!(op, Op::Bitpos | Op::Bitcount) {
             return scan_bits(op, value, &a[1..]);
         }
-        let value = value.unwrap_or_default();
+        let value = value?.unwrap_or_default();
         if matches!(op, Op::Bitfield | Op::BitfieldRo) {
             let (reply, next) = fields(op == Op::BitfieldRo, &a[1..], value)?;
             if let Some(next) = next {

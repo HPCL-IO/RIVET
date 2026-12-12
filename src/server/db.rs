@@ -34,6 +34,14 @@ pub(super) enum Object {
     HashWithExpiry(Box<field_expiry::FieldHash>),
 }
 impl Object {
+    pub(super) fn encoding(&self) -> &'static str {
+        match self {
+            Self::String(_) => "raw",
+            Self::Hash(_) | Self::HashWithExpiry(_) | Self::Set(_) => "hash-trie",
+            Self::List(_) | Self::Sorted(_) => "vector",
+            Self::Stream(_) => "tree",
+        }
+    }
     fn name(&self) -> &'static str {
         match self {
             Self::String(_) => "string",
@@ -62,6 +70,10 @@ impl Object {
 }
 pub(super) struct Db {
     epoch: Bytes,
+    pub(super) heat: HashMap<Bytes, super::memory::Access>,
+    pub(super) sequence: u64,
+    pub(super) observing: bool,
+    pub(super) memory_bytes: Option<u64>,
     pub data: State<Bytes, Object>,
     pub deadlines: HashMap<Bytes, i64>,
     due: BTreeSet<(i64, Bytes)>,
@@ -175,6 +187,10 @@ impl Db {
                 capacity,
                 revision: 0,
             },
+            heat: HashMap::new(),
+            sequence: 0,
+            observing: false,
+            memory_bytes: None,
             deadlines: HashMap::new(),
             due: BTreeSet::new(),
             field_due: BTreeSet::new(),
@@ -219,6 +235,7 @@ impl Db {
     }
     pub fn store(&mut self, k: &Bytes, v: Object, until: Option<i64>) {
         self.capture(k);
+        self.resize_key(k, Some(&v));
         if let Some(old) = self.get(k).and_then(Object::first_field_deadline) {
             self.field_due.remove(&(old, k.clone()));
         }
@@ -237,6 +254,7 @@ impl Db {
             );
         }
         self.data.put(k.clone(), v);
+        self.record_access(k);
     }
     fn update(&mut self, k: &Bytes, v: Object) {
         let ttl = self.deadlines.get(k).copied();
@@ -248,6 +266,7 @@ impl Db {
             .is_some_and(|keys| !keys.is_empty())
     }
     pub(super) fn delete(&mut self, k: &Bytes) -> bool {
+        self.resize_key(k, None);
         if self.transaction.is_some() && self.data.entries.contains_key(k) {
             self.capture(k);
         }
@@ -256,6 +275,9 @@ impl Db {
         }
         if self.data.take(k).is_none() {
             return false;
+        }
+        if self.transaction.is_none() {
+            self.heat.remove(k);
         }
         self.set_deadline(k, None);
         self.changed(k);
@@ -271,6 +293,7 @@ impl Db {
         true
     }
     pub fn expire_key(&mut self, k: &Bytes, now: i64) {
+        self.record_access(k);
         if self.deadlines.get(k).is_some_and(|d| *d <= now) {
             self.delete(k);
         } else {
@@ -308,6 +331,20 @@ impl Db {
         self.deadlines.get(k).map(|v| v - now).unwrap_or(-1)
     }
     pub fn run(&mut self, op: Op, a: &[Bytes], now: i64) -> Result<Reply> {
+        use Op::*;
+        if matches!(op, Memory | ObjectInfo | Rvhotkeys | Rvbigkeys) {
+            return self.inspect_memory(op, a, now);
+        }
+        self.sequence = self.sequence.wrapping_add(1);
+        self.observing = !matches!(
+            op,
+            Rvchanges | Rvsnapshot | Scan | Keys | Dbsize | Flushdb | Rvrev
+        );
+        let result = self.run_inner(op, a, now);
+        self.observing = false;
+        result
+    }
+    fn run_inner(&mut self, op: Op, a: &[Bytes], now: i64) -> Result<Reply> {
         use Op::*;
         if op == Rvvalidate {
             if a.len() < 3 || a.len().is_multiple_of(2) {

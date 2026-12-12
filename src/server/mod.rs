@@ -8,9 +8,12 @@ mod info;
 mod journal;
 #[cfg(test)]
 mod journal_tests;
+mod memory;
 mod persist;
 mod pubsub;
 mod scripts;
+#[cfg(test)]
+mod simulation;
 use crate::protocol as wire;
 mod tls;
 mod transactions;
@@ -53,6 +56,7 @@ struct Engine {
     journal: Option<journal::Journal>,
     journal_error: Option<String>,
     admin: admin::Admin,
+    evicted_keys: u64,
     storage_key: Option<encryption::Key>,
 }
 impl Engine {
@@ -111,6 +115,7 @@ impl Engine {
             journal: None,
             journal_error: None,
             admin: admin::Admin::new(cfg)?,
+            evicted_keys: 0,
             storage_key: cfg
                 .storage_key_file
                 .as_deref()
@@ -125,6 +130,7 @@ impl Engine {
         e.functions = functions::Catalog::recover(&e.dbs[functions::CATALOG_DB])
             .map_err(std::io::Error::other)?;
         e.functions.publish_counts(&e.running);
+        e.track_memory(e.admin.memory_limit().0 > 0);
         Ok(e)
     }
     fn now(&self) -> i64 {
@@ -153,6 +159,17 @@ impl Engine {
         Ok(sha)
     }
     fn command(&mut self, s: &mut Session, r: &Request, now: i64) -> Reply {
+        if self.admin.memory_limit().0 > 0
+            && !self.dbs[s.db].in_transaction()
+            && transactions::data_command(r.op)
+            && !read_only(r.op)
+        {
+            self.budgeted_command(s, r, now)
+        } else {
+            self.command_inner(s, r, now)
+        }
+    }
+    fn command_inner(&mut self, s: &mut Session, r: &Request, now: i64) -> Reply {
         use Op::*;
         let a = &r.args;
         match r.op {
@@ -535,14 +552,8 @@ impl Engine {
         let replies = self.dispatch(s, r);
         self.admin.finish(observed);
         let now = self.now();
-        let mut completed = Vec::new();
-        if matches!(op, Op::Exec | Op::Copy | Op::Rvcas) {
-            for db in &mut self.dbs {
-                db.serve_blocked(now, &mut completed);
-            }
-        } else {
-            self.dbs[initial].serve_blocked(now, &mut completed);
-        }
+        let completed =
+            self.wake_waiters(matches!(op, Op::Exec | Op::Copy | Op::Rvcas), initial, now);
         let committed = match self.commit_journal() {
             Ok(revision) => revision,
             Err(error) => {
@@ -671,6 +682,8 @@ fn bounds(op: Op) -> (usize, usize) {
         Httl | Hpttl | Hexpiretime | Hpexpiretime | Hpersist | Hgetex | Hgetdel => (4, any),
         Info => (0, any),
         Rvbackup => (0, 3),
+        Memory | ObjectInfo => (2, any),
+        Rvhotkeys | Rvbigkeys => (1, 1),
         Dump => (1, 1),
         Restore => (3, any),
         Function => (1, any),
@@ -727,7 +740,7 @@ fn bounds(op: Op) -> (usize, usize) {
         Sunion | Sinter | Sdiff | Bitfield | BitfieldRo => (1, any),
         Sunionstore | Sinterstore | Sdiffstore | Sintercard | Smismember => (2, any),
         Bitop => (3, any),
-        Bitcount => (1, 4),
+        Bitcount => (1, any),
         Pfadd | Pfcount | Pfmerge => (1, any),
         Geoadd | Georadiusbymember | GeoradiusbymemberRo => (4, any),
         Geopos | Geohash => (2, any),
@@ -840,6 +853,10 @@ fn read_only(op: Op) -> bool {
             | Hpexpiretime
             | SortRo
             | Dump
+            | Memory
+            | ObjectInfo
+            | Rvhotkeys
+            | Rvbigkeys
             | Rvvalidate
             | Rvchanges
             | Rvsnapshot

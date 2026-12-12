@@ -45,7 +45,10 @@ class Client:
         self.close()
 
     def call(self, opcode, *args):
-        if not 1 <= opcode <= 255 or len(args) > 4096:
+        if isinstance(opcode, str):
+            args = (opcode, *args)
+            opcode = 0
+        if not 0 <= opcode <= 255 or (opcode == 0 and not args) or len(args) > 4096 + (opcode == 0):
             raise ValueError("invalid opcode or argument count")
         frame = bytearray(struct.pack(">BH", opcode, len(args)))
         for arg in args:

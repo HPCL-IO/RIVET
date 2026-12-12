@@ -4,7 +4,7 @@ use super::{
 };
 use bytes::Bytes;
 
-fn data_command(op: Op) -> bool {
+pub(super) fn data_command(op: Op) -> bool {
     use Op::*;
     super::read_only(op)
         || matches!(
@@ -161,6 +161,7 @@ impl Engine {
         if commands.iter().any(|r| !data_command(r.op)) {
             return Reply::error("EXECABORT ROLLBACK mode requires data commands");
         }
+        let before = (self.admin.memory_limit().0 > 0).then(|| self.live_bytes());
         for db in &mut self.dbs {
             db.begin_transaction();
         }
@@ -174,6 +175,12 @@ impl Engine {
                 }
                 reply => replies.push(reply),
             }
+        }
+        if let Some(before) = before
+            && error.is_none()
+            && let Err(e) = self.enforce_memory(before)
+        {
+            error = Some(format!("EXECABORT {e}"));
         }
         for db in &mut self.dbs {
             db.end_transaction(error.is_none());

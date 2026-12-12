@@ -30,11 +30,20 @@ impl Engine {
             )
             .unwrap();
         }
+        if include(b"memory") {
+            let (limit, policy) = self.admin.memory_limit();
+            write!(
+                out,
+                "# Memory\r\nused_memory:{}\r\nmaxmemory:{limit}\r\nmaxmemory_policy:{policy}\r\n",
+                self.live_bytes()
+            )
+            .unwrap();
+        }
         if include(b"stats") {
             write!(
                 out,
-                "# Stats\r\ntotal_connections_received:{}\r\ntotal_commands_processed:{}\r\n",
-                self.total_connections, self.admin.commands
+                "# Stats\r\ntotal_connections_received:{}\r\ntotal_commands_processed:{}\r\nevicted_keys:{}\r\n",
+                self.total_connections, self.admin.commands, self.evicted_keys
             )
             .unwrap();
         }

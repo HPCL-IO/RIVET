@@ -11,7 +11,7 @@ macro_rules! commands {
     (@name $op:ident $name:literal) => { $name };
     ($($op:ident $(= $name:literal)?),+ $(,)?) => {
         #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-        #[repr(u8)]
+        #[repr(u16)]
         pub enum Op { Unknown, $($op),+ }
         impl Op {
             pub const ALL: &'static [Self] = &[$(Self::$op),+];
@@ -254,7 +254,11 @@ commands!(
     Fcall,
     FcallRo = "FCALL_RO",
     EvalRo = "EVAL_RO",
-    EvalshaRo = "EVALSHA_RO"
+    EvalshaRo = "EVALSHA_RO",
+    Memory,
+    ObjectInfo = "OBJECT",
+    Rvhotkeys,
+    Rvbigkeys
 );
 #[derive(Clone, Debug)]
 pub struct Request {
@@ -335,6 +339,7 @@ pub fn request(buf: &mut BytesMut, native: bool) -> io::Result<Option<Request>> 
     if buf.is_empty() {
         return Ok(None);
     }
+    let named = !native || buf[0] == 0;
     let (mut pos, argc, mut op) = if native {
         if buf.len() < 3 {
             return Ok(None);
@@ -374,7 +379,7 @@ pub fn request(buf: &mut BytesMut, native: bool) -> io::Result<Option<Request>> 
             args: words.map(|w| line.slice_ref(w)).collect(),
         }));
     };
-    if argc > MAX_ARGS {
+    if argc > MAX_ARGS + usize::from(native && named) || named && argc == 0 {
         return Err(bad());
     }
     let mut ranges: smallvec::SmallVec<[Range<usize>; 4]> = smallvec::SmallVec::new();
@@ -410,7 +415,7 @@ pub fn request(buf: &mut BytesMut, native: bool) -> io::Result<Option<Request>> 
     }
     let frame = buf.split_to(pos).freeze();
     let mut values = ranges.into_iter().map(|r| frame.slice(r));
-    if !native {
+    if named {
         op = Op::parse(&values.next().unwrap());
     }
     Ok(Some(Request {

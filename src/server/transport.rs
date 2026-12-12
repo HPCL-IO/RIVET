@@ -112,11 +112,10 @@ async fn listen(
             _ = expire.tick() => {
                 let Some(mut engine) = db.try_lock() else {continue;};
                 let now = engine.now();
-                let mut completed = Vec::new();
                 for space in &mut engine.dbs {
                     space.expire_due(now, 128);
-                    space.serve_blocked(now, &mut completed);
                 }
+                let completed = engine.wake_waiters(true,0,now);
                 let rev = engine.commit_journal()?.unwrap_or(0);
                 for (tx, reply) in completed {
                     let _ = tx.send((reply, rev));

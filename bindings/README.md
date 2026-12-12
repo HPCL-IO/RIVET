@@ -70,3 +70,6 @@ try (Client client = Client.connect("localhost", 6380, 5000)) {
 Use a verified TLS socket with `Client(socket)` in Python, `Open(conn)` in Go, `Client.open(socket)` in Node.js or `new Client(socket)` in Java. Complete server identity verification using the configured server name and CA. Supply a client identity on that socket when the server requires mTLS.
 
 Run `python tests/verify_bindings.py --server path/to/rivet-server` from the repository with Python, Go, Node.js and a JDK available on PATH. It starts an isolated server and checks binary keys, cross-language writes, snapshots and revision gaps. The embedded [C API](../LIBRARY.md#embedded-c-library) runs in the calling process.
+
+
+RVT/1 also accepts a named command frame. Use opcode zero and supply the command name as the first length-prefixed argument. Python, Node.js and Java accept a string command name in `call`. Go offers `CallNamed`. Existing one-byte opcodes keep their original meanings.

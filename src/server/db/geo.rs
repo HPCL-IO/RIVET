@@ -165,11 +165,16 @@ impl<'a> Query<'a> {
                 return Err(SYNTAX);
             }
         }
-        if q.origin.is_none()
-            || q.shape.is_none()
-            || q.any && q.count.is_none()
-            || q.store.is_some() && (q.coord || q.dist || q.hash)
-        {
+        if q.origin.is_none() {
+            return Err("ERR exactly one of FROMMEMBER or FROMLONLAT is required");
+        }
+        if q.shape.is_none() {
+            return Err("ERR exactly one of BYRADIUS and BYBOX is required");
+        }
+        if q.any && q.count.is_none() {
+            return Err("ERR ANY requires COUNT");
+        }
+        if q.store.is_some() && (q.coord || q.dist || q.hash) {
             return Err(SYNTAX);
         }
         if matches!(q.shape,Some(Shape::Radius(v)) if v<0.0)
@@ -200,7 +205,10 @@ impl Db {
                 i += 1;
             }
             let triples = a[i..].chunks_exact(3);
-            if triples.len() == 0 || !triples.remainder().is_empty() {
+            if triples.len() == 0
+                || !triples.remainder().is_empty()
+                || a[1..i].iter().any(|o| eq(o, b"NX")) && a[1..i].iter().any(|o| eq(o, b"XX"))
+            {
                 return Err(SYNTAX);
             }
             for row in triples {

@@ -16,6 +16,8 @@ use std::{
 
 #[derive(Clone)]
 struct Settings {
+    memory: u64,
+    policy: &'static str,
     slow_us: i64,
     slow_limit: usize,
     latency_ms: u64,
@@ -23,6 +25,8 @@ struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
+            memory: 0,
+            policy: "noeviction",
             slow_us: 10000,
             slow_limit: 128,
             latency_ms: 0,
@@ -31,6 +35,18 @@ impl Default for Settings {
 }
 impl Settings {
     fn set(&mut self, name: &[u8], raw: &[u8]) -> Result<(), &'static str> {
+        if eq(name, b"maxmemory") {
+            self.memory = super::memory::size_limit(raw)?;
+            return Ok(());
+        }
+        if eq(name, b"maxmemory-policy") {
+            self.policy = super::memory::POLICIES
+                .iter()
+                .copied()
+                .find(|v| eq(raw, v.as_bytes()))
+                .ok_or(SYNTAX)?;
+            return Ok(());
+        }
         let val = integer(raw)?;
         if eq(name, b"slowlog-log-slower-than") {
             self.slow_us = val;
@@ -43,8 +59,10 @@ impl Settings {
         }
         Ok(())
     }
-    fn values(&self) -> [(&'static str, String); 3] {
+    fn values(&self) -> [(&'static str, String); 5] {
         [
+            ("maxmemory", self.memory.to_string()),
+            ("maxmemory-policy", self.policy.to_owned()),
             ("slowlog-log-slower-than", self.slow_us.to_string()),
             ("slowlog-max-len", self.slow_limit.to_string()),
             ("latency-monitor-threshold", self.latency_ms.to_string()),
@@ -109,6 +127,9 @@ pub(super) struct Admin {
     pub pause: tokio::sync::watch::Sender<Option<(Instant, bool)>>,
 }
 impl Admin {
+    pub(super) fn memory_limit(&self) -> (u64, &'static str) {
+        (self.settings.memory, self.settings.policy)
+    }
     pub fn new(cfg: &Config) -> io::Result<Self> {
         Ok(Self {
             settings: cfg
@@ -421,11 +442,13 @@ impl Engine {
                     next.set(&pair[0], &pair[1])?;
                 }
                 self.admin.slow.truncate(next.slow_limit);
+                self.track_memory(next.memory > 0);
                 self.admin.settings = next;
                 Ok(Reply::ok())
             }
             [cmd] if eq(cmd, b"RESETSTAT") => {
                 self.admin.commands = 0;
+                self.evicted_keys = 0;
                 self.total_connections = 0;
                 Ok(Reply::ok())
             }

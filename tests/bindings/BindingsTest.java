@@ -5,7 +5,7 @@ import java.util.Arrays;
 public class BindingsTest {
     public static void main(String[] args) throws Exception {
         try (Client client = Client.connect("127.0.0.1", Integer.parseInt(System.getenv("RIVET_NATIVE_TEST_PORT")), 5000)) {
-            client.call(45, System.getenv("RIVET_NATIVE_TEST_PASSWORD").getBytes(StandardCharsets.UTF_8));
+            client.call("AUTH", System.getenv("RIVET_NATIVE_TEST_PASSWORD").getBytes(StandardCharsets.UTF_8));
             byte[] key = {0, (byte) 255};
             byte[] name = "interop.java".getBytes(StandardCharsets.US_ASCII);
             var initial = client.snapshot();

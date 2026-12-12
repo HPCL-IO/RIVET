@@ -90,7 +90,11 @@ export class Client {
     }
 
     async call(op, ...args) {
-        if (!Number.isInteger(op) || op < 1 || op > 255 || args.length > 4096)
+        if (typeof op === "string") {
+            args.unshift(op);
+            op = 0;
+        }
+        if (!Number.isInteger(op) || op < 0 || op > 255 || (op === 0 && !args.length) || args.length > 4096 + Number(op === 0))
             throw new RangeError("invalid opcode or argument count");
         const header = Buffer.alloc(3);
         header[0] = op;

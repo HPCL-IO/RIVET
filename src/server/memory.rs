@@ -1,0 +1,247 @@
+use super::{
+    Db, Engine, Op, Reply, Request, Session,
+    db::{Object, SYNTAX, eq, integer},
+};
+use bytes::Bytes;
+use std::{collections::hash_map::RandomState, hash::BuildHasher, time::Instant};
+
+pub(super) const POLICIES: [&str; 8] = [
+    "noeviction",
+    "allkeys-lru",
+    "allkeys-lfu",
+    "allkeys-random",
+    "volatile-lru",
+    "volatile-lfu",
+    "volatile-random",
+    "volatile-ttl",
+];
+const OOM: &str = "OOM command not allowed when used memory exceeds maxmemory";
+
+#[derive(Clone, Copy)]
+pub(super) struct Access {
+    count: u64,
+    seen: u64,
+    last: Instant,
+}
+
+fn charge(key: &Bytes, value: &Object) -> u64 {
+    let size = match value {
+        Object::String(bytes) => bytes.len() as u64 + 12,
+        _ => bincode::serialized_size(value).unwrap_or(u64::MAX),
+    };
+    size.saturating_add(key.len() as u64 + 32)
+}
+
+pub(super) fn size_limit(value: &[u8]) -> Result<u64, &'static str> {
+    let end = value
+        .iter()
+        .position(|b| !b.is_ascii_digit())
+        .unwrap_or(value.len());
+    let n = std::str::from_utf8(&value[..end])
+        .ok()
+        .and_then(|s| s.parse::<u64>().ok())
+        .ok_or(SYNTAX)?;
+    let factor = match value[end..].to_ascii_lowercase().as_slice() {
+        b"" | b"b" => 1,
+        b"k" => 1000,
+        b"m" => 1_000_000,
+        b"g" => 1_000_000_000,
+        b"kb" => 1024,
+        b"mb" => 1 << 20,
+        b"gb" => 1 << 30,
+        _ => return Err(SYNTAX),
+    };
+    n.checked_mul(factor).ok_or(SYNTAX)
+}
+
+impl Db {
+    pub(super) fn record_access(&mut self, key: &Bytes) {
+        if !self.observing || !self.data.entries.contains_key(key) {
+            return;
+        }
+        let access = self.heat.entry(key.clone()).or_insert_with(|| Access {
+            count: 0,
+            seen: self.sequence.wrapping_sub(1),
+            last: Instant::now(),
+        });
+        if access.seen != self.sequence {
+            access.count = access.count.saturating_add(1);
+            access.seen = self.sequence;
+            access.last = Instant::now();
+        }
+    }
+
+    fn key_usage(&self, key: &Bytes) -> Option<u64> {
+        self.data.entries.get(key).map(|e| charge(key, &e.value))
+    }
+    fn bytes_used(&self) -> u64 {
+        if let Some(bytes) = self.memory_bytes {
+            return bytes;
+        }
+        self.data
+            .entries
+            .iter()
+            .map(|(k, v)| charge(k, &v.value))
+            .fold(0, u64::saturating_add)
+    }
+    pub(super) fn resize_key(&mut self, key: &Bytes, next: Option<&Object>) {
+        if let Some(total) = self.memory_bytes {
+            self.memory_bytes = Some(
+                total
+                    .saturating_sub(self.key_usage(key).unwrap_or(0))
+                    .saturating_add(next.map_or(0, |v| charge(key, v))),
+            );
+        }
+    }
+    pub(super) fn inspect_memory(
+        &mut self,
+        op: Op,
+        a: &[Bytes],
+        now: i64,
+    ) -> Result<Reply, &'static str> {
+        use Op::*;
+        if matches!(op, Rvhotkeys | Rvbigkeys) {
+            let n = usize::try_from(integer(&a[0])?)
+                .ok()
+                .filter(|n| *n <= 4096)
+                .ok_or(SYNTAX)?;
+            self.expire_due(now, usize::MAX);
+            let mut rows: Vec<_> = self
+                .data
+                .entries
+                .iter()
+                .map(|(key, e)| {
+                    let value = if op == Rvbigkeys {
+                        charge(key, &e.value)
+                    } else {
+                        self.heat.get(key).map_or(0, |v| v.count)
+                    };
+                    (value, key.clone())
+                })
+                .collect();
+            rows.sort_unstable_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+            return Ok(Reply::Array(
+                rows.into_iter()
+                    .take(n)
+                    .map(|(n, k)| Reply::Array(vec![Reply::Bulk(k), Reply::Int(n as i64)]))
+                    .collect(),
+            ));
+        }
+        let [cmd, key, rest @ ..] = a else {
+            return Err(SYNTAX);
+        };
+        self.expire_key(key, now);
+        match op {
+            Memory if eq(cmd, b"USAGE") => {
+                if !rest.is_empty()
+                    && !matches!(rest, [flag,n] if eq(flag,b"SAMPLES") && integer(n).is_ok_and(|v|v>=0))
+                {
+                    return Err(SYNTAX);
+                }
+                Ok(self
+                    .key_usage(key)
+                    .map_or(Reply::Null, |v| Reply::Int(v as i64)))
+            }
+            ObjectInfo if rest.is_empty() => {
+                if !(eq(cmd, b"FREQ") || eq(cmd, b"IDLETIME") || eq(cmd, b"ENCODING")) {
+                    return Err(SYNTAX);
+                }
+                let Some(entry) = self.data.entries.get(key) else {
+                    return Ok(Reply::Null);
+                };
+                let access = self.heat.get(key);
+                if eq(cmd, b"FREQ") {
+                    return Ok(Reply::Int(access.map_or(0, |v| v.count as i64)));
+                }
+                if eq(cmd, b"IDLETIME") {
+                    return Ok(Reply::Int(
+                        access.map_or(0, |v| v.last.elapsed().as_secs() as i64),
+                    ));
+                }
+                Ok(Reply::text(entry.value.encoding()))
+            }
+            _ => Err(SYNTAX),
+        }
+    }
+}
+
+impl Engine {
+    pub(super) fn track_memory(&mut self, enabled: bool) {
+        for db in &mut self.dbs[..16] {
+            db.memory_bytes = enabled.then(|| db.bytes_used());
+        }
+    }
+    pub(super) fn live_bytes(&self) -> u64 {
+        self.dbs[..16]
+            .iter()
+            .map(Db::bytes_used)
+            .fold(0, u64::saturating_add)
+    }
+    pub(super) fn enforce_memory(&mut self, before: u64) -> Result<(), &'static str> {
+        let (limit, policy) = self.admin.memory_limit();
+        if limit == 0 {
+            return Ok(());
+        }
+        let used = self.live_bytes();
+        if used <= limit || used < before {
+            return Ok(());
+        }
+        if policy == "noeviction" {
+            return Err(OOM);
+        }
+        let volatile = policy.starts_with("volatile-");
+        let random = RandomState::new();
+        let current = Instant::now();
+        let mut candidates = Vec::new();
+        for (i, db) in self.dbs[..16].iter().enumerate() {
+            for (k, e) in &db.data.entries {
+                let expiry = db.deadlines.get(k);
+                if volatile && expiry.is_none() || db.transaction_touched(k) {
+                    continue;
+                }
+                let access = db.heat.get(k);
+                let rank = if policy.ends_with("random") {
+                    random.hash_one((i, k))
+                } else if policy.ends_with("lfu") {
+                    access.map_or(0, |v| v.count)
+                } else if policy.ends_with("ttl") {
+                    expiry.copied().unwrap_or(i64::MAX) as u64
+                } else {
+                    0
+                };
+                candidates.push((
+                    rank,
+                    access.map_or(self.started, |v| v.last).min(current),
+                    i,
+                    k.clone(),
+                    charge(k, &e.value),
+                ));
+            }
+        }
+        candidates.sort_unstable();
+        let mut excess = used - limit;
+        let mut evicted = 0;
+        for (_, _, i, key, bytes) in candidates {
+            self.dbs[i].delete(&key);
+            evicted += 1;
+            excess = excess.saturating_sub(bytes);
+            if excess == 0 {
+                self.evicted_keys += evicted;
+                return Ok(());
+            }
+        }
+        Err(OOM)
+    }
+    pub(super) fn budgeted_command(&mut self, s: &mut Session, r: &Request, now: i64) -> Reply {
+        let before = self.live_bytes();
+        for db in &mut self.dbs {
+            db.begin_transaction();
+        }
+        let reply = self.command_inner(s, r, now);
+        let result = self.enforce_memory(before);
+        for db in &mut self.dbs {
+            db.end_transaction(result.is_ok());
+        }
+        result.map_or_else(Reply::error, |_| reply)
+    }
+}

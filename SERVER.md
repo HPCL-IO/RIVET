@@ -257,10 +257,10 @@ Release measurements on Windows x64, Intel Core i9-10900KF, loopback TCP, with s
 
 | Operation | Pipeline depth | RESP2 ops/s | RVT/1 ops/s | RESP2 p99 per batch | RVT/1 p99 per batch |
 |---|---:|---:|---:|---:|---:|
-| SET | 1 | 36,803 | 37,343 | 68.1 Ã‚Âµs | 77.8 Ã‚Âµs |
-| GET | 1 | 36,922 | 37,819 | 63.3 Ã‚Âµs | 59.8 Ã‚Âµs |
-| SET | 64 | 882,609 | 995,367 | 124.9 Ã‚Âµs | 119.8 Ã‚Âµs |
-| GET | 64 | 1,209,547 | 1,396,497 | 106.6 Ã‚Âµs | 101.2 Ã‚Âµs |
+| SET | 1 | 36,803 | 37,343 | 68.1 Ãƒâ€šÃ‚Âµs | 77.8 Ãƒâ€šÃ‚Âµs |
+| GET | 1 | 36,922 | 37,819 | 63.3 Ãƒâ€šÃ‚Âµs | 59.8 Ãƒâ€šÃ‚Âµs |
+| SET | 64 | 882,609 | 995,367 | 124.9 Ãƒâ€šÃ‚Âµs | 119.8 Ãƒâ€šÃ‚Âµs |
+| GET | 64 | 1,209,547 | 1,396,497 | 106.6 Ãƒâ€šÃ‚Âµs | 101.2 Ãƒâ€šÃ‚Âµs |
 
 Both listeners used the same RIVET release engine. Redis 7.2.11 served as the independent reference for compatibility and bidirectional migration.
 ### Standalone server comparison
@@ -284,3 +284,12 @@ Run `python tools/compare_servers.py --rivet-image <image> --valkey-image <image
 For replayable messages, publish using `XADD news * message payload` and read with `XREAD BLOCK 5000 STREAMS news last-delivered-id`. Each subscriber persists its last processed ID and can resume after disconnect or server restart. Enable the journal and select the fsync policy required by the publisher. Entries remain available until explicitly deleted or trimmed.
 
 `RVSNAPSHOT MATCH pattern` returns a filtered snapshot and an atomic starting cursor. Poll with `RVCHANGES epoch cursor scan-limit MATCH pattern`. The reply contains the next cursor and the matching changes. Advance to that cursor even for an empty batch. After `LAGGED`, take a fresh filtered snapshot.
+
+
+### Memory limits and key activity
+
+Configure `maxmemory` in bytes and `maxmemory-policy` with CONFIG SET. A zero budget is unlimited. The budget covers live key bytes, serialized value size and a fixed 32-byte entry charge in the 16 user databases. The ring, connection buffers, runtime and allocator overhead account for additional process memory. `MEMORY USAGE key` and `INFO memory` use the same accounting.
+
+Supported policies are `noeviction`, `allkeys-lru`, `allkeys-lfu`, `allkeys-random`, `volatile-lru`, `volatile-lfu`, `volatile-random` and `volatile-ttl`. The server ranks all eligible keys when it needs space. A command's changed keys are protected. An allocation that cannot fit returns OOM and restores its writes and candidate evictions. LFU uses unsampled reference counts for the running process. Activity counters restart with the process.
+
+Use `OBJECT FREQ key`, `OBJECT IDLETIME key`, `OBJECT ENCODING key`, `RVHOTKEYS count` and `RVBIGKEYS count` to inspect key activity and size. The last two return key/value pairs in descending rank.

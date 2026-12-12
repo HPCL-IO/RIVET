@@ -84,8 +84,15 @@ public final class Client implements Closeable {
         return tag == 7 ? new LinkedHashSet<>(values) : values;
     }
 
+    public Object call(String command, byte[]... args) throws IOException {
+        byte[][] named = new byte[args.length + 1][];
+        named[0] = command.getBytes(java.nio.charset.StandardCharsets.US_ASCII);
+        System.arraycopy(args, 0, named, 1, args.length);
+        return call(0, named);
+    }
+
     public synchronized Object call(int op, byte[]... args) throws IOException {
-        if (op < 1 || op > 255 || args.length > 4096) throw new IllegalArgumentException("invalid opcode or argument count");
+        if (op < 0 || op > 255 || (op == 0 && args.length == 0) || args.length > (op == 0 ? 4097 : 4096)) throw new IllegalArgumentException("invalid opcode or argument count");
         long size = 3;
         for (byte[] arg : args) size += 4L + arg.length;
         if (size > 16 << 20) throw new IllegalArgumentException("frame too large");

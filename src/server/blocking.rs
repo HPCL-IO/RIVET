@@ -51,6 +51,9 @@ impl Blocked {
             },
         )
     }
+    pub fn has_ready(&self) -> bool {
+        !self.ready.is_empty()
+    }
     pub fn len(&self) -> usize {
         self.clients.len()
     }
@@ -157,5 +160,40 @@ impl Db {
                 }
             }
         }
+    }
+}
+
+pub(super) type Completed = Vec<(oneshot::Sender<(Reply, u64)>, Reply)>;
+impl super::Engine {
+    pub(super) fn wake_waiters(&mut self, all: bool, selected: usize, now: i64) -> Completed {
+        let start = if all { 0 } else { selected };
+        let end = if all { 16 } else { selected + 1 };
+        let mut completed = Vec::new();
+        let budget = self.admin.memory_limit().0 > 0;
+        for i in start..end {
+            if !self.dbs[i].blocked.has_ready() {
+                continue;
+            }
+            let before = budget.then(|| self.live_bytes());
+            if budget {
+                for db in &mut self.dbs {
+                    db.begin_transaction();
+                }
+            }
+            let index = completed.len();
+            self.dbs[i].serve_blocked(now, &mut completed);
+            if let Some(before) = before {
+                let result = self.enforce_memory(before);
+                for db in &mut self.dbs {
+                    db.end_transaction(result.is_ok());
+                }
+                if let Err(err) = result {
+                    for (_, reply) in &mut completed[index..] {
+                        *reply = Reply::error(err);
+                    }
+                }
+            }
+        }
+        completed
     }
 }

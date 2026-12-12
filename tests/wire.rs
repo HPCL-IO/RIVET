@@ -10,7 +10,12 @@ fn incremental_frames_preserve_boundaries_and_binary_bytes() {
     let mut native = Vec::new();
     encode_request(Op::Set, &[b"k\0", b"\xff\r\nv"], &mut native).unwrap();
     let resp = b"*3\r\n$3\r\nSET\r\n$2\r\nk\0\r\n$4\r\n\xff\r\nv\r\n";
-    for (wire, mode) in [(native.as_slice(), true), (resp.as_slice(), false)] {
+    let named = [b"\x00\x00\x03\x00\x00\x00\x03SET".as_slice(), &native[3..]].concat();
+    for (wire, mode) in [
+        (native.as_slice(), true),
+        (named.as_slice(), true),
+        (resp.as_slice(), false),
+    ] {
         for i in 0..wire.len() {
             let mut b = BytesMut::from(&wire[..i]);
             assert!(request(&mut b, mode).unwrap().is_none());
