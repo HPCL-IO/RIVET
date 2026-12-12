@@ -374,7 +374,10 @@ commands!(
     Tdigestbyrevrank = "TDIGEST.BYREVRANK",
     Tdigestquantile = "TDIGEST.QUANTILE",
     Tdigestcdf = "TDIGEST.CDF",
-    Tdigesttrimmedmean = "TDIGEST.TRIMMED_MEAN"
+    Tdigesttrimmedmean = "TDIGEST.TRIMMED_MEAN",
+    Rvcrdt,
+    Rvcrdtread,
+    Rvcrdtpage
 );
 #[derive(Clone, Debug)]
 pub struct Request {

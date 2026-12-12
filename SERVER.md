@@ -190,6 +190,8 @@ A separate connection transfers an initial cut of all databases, TTLs and functi
 
 The optional quorum endpoint uses an etcd Raft group to commit RIVET data changes. It serves clients through a separate RESP2 listener. Acknowledged writes survive a single voter failure in a three-member group. [Quorum operation and configuration](ha/README.md).
 
+Regions can accept independent register, counter and set updates with native CRDT documents, then merge their states over RVT/1. [Regional synchronization](ha/REGIONS.md).
+
 ### Committed change journal
 
 `RVREPL JOURNAL` starts a subscription at the current committed revision and returns `[history, revision]`. Pass both values to `RVREPL JOURNAL history revision` for the next transaction. Each reply contains `[next_history, next_revision, record]`. A null record means caught up. A record contains its original history, revision and a list of `[database, key, type, value, expiration_ms]` postimages. Deletions have a null type, value and expiration. Library metadata is private. A transaction affecting only metadata still advances the cursor. A subscriber stores the returned cursor after processing every effect in the record. The record identity stays stable if a delivery is retried against a promoted node.

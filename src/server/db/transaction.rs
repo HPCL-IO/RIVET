@@ -11,6 +11,7 @@ pub(super) struct Savepoint {
     elements: super::elements::ElementLog,
     previous_replica: Option<HashMap<Bytes, super::JournalValue>>,
     series_index: super::series::LabelIndex,
+    crdt_keys: imbl::OrdSet<Bytes>,
     previous: HashMap<Bytes, (Option<Entry<Object>>, Option<i64>)>,
     overwritten: Vec<Change<Bytes, Object>>,
     pub(super) changes: Vec<Bytes>,
@@ -39,6 +40,7 @@ impl Db {
             elements: self.element_log.clone(),
             previous_replica: self.replica_keys.as_mut().map(std::mem::take),
             series_index: self.series_index.clone(),
+            crdt_keys: self.crdt_keys.clone(),
             previous: HashMap::new(),
             overwritten: Vec::new(),
             changes: Vec::new(),
@@ -91,6 +93,7 @@ impl Db {
             }
             self.element_log = tx.elements;
             self.series_index = tx.series_index;
+            self.crdt_keys = tx.crdt_keys;
             for (key, (old, ttl)) in tx.previous {
                 self.set_deadline(&key, ttl);
                 if let Some(at) = self.get(&key).and_then(Object::first_field_deadline) {

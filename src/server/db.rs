@@ -1,6 +1,7 @@
 use super::wire::{Op, Reply};
 mod bitmap;
 mod compact;
+mod crdt;
 use compact::{HashFields, Members};
 pub(super) mod data_commands;
 mod decimal;
@@ -42,6 +43,7 @@ pub(super) enum Object {
     Series(Box<series::Series>),
     Custom(super::extensions::Stored),
     Sketch(Box<sketch::Sketch>),
+    Crdt(Box<crdt::Document>),
 }
 impl Object {
     pub(super) fn encoding(&self) -> &'static str {
@@ -52,6 +54,7 @@ impl Object {
             Self::Set(s) => s.encoding(),
             Self::List(_) | Self::Sorted(_) => "vector",
             Self::Stream(_) => "tree",
+            Self::Crdt(_) => "crdt",
             Self::Custom(_) => "module",
             Self::Json(_) => "json",
             Self::Series(_) => "time-index",
@@ -67,6 +70,7 @@ impl Object {
             Self::Sorted(_) => "zset",
             Self::Stream(_) => "stream",
             Self::Custom(_) => "module",
+            Self::Crdt(_) => "crdt",
             Self::Json(_) => "ReJSON-RL",
             Self::Series(_) => "TSDB-TYPE",
             Self::Sketch(s) => s.name(),
@@ -75,6 +79,7 @@ impl Object {
     pub(super) fn reply(&self) -> Reply {
         match self {
             Self::Custom(v) => v.reply(),
+            Self::Crdt(state) => state.reply(),
             Self::String(b) => Reply::Bulk(b.clone()),
             Self::Hash(h) => Reply::Map(
                 h.iter()
@@ -104,6 +109,7 @@ pub(super) struct Db {
     field_due: BTreeSet<(i64, Bytes)>,
     element_log: elements::ElementLog,
     series_index: series::LabelIndex,
+    crdt_keys: imbl::OrdSet<Bytes>,
     watches: HashMap<Bytes, Weak<AtomicBool>>,
     pub(super) blocked: super::blocking::Blocked,
     transaction: Option<transaction::Savepoint>,
@@ -236,6 +242,7 @@ impl Db {
             field_due: BTreeSet::new(),
             element_log: Default::default(),
             series_index: Default::default(),
+            crdt_keys: Default::default(),
             watches: HashMap::new(),
             blocked: Default::default(),
             journal_keys: None,
@@ -307,6 +314,11 @@ impl Db {
         self.resize_key(k, Some(&v));
         self.record_elements(k, Some(&v), fields);
         self.index_series(k, Some(&v));
+        if matches!(&v, Object::Crdt(_)) {
+            self.crdt_keys.insert(k.clone());
+        } else if matches!(self.get(k), Some(Object::Crdt(_))) {
+            self.crdt_keys.remove(k);
+        }
         if let Some(old) = self.get(k).and_then(Object::first_field_deadline) {
             self.field_due.remove(&(old, k.clone()));
         }
@@ -355,6 +367,9 @@ impl Db {
         }
         if let Some(old) = self.get(k).and_then(Object::first_field_deadline) {
             self.field_due.remove(&(old, k.clone()));
+        }
+        if matches!(self.get(k), Some(Object::Crdt(_))) {
+            self.crdt_keys.remove(k);
         }
         if self.data.entries.remove(k).is_none() {
             return false;
@@ -436,6 +451,9 @@ impl Db {
     }
     fn run_inner(&mut self, op: Op, a: &[Bytes], now: i64) -> Result<Reply> {
         use Op::*;
+        if op == Rvcrdtpage {
+            return self.crdt_page(a);
+        }
         if op == Rvvalidate {
             if a.len() < 3 || a.len().is_multiple_of(2) {
                 return Err(ARITY);
@@ -473,6 +491,7 @@ impl Db {
             Tscreate | Tsalter | Tsadd | Tsmadd | Tsincrby | Tsdecrby | Tsdel | Tsget | Tsrange
             | Tsrevrange | Tsinfo | Tscreaterule | Tsdeleterule | Tsqueryindex | Tsmget
             | Tsmrange | Tsmrevrange => self.series_command(op, a, now),
+            Rvcrdt | Rvcrdtread => self.crdt(op, a),
             Bfreserve | Bfadd | Bfmadd | Bfexists | Bfmexists | Bfinsert | Bfcard | Bfinfo
             | Bfscandump | Bfloadchunk => self.bloom_command(op, a),
             Cfreserve | Cfadd | Cfaddnx | Cfexists | Cfmexists | Cfcount | Cfdel | Cfinsert

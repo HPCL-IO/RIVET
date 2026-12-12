@@ -133,6 +133,8 @@ pub(super) fn categories(name: &str) -> &'static [&'static str] {
         | "subscribe"
         | "unsubscribe" => &["pubsub", "slow"],
         "publish" => &["fast", "pubsub"],
+        "rvcrdt" => &["keyspace", "slow", "write"],
+        "rvcrdtread" | "rvcrdtpage" => &["keyspace", "slow", "read"],
         "rvcas" => &["slow", "transaction", "write"],
         "rvchanges" | "rvsnapshot" | "scan" => &["keyspace", "read", "slow"],
         "sadd" | "smove" | "srem" => &["fast", "set", "write"],
@@ -296,6 +298,7 @@ pub(super) fn specs(name: &str) -> &'static [(Begin, Find, Access)] {
         | "lrange"
         | "pexpiretime"
         | "pttl"
+        | "rvcrdtread"
         | "rvget"
         | "scard"
         | "sismember"
@@ -328,7 +331,7 @@ pub(super) fn specs(name: &str) -> &'static [(Begin, Find, Access)] {
         | "zscore" => &[(Index(1), Range(0, 1, 0), Read)],
         "bitfield" | "decr" | "decrby" | "getdel" | "getex" | "getset" | "hgetdel" | "hgetex"
         | "hincrby" | "hincrbyfloat" | "incr" | "incrby" | "incrbyfloat" | "lpop" | "rpop"
-        | "rvlease" | "set" | "setbit" | "zincrby" | "zpopmax" | "zpopmin" => {
+        | "rvcrdt" | "rvlease" | "set" | "setbit" | "zincrby" | "zpopmax" | "zpopmin" => {
             &[(Index(1), Range(0, 1, 0), Both)]
         }
         "bitop" => &[
@@ -699,6 +702,9 @@ pub(super) const NAMES: &[&str] = &[
     "rvcluster|cursor",
     "rvcluster|move",
     "rvcluster|snapshot",
+    "rvcrdt",
+    "rvcrdtpage",
+    "rvcrdtread",
     "rvelemchanges",
     "rvelemrev",
     "rvelemsnapshot",
