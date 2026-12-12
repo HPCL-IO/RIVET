@@ -1,15 +1,30 @@
 [package]
-name = "rivet-kv"
+name = "rivet-store"
 version = "0.4.0-rc.3"
 edition = "2024"
 authors = ["RIVET team"]
-publish = false
+publish = ["crates-io"]
+include = [
+    "/src/**/*.rs",
+    "/tests/*.rs",
+    "/examples/*.rs",
+    "/examples/extension/server.rs",
+    "/benches/local.rs",
+    "/LICENSE",
+    "/CRATES.md",
+]
 description = "Ring-backed In-memory Versioned Event Table: a key-value and event store with a Redis-compatible server"
 license = "Apache-2.0"
 repository = "https://github.com/HPCL-IO/RIVET"
-readme = "README.md"
+readme = "CRATES.md"
 keywords = ["key-value", "redis", "event-store", "database", "io-uring"]
 categories = ["database-implementations", "caching"]
+
+[lib]
+name = "rivet_kv"
+
+[package.metadata.docs.rs]
+features = ["client", "native-server", "server", "http", "uring"]
 
 [workspace]
 members = ["bindings/c"]

@@ -1533,11 +1533,11 @@ dependencies = [
 name = "rivet-c"
 version = "0.4.0-rc.3"
 dependencies = [
- "rivet-kv",
+ "rivet-store",
 ]
 
 [[package]]
-name = "rivet-kv"
+name = "rivet-store"
 version = "0.4.0-rc.3"
 dependencies = [
  "actix-web",

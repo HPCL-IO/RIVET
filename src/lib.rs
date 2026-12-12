@@ -1,3 +1,5 @@
+#![doc = include_str!("../CRATES.md")]
+
 use std::borrow::Borrow;
 use std::collections::{HashMap, VecDeque};
 use std::hash::Hash;

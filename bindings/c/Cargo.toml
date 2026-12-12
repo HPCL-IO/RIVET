@@ -9,4 +9,4 @@ license = "Apache-2.0"
 crate-type = ["cdylib", "staticlib"]
 
 [dependencies]
-rivet-kv = { path = "../.." }
+rivet-store = { path = "../.." }

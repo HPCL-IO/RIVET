@@ -1,10 +1,10 @@
 # RIVET embedded library
 
-`rivet-kv` gives a Rust process the same table the server uses, without a network hop: keys, values and a bounded ring of recent mutations behind one lock, with any number of independent cursors following the changes.
+The `rivet-store` package exports the `rivet_kv` library. It gives a Rust process the same table the server uses, without a network hop: keys, values and a bounded ring of recent mutations behind one lock, with any number of independent cursors following the changes.
 
 ```toml
 [dependencies]
-rivet-kv = { git = "https://github.com/HPCL-IO/RIVET", tag = "v0.2.0" }
+rivet-store = "=0.4.0-rc.3"
 ```
 
 ```rust
@@ -28,8 +28,10 @@ A device connection index can keep the revision returned by `put` and use `remov
 | Feature | Enables |
 |---|---|
 | *(default)* | The embedded table, subscriptions and snapshots |
-| `client` | The RVT/1 TCP client and `rivet-cli` |
-| `server` | `rivet-server` with RESP2/3, RVT/1, Lua, Pub/Sub and snapshots |
+| `rvt2` | The RVT/2 wire codec |
+| `client` | Rust clients and `rivet-cli` with RVT/1 and RVT/2 |
+| `native-server` | Standalone `rivet-native` with RVT/2 only |
+| `server` | `rivet-server` with RESP2/3, RVT/1, RVT/2, Lua, Pub/Sub and snapshots |
 | `http` | The `rivet-http` REST adapter |
 | `uring` | Linux `io_uring` worker wakeups |
 

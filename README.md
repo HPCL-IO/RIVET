@@ -187,7 +187,22 @@ The source tree and local 0.4.0-rc.3 packages include these features. The downlo
 
 ## Quick start
 
-### Linux
+### Cargo (0.4.0-rc.3)
+
+Install the [rivet-store package](https://crates.io/crates/rivet-store/0.4.0-rc.3) with Rust and a native C/C++ toolchain. See the [build prerequisites](RELEASING.md) for platform details.
+
+```sh
+cargo install rivet-store --version 0.4.0-rc.3 --locked --features server,client --bin rivet-server --bin rivet-cli
+rivet-server
+```
+
+Cargo installs the executables on your PATH. Use `rivet-cli` in place of `./rivet-cli` in the examples below. For the [standalone RVT/2 server](NATIVE.md), install only `rivet-native`.
+
+```sh
+cargo install rivet-store --version 0.4.0-rc.3 --locked --features native-server --bin rivet-native
+```
+
+### Linux (v0.2.0)
 
 ```sh
 curl -LO https://github.com/HPCL-IO/RIVET/releases/download/v0.2.0/rivet-0.2.0-linux-amd64.tar.gz
@@ -197,7 +212,7 @@ tar -xzf rivet-0.2.0-linux-amd64.tar.gz
 ./rivet-server
 ```
 
-### Windows
+### Windows (v0.2.0)
 
 ```powershell
 Invoke-WebRequest https://github.com/HPCL-IO/RIVET/releases/download/v0.2.0/rivet-0.2.0-windows-x64.zip -OutFile rivet.zip
@@ -205,7 +220,7 @@ Expand-Archive rivet.zip -DestinationPath rivet
 .\rivet\rivet-server.exe
 ```
 
-### Podman
+### Podman (v0.2.0)
 
 ```sh
 podman load -i rivet-0.2.0-linux-amd64.oci.tar
@@ -257,7 +272,7 @@ redis-cli RVCHANGES <epoch> <revision> 100
 
 ```toml
 [dependencies]
-rivet-kv = { git = "https://github.com/HPCL-IO/RIVET", tag = "v0.2.0", features = ["client"] }
+rivet-store = { version = "=0.4.0-rc.3", features = ["client"] }
 ```
 
 ```rust
