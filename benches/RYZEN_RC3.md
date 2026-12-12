@@ -82,3 +82,36 @@ The table gives the maximum per-process Linux VmHWM in MiB across the six comple
 | 64 | 10.55 | 8.95 | 13.94 | 7.96 | 27.70 | 13.94 |
 
 The additional peer is Dragonfly epoll with 300 µs shard polling at P1 and Redis 100 Hz at P16/P64.
+
+## Default and dedicated CPU profiles
+
+Two reverse-order rounds on the same packaged RC3 executable compared the unmodified environment with TOKIO_WORKER_THREADS=1 and RIVET_NETWORK_POLL_US=300. The default process used a single CPU by affinity and a zero polling budget. Each timed interval ran the full workload on eight clients. After each sample, the server saw three quiet seconds and a sequence of single-key reads spread over increasingly long gaps. The quiet and sparse probes are recorded independently of the throughput samples.
+
+| Depth | Profile | SET/s | GET/s | p99 SET/GET (ms) | Server CPU SET/GET | Client CPU SET/GET |
+|---:|---|---:|---:|---:|---:|---:|
+| 1 | Default | 35,858 | 37,894 | 0.371 / 0.343 | 42% / 42% | 48% / 50% |
+| 1 | Dedicated | 43,870 | 43,068 | 0.275 / 0.283 | 100% / 100% | 61% / 58% |
+| 16 | Default | 507,644 | 570,353 | 0.411 / 0.375 | 60% / 49% | 53% / 51% |
+| 16 | Dedicated | 546,309 | 653,498 | 0.347 / 0.303 | 100% / 99% | 62% / 61% |
+| 64 | Default | 1,533,955 | 1,456,589 | 0.527 / 0.527 | 83% / 66% | 61% / 67% |
+| 64 | Dedicated | 1,526,804 | 1,577,529 | 0.455 / 0.503 | 98% / 99% | 71% / 73% |
+
+[P1 samples](results/ryzen-7945hx/default-deee0a3e-p1.json) · [P16 samples](results/ryzen-7945hx/default-deee0a3e-p16.json) · [P64 samples](results/ryzen-7945hx/default-deee0a3e-p64.json)
+
+| Profile | Quiet interval (s) | Server CPU time (s) |
+|---|---:|---:|
+| Default | 18.02 | 0.01 |
+| Dedicated | 18.02 | 0.03 |
+
+| Profile | Requested idle gap (µs) | Actual median gap (µs) | Median RTT (µs) | p99 RTT (µs) | Reads |
+|---|---:|---:|---:|---:|---:|
+| Default | 250 | 316 | 189 | 400 | 768 |
+| Default | 600 | 668 | 199 | 343 | 768 |
+| Default | 2000 | 2,078 | 298 | 471 | 768 |
+| Default | 10000 | 10,086 | 384 | 528 | 768 |
+| Dedicated | 250 | 316 | 188 | 367 | 768 |
+| Dedicated | 600 | 668 | 197 | 355 | 768 |
+| Dedicated | 2000 | 2,077 | 306 | 465 | 768 |
+| Dedicated | 10000 | 10,088 | 389 | 559 | 768 |
+
+Sparse RTTs are pooled per profile and requested gap across all six post-workload probes. The workstation guest reports process CPU time in 10 ms ticks.
