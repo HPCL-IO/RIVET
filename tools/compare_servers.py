@@ -26,6 +26,20 @@ def measure(args):
             raise RuntimeError(result.stderr.strip() or result.stdout.strip())
         return result.stdout.strip()
 
+    def counters(container):
+        lines = run("exec", container, "sh", "-c", "cat /proc/1/stat /proc/loadavg /proc/stat").splitlines()
+        proc = lines[0].rsplit(")", 1)[1].split()
+        cpus = {}
+        for line in lines[2:]:
+            fields = line.split()
+            if not fields[0].startswith("cpu") or not fields[0][3:].isdigit():
+                continue
+            if int(fields[0][3:]) in measured_cpus:
+                ticks = list(map(int, fields[1:9]))
+                cpus[fields[0]] = (sum(ticks), ticks[3] + ticks[4])
+        return int(proc[11]), int(proc[12]), float(lines[1].split()[0]), cpus
+
+    measured_cpus = cpu_set(args.server_cpus) | cpu_set(args.client_cpus)
     host = json.loads(run("info", "--format", "json"))["host"]
     warmup = max(args.keys * 12, args.warmup)
     data = {"host": {k: host.get(k) for k in ("arch", "cpus", "kernel", "os", "memTotal")},
@@ -45,6 +59,7 @@ def measure(args):
     data["host"]["smt_siblings"] = sorted(set(topology.splitlines()))
     data["host"]["cpu_model"] = run("run", "--rm", *options, "--entrypoint", "sh", args.redis_image,
                                     "-c", "sed -n 's/^model name[^:]*: //p' /proc/cpuinfo | head -1")
+    ticks_per_second = int(run("run", "--rm", *options, "--entrypoint", "getconf", args.redis_image, "CLK_TCK"))
     configs = []
     if args.baseline_rivet_image:
         configs.append(("RIVET baseline", args.baseline_rivet_image, ["rivet-server"]))
@@ -59,7 +74,7 @@ def measure(args):
         ])
     for label, image, argv in configs:
         record = {"image": image, "id": run("image", "inspect", image, "--format", "{{.Id}}"),
-                  "args": argv, "runs": [], "warm_key_counts": [], "thread_cpu_masks": []}
+                  "args": argv, "runs": [], "warm_key_counts": [], "thread_cpu_masks": [], "cpu_samples": []}
         if argv == ["rivet-server"]:
             result = run("run", "--rm", *options, "--entrypoint", "sh", image, "-c",
                          'sha256sum "$(command -v rivet-server)"')
@@ -94,7 +109,17 @@ def measure(args):
                 if seeded < args.keys * .99:
                     raise RuntimeError(f"{label} seeded {seeded} of {args.keys} keys")
                 record["warm_key_counts"].append(seeded)
+                before = counters(name)
                 out = run(*bench, "-t", "set,get", "-n", str(args.requests))
+                after = counters(name)
+                busy = {}
+                for cpu, (total, idle) in after[3].items():
+                    ticks, empty = before[3][cpu]
+                    if total > ticks:
+                        busy[cpu] = round(100 * (1 - (idle - empty) / (total - ticks)), 2)
+                record["cpu_samples"].append({"server_user_s": (after[0] - before[0]) / ticks_per_second,
+                                              "server_system_s": (after[1] - before[1]) / ticks_per_second,
+                                              "host_load1": [before[2], after[2]], "host_cpu_busy_pct": busy})
                 rows = list(csv.DictReader(io.StringIO(out)))
                 if [row.get("test") for row in rows] != ["SET", "GET"]:
                     raise RuntimeError(f"Unexpected benchmark response for {label}: {out}")
