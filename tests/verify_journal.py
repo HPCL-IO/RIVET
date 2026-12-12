@@ -27,9 +27,12 @@ def check(server, policy, root):
         c.set("keep", b"\x00\xff")
         initial = c.info("persistence")["rivet_journal_revision"]
         tx = c.pipeline()
-        tx.set("keep", b"new").set("soon", 1, px=200).rpush("list", "a", "b").select(1).hset("h", "f", "v").select(0)
+        tx.set("keep", b"new").set("ttl", b"live", px=300_000).rpush("list", "a", "b").select(1).hset("h", "f", "v").select(0)
         tx.execute()
-        assert c.info("persistence")["rivet_journal_revision"] == initial + 1
+        committed = c.info("persistence")["rivet_journal_revision"]
+        assert committed == initial + 1, (policy, initial, committed)
+        deadline = c.pexpiretime("ttl")
+        assert deadline > 0
         assert c.eval("redis.call('SET','n','1'); return redis.call('INCR','n')", 0) == 2
         with ThreadPoolExecutor(1) as pool:
             pending = pool.submit(reader.blmove, "source", "dest", 3, "LEFT", "RIGHT")
@@ -47,7 +50,8 @@ def check(server, policy, root):
         assert c.execute_command("WAITAOF", 1, 1, 40) == [1, 0]
         assert time.monotonic() - started >= 0.035
         with c.pipeline() as tx:
-            assert tx.set("tx", 1).execute_command("WAITAOF", 1, 1, 0).execute() == [True, [0, 0]]
+            tx.set("tx", 1).set("soon", 1, px=200).execute_command("WAITAOF", 1, 1, 0)
+            assert tx.execute() == [True, True, [0, 0]]
         assert c.execute_command("WAITAOF", 1, 0, 0) == [1, 0]
         child.kill()
         child.wait(5)
@@ -55,6 +59,7 @@ def check(server, policy, root):
     with open_server() as child, client() as c, client(1) as other:
         wait_for(c.ping, [child])
         assert c.mget("keep", "n", "soon", "source", "tx") == [b"new", b"2", None, None, b"1"]
+        assert c.get("ttl") == b"live" and c.pexpiretime("ttl") == deadline
         assert c.lrange("list", 0, -1) == [b"a", b"b"]
         assert c.lrange("dest", 0, -1) == [b"moved"]
         assert other.hget("h", "f") == b"v"
