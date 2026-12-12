@@ -503,3 +503,23 @@ The connection count was eight, and bounded polling was 300 µs in each arm. Thr
 [P1 samples](results/ryzen-7945hx/keys-2efcd96a-p1.json) · [P16 samples](results/ryzen-7945hx/keys-2efcd96a-p16.json) · [P64 samples](results/ryzen-7945hx/keys-2efcd96a-p64.json)
 
 At 65,536 warmed keys the compact build used 107.50–107.99 MiB RSS before the timed commands, compared with 181.47–183.21 MiB on a2605d8f. After a further 200,000 SETs, private dirty memory was 101.23–101.73 MiB on the compact build and 175.36–176.82 MiB on its comparison build. Peak RSS fell by 75.22 MiB (41.1%).
+
+## Socket backend on one core
+
+Two reverse-order rounds on 2efcd96a compared the standard Tokio sockets with the optional Linux io_uring network backend using zero and 300 microseconds of bounded polling. The process descriptor census verified at least one live io_uring instance on every ring run. P1 used 120,000 requests per operation, and P16/P64 used 400,000.
+
+Throughput and p99 are medians. Process CPU is the median share of a single core during each measured command.
+
+| Depth | Profile | SET/s | GET/s | p99 SET/GET (ms) | Server CPU SET/GET |
+|---:|---|---:|---:|---:|---:|
+| 1 | Tokio | 43,050 | 44,111 | 0.283 / 0.267 | 99% / 100% |
+| 1 | Ring | 27,868 | 25,972 | 0.503 / 0.515 | 54% / 50% |
+| 1 | Ring300 | 13,798 | 12,863 | 0.959 / 0.979 | 73% / 70% |
+| 16 | Tokio | 553,277 | 638,764 | 0.331 / 0.303 | 100% / 99% |
+| 16 | Ring | 368,804 | 358,907 | 0.615 / 0.571 | 58% / 46% |
+| 16 | Ring300 | 189,110 | 192,242 | 1.043 / 1.015 | 75% / 70% |
+| 64 | Tokio | 1,530,582 | 1,566,044 | 0.443 / 0.467 | 100% / 96% |
+| 64 | Ring | 959,431 | 1,261,880 | 0.959 / 0.735 | 72% / 73% |
+| 64 | Ring300 | 744,331 | 789,151 | 1.203 / 1.139 | 88% / 86% |
+
+[P1 samples](results/ryzen-7945hx/rings-2efcd96a-p1.json) · [P16 samples](results/ryzen-7945hx/rings-2efcd96a-p16.json) · [P64 samples](results/ryzen-7945hx/rings-2efcd96a-p64.json)

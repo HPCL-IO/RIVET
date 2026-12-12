@@ -383,6 +383,11 @@ def measure_one(args, label, base, command, reports):
                     record["process_memory_bytes"] = process_memory(proc.pid)
             sample["server_affinity"] = capture_affinity(proc.pid)
             sample["network_fds"] = network_fds(proc.pid)
+            if (
+                server_env.get("RIVET_NETWORK_BACKEND") == "io_uring"
+                and not sample["network_fds"]["io_uring"]
+            ):
+                raise RuntimeError(f"{label} has no active io_uring descriptor")
             if args.verify_values:
                 verify_values(port, args.value_bytes)
                 sample["verified_value_reads"] = 8
@@ -433,6 +438,7 @@ def main():
     ap.add_argument("--warmup-pipeline", type=int)
     ap.add_argument("--full-warmup", action="store_true")
     ap.add_argument("--rivet-poll-us", action="append", default=[], metavar="LABEL=US")
+    ap.add_argument("--rivet-network", action="append", default=[], metavar="LABEL=BACKEND")
     ap.add_argument(
         "--rivet-setting", action="append", default=[], metavar="LABEL=NAME=VALUE"
     )
@@ -486,6 +492,11 @@ def main():
                 "poll settings require a configured RIVET label and nonnegative microseconds"
             )
         server_env[label] = {"RIVET_NETWORK_POLL_US": str(int(value))}
+    for spec in args.rivet_network:
+        label, backend = spec.split("=", 1)
+        if label not in config or backend not in ("tokio", "io_uring"):
+            ap.error("RIVET network settings require a configured label and backend")
+        server_env.setdefault(label, {})["RIVET_NETWORK_BACKEND"] = backend
     bounds = {
         "RIVET_GROUP_WRITES": (0, 1),
         "RIVET_POLL_GAP_NS": (0, 4000),
