@@ -31,3 +31,16 @@ Each command used 1,000,000 requests over 1,024 preloaded keys with 64-byte valu
 | Single-thread PGO | 555,094 [518,403–575,705] | 667,373 [655,738–716,846] | 0.331 / 0.279 | -0.2% / +0.0% | 4 / 3 |
 | 4 idle PAUSE instructions | 561,367 [547,046–576,701] | 663,133 [643,501–670,691] | 0.339 / 0.291 | +0.9% / -0.6% | 4 / 1 |
 | 16 idle PAUSE instructions | 547,499 [531,915–574,382] | 654,023 [635,324–666,222] | 0.343 / 0.295 | -1.6% / -2.0% | 2 / 1 |
+
+## Pipeline depth 64
+
+Each command used 500,000 requests over 1,024 preloaded keys with 64-byte values. The range gives all six observed throughput samples. CPU time, RSS, p99 and individual round order are in the [raw results](results/ryzen-7945hx/traffic-rc3-p64.json).
+
+| Build | SET/s [min–max] | GET/s [min–max] | SET/GET p99 (ms) | SET/GET change versus RC3 | Rounds above RC3 SET/GET |
+|---|---:|---:|---:|---:|---:|
+| RC3 | 1,499,431 [1,381,304–1,552,894] | 1,620,854 [1,543,235–1,655,656] | 0.467 / 0.451 | reference | — |
+| Direct page directory | 1,488,387 [1,441,014–1,519,854] | 1,618,255 [1,572,428–1,666,773] | 0.467 / 0.443 | -0.7% / -0.2% | 3 / 2 |
+| Combined PGO | 1,531,480 [1,445,179–1,538,560] | 1,615,568 [1,548,087–1,700,789] | 0.447 / 0.447 | +2.1% / -0.3% | 4 / 2 |
+| Single-thread PGO | 1,492,650 [1,470,682–1,557,657] | 1,587,547 [1,470,682–1,655,735] | 0.463 / 0.475 | -0.5% / -2.1% | 3 / 2 |
+| 4 idle PAUSE instructions | 1,519,802 [1,483,774–1,567,498] | 1,623,480 [1,582,380–1,650,191] | 0.439 / 0.467 | +1.4% / +0.2% | 5 / 3 |
+| 16 idle PAUSE instructions | 1,497,100 [1,445,179–1,562,600] | 1,589,888 [1,358,709–1,613,006] | 0.459 / 0.459 | -0.2% / -1.9% | 3 / 1 |
