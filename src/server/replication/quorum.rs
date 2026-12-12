@@ -52,6 +52,17 @@ impl Engine {
                 }
                 Ok(Reply::ok())
             }
+            [cmd, image, field]
+                if cmd.eq_ignore_ascii_case(b"VIEW")
+                    && field.eq_ignore_ascii_case(b"DEADLINE")
+                    && image.len() as u64 <= IMAGE_LIMIT =>
+            {
+                let (_, deadline): (Object, Option<i64>) = persist::codec()
+                    .with_limit(IMAGE_LIMIT)
+                    .deserialize(image)
+                    .map_err(io::Error::other)?;
+                Ok(deadline.map_or(Reply::Null, Reply::Int))
+            }
             [cmd, image]
                 if cmd.eq_ignore_ascii_case(b"VIEW") && image.len() as u64 <= IMAGE_LIMIT =>
             {
