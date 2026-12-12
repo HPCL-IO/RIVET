@@ -94,3 +94,25 @@ fn scalar_changes_retain_field_deadlines_and_element_history_boundaries() {
         Reply::Array(vec![Reply::Int(6), Reply::Array(vec![])])
     );
 }
+
+#[test]
+fn borrowed_reads_preserve_heat_and_defer_expiration_before_touching_the_session() {
+    let mut db = Db::new(16, "epoch".into());
+    let key = Bytes::from_static(b"\0key\xff");
+    db.store(&key, Object::string("value".into()), Some(100));
+    let start = db.sequence;
+    assert_eq!(db.get_borrowed(&key, 99), Some(Reply::text("value")));
+    assert_eq!(db.sequence, start + 1);
+    assert_eq!(db.get_borrowed(&key, 100), None);
+    assert_eq!(db.sequence, start + 1);
+    assert_eq!(
+        db.run(Op::Get, std::slice::from_ref(&key), 100),
+        Ok(Reply::Null)
+    );
+    assert_eq!(db.get_borrowed(&key, 101), Some(Reply::Null));
+    let before = db.sequence;
+    db.begin_transaction();
+    assert_eq!(db.get_borrowed(&key, 101), None);
+    assert_eq!(db.sequence, before);
+    db.end_transaction(false);
+}

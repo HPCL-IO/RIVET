@@ -525,8 +525,36 @@ impl Db {
         }
         self.deadlines.get(k).map(|v| v - now).unwrap_or(-1)
     }
+    pub(super) fn get_borrowed(&mut self, key: &[u8], now: i64) -> Option<Reply> {
+        if self.transaction.is_some()
+            || self.script_reads.is_some()
+            || self.key_events.is_some()
+            || (!self.deadlines.is_empty() && self.deadlines.get(key).is_some_and(|at| *at <= now))
+        {
+            return None;
+        }
+        let next = self.sequence.wrapping_add(1);
+        let result = match self.data.entries.get_key_value(key) {
+            Some((stored, entry)) => {
+                let Object::String(super::tier::Blob::Heap(value)) = &entry.value else {
+                    return None;
+                };
+                super::memory::Access::observe_present(&mut self.heat, stored, next);
+                Reply::Bulk(value.clone())
+            }
+            None => Reply::Null,
+        };
+        self.sequence = next;
+        Some(result)
+    }
     pub fn run(&mut self, op: Op, a: &[Bytes], now: i64) -> Result<Reply> {
         use Op::*;
+        if op == Get
+            && let [key] = a
+            && let Some(reply) = self.get_borrowed(key, now)
+        {
+            return Ok(reply);
+        }
         if matches!(op, Memory | ObjectInfo | Rvhotkeys | Rvbigkeys) {
             return self.inspect_memory(op, a, now);
         }

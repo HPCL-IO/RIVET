@@ -24,6 +24,34 @@ pub(super) struct Access {
     last: Instant,
 }
 
+impl Access {
+    fn new(sequence: u64) -> Self {
+        Self {
+            count: 1,
+            seen: sequence,
+            last: Instant::now(),
+        }
+    }
+
+    fn hit(&mut self, sequence: u64) {
+        self.count = self.count.saturating_add(1);
+        self.seen = sequence;
+        self.last = Instant::now();
+    }
+
+    pub(super) fn observe_present(
+        heat: &mut std::collections::HashMap<Bytes, Self>,
+        key: &Bytes,
+        sequence: u64,
+    ) {
+        if let Some(access) = heat.get_mut(key) {
+            access.hit(sequence);
+        } else {
+            heat.insert(key.clone(), Self::new(sequence));
+        }
+    }
+}
+
 fn charge(key: &Bytes, value: &Object) -> u64 {
     let size = match value {
         Object::String(bytes) => bytes.len() as u64 + 12,
@@ -69,19 +97,10 @@ impl Db {
                 if access.seen != self.sequence
                     && (stored || !in_transaction || self.data.entries.contains_key(key)) =>
             {
-                access.count = access.count.saturating_add(1);
-                access.seen = self.sequence;
-                access.last = Instant::now();
+                access.hit(self.sequence);
             }
             None if stored || self.data.entries.contains_key(key) => {
-                self.heat.insert(
-                    key.clone(),
-                    Access {
-                        count: 1,
-                        seen: self.sequence,
-                        last: Instant::now(),
-                    },
-                );
+                self.heat.insert(key.clone(), Access::new(self.sequence));
             }
             _ => {}
         }
