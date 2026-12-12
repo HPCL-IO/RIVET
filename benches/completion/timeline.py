@@ -229,6 +229,9 @@ def main():
     ap.add_argument("--depths", type=int, nargs="+", default=[1, 16, 64])
     ap.add_argument("--counts", type=int, nargs=3, default=[65536, 262144, 524288])
     args = ap.parse_args()
+    args.client_cpus = [args.client_cpu]
+    args.connections = 8
+    args.client_threads = 1
     if len({args.server_cpu, args.client_cpu, args.observer_cpu}) != 3 or args.output.exists():
         ap.error("Choose three distinct CPUs and a new output path")
     if args.rounds < 1 or any(n <= 0 or n % 64 for n in args.counts):
@@ -262,14 +265,14 @@ def main():
         directory.mkdir(exist_ok=True, parents=True)
         for rnd in range(args.rounds):
             for depth in args.depths:
-                for idx, label in enumerate(labels[rnd % len(labels):] + labels[:rnd % len(labels)]):
+                for label in labels[rnd % len(labels):] + labels[:rnd % len(labels)]:
                     size, keys = (256, 65536) if depth == 1 else (64, 1024)
                     with stock.participant(args, label, paths) as (proc, port):
                         value = stock.reference_value(args, port, size)
                         marker = bytes(b ^ 255 for b in value)
                         stock.bench(args, port, "SET", keys, size, 65536, 64)
                         for op in ("SET", "GET"):
-                            for traced in ([False, True] if (idx + rnd) % 2 == 0 else [True, False]):
+                            for traced in ([False, True] if (labels.index(label) + rnd) % 2 == 0 else [True, False]):
                                 stock.populate(port, keys, marker if op == "SET" else value)
                                 avail = canary([args.server_cpu, args.client_cpu])
                                 packet_file = directory / f"{label}-{rnd + 1}-{depth}-{op}.bin"
