@@ -968,6 +968,30 @@ fn bounds(op: Op) -> (usize, usize) {
         Bfcard => (1, 1),
         Bfinfo => (1, 2),
         Bfloadchunk => (3, 3),
+        Cfreserve => (2, any),
+        Cfadd => (2, 2),
+        Cfaddnx => (2, 2),
+        Cfexists => (2, 2),
+        Cfmexists => (2, any),
+        Cfcount => (2, 2),
+        Cfdel => (2, 2),
+        Cfinsert => (3, any),
+        Cfinsertnx => (3, any),
+        Cfinfo => (1, 1),
+        Cfscandump => (2, 2),
+        Cfloadchunk => (3, 3),
+        Cfcompact => (1, 1),
+        Topkreserve => (2, 5),
+        Topkadd => (2, any),
+        Topkincrby => (3, any),
+        Topkcount => (2, any),
+        Topkquery => (2, any),
+        Topklist => (1, 2),
+        Topkinfo => (1, 1),
+        Cmsinitbydim | Cmsinitbyprob => (3, 3),
+        Cmsincrby | Cmsmerge => (3, any),
+        Cmsquery => (2, any),
+        Cmsinfo => (1, 1),
         Tsget | Tsinfo => (1, 2),
         Tsadd | Tsmadd | Tsrange | Tsrevrange => (3, any),
         Tsincrby | Tsdecrby | Tsmget => (2, any),
@@ -1172,6 +1196,17 @@ fn read_only(op: Op) -> bool {
             | Bfcard
             | Bfinfo
             | Bfscandump
+            | Cfexists
+            | Cfmexists
+            | Cfcount
+            | Cfinfo
+            | Cfscandump
+            | Topkquery
+            | Topkcount
+            | Topkinfo
+            | Topklist
+            | Cmsquery
+            | Cmsinfo
             | Tsrange
             | Tsrevrange
             | Tsinfo

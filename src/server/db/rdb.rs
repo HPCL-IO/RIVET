@@ -119,7 +119,7 @@ impl<R: Read> Reader<R> {
             return Err(invalid("unknown module encoding"));
         }
         let id = u64::from_be_bytes(self.fixed()?);
-        if id == sketch::BLOOM {
+        if matches!(id, sketch::BLOOM | sketch::CMS | sketch::CF | sketch::TOPK) {
             return sketch::decode(self, id);
         }
         if id >> 10 == series::MODULE >> 10 {

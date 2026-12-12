@@ -274,6 +274,18 @@ RedisJSON documents can be transferred live or through object dumps. The RDB rea
 
 `BF.RESERVE` and `BF.INSERT` configure the false-positive rate, capacity and expansion factor. `BF.ADD`, `BF.MADD`, `BF.EXISTS`, `BF.MEXISTS`, `BF.CARD` and `BF.INFO` work on scalable or fixed filters. The server uses 64-bit Murmur double hashing and a persistent bit vector. Redis module version 4 object dumps and incremental `BF.SCANDUMP`/`BF.LOADCHUNK` transfers preserve the bits and per-filter counts. Native snapshots, the journal and live migration support these filters.
 
+### Cuckoo filters
+
+`CF.RESERVE` configures bucket size, relocation attempts and expansion. `CF.ADD`, `CF.ADDNX`, `CF.INSERT` and `CF.INSERTNX` store fingerprints. `CF.EXISTS`, `CF.MEXISTS` and `CF.COUNT` query membership and multiplicity. `CF.DEL` removes one occurrence. `CF.COMPACT` relocates occupied slots into earlier filters. `CF.INFO`, `CF.SCANDUMP` and `CF.LOADCHUNK` expose filter statistics and portable bucket contents. Native snapshots, Redis module version 4 RDB objects and live migration preserve the full filter.
+
+### Top-k sketches
+
+`TOPK.RESERVE` configures the heap size and HeavyKeeper matrix dimensions and decay. `TOPK.ADD` and `TOPK.INCRBY` return evicted items. `TOPK.QUERY`, `TOPK.COUNT`, `TOPK.LIST` and `TOPK.INFO` expose membership, frequency estimates and sketch settings. Redis module version 0 dumps and live migration preserve the heap and matrix. Collision decay uses a local random stream, so separately updated sketches can diverge.
+
+### Count-min sketches
+
+`CMS.INITBYDIM` and `CMS.INITBYPROB` create count-min sketches. `CMS.INCRBY` and `CMS.QUERY` update and read estimates. `CMS.MERGE` combines equal-sized sketches using signed weights and checks all cells before publishing the result. Redis Count-min module version 0 dumps and live migration preserve the full counter matrix.
+
 ### Time series
 
 Use `TS.ADD`, `TS.MADD`, `TS.INCRBY` and `TS.DECRBY` to record timestamped samples. `TS.CREATE` and `TS.ALTER` configure labels, retention, duplicate policy and thresholds for ignoring nearly equal consecutive samples. `TS.CREATERULE` aggregates completed time buckets into a destination series. `LATEST` includes the open bucket. `TS.QUERYINDEX`, `TS.MGET`, `TS.MRANGE` and `TS.MREVRANGE` select series through indexed label predicates. Multi-range queries support grouping and reducers. Element revisions use decimal millisecond timestamps.

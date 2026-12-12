@@ -277,6 +277,7 @@ impl Db {
         let old = match self.get(k) {
             Some(Object::Sketch(s)) => match &**s {
                 Sketch::Bloom(b) => Some(b),
+                _ => return Err(WRONG),
             },
             None => None,
             _ => return Err(WRONG),
