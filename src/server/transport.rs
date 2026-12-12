@@ -639,6 +639,7 @@ async fn connection(
         }
     }
     let mut input = BytesMut::with_capacity(8192);
+    let mut previous_read = 0;
     let mut first = None;
     let endpoint = if router.shared() && client.fresh() {
         let read = async {
@@ -980,6 +981,9 @@ async fn connection(
                     continue;
                 }
             }
+            if input.is_empty() {
+                input.reserve(previous_read);
+            }
             let mut read_buffer = (&mut input).limit(8192);
             let wake_for_upgrade=async {
                 #[cfg(unix)]
@@ -998,7 +1002,8 @@ async fn connection(
                     }
                 }
                 count = stream.read_buf(&mut read_buffer) => {
-                    if count? == 0 { break; }
+                    previous_read = count?;
+                    if previous_read == 0 { break; }
                     if let Some(activity) = &client.activity {
                         activity.received();
                     }
