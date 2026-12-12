@@ -66,11 +66,11 @@ impl Db {
         removed
     }
     pub(super) fn notice(&mut self, key: &Bytes, new: Option<&Object>, deadline: Option<i64>) {
-        let previous = self.data.entries.get(key).map(|entry| entry.value.name());
-        let kind = new.map(Object::name).or(previous);
         let Some(log) = &mut self.key_events else {
             return;
         };
+        let previous = self.data.entries.get(key).map(|entry| entry.value.name());
+        let kind = new.map(Object::name).or(previous);
         let Some(kind) = kind else { return };
         let removed = new.is_none();
         let mut push = |class, name: Bytes| {

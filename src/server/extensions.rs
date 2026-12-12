@@ -104,7 +104,7 @@ impl Extensions {
         self.commands
             .get(&std::str::from_utf8(name).ok()?.to_ascii_lowercase())
     }
-    pub(super) fn resolve(&self, mut r: Request) -> Request {
+    pub(super) fn resolve(&self, r: &mut Request) {
         if r.op == Op::Rvextension {
             if let Some(c) = r.args.first().and_then(|n| self.find(n)) {
                 r.op = if c.access == Access::Read {
@@ -117,7 +117,6 @@ impl Extensions {
                 r.op = Op::Unknown;
             }
         }
-        r
     }
     pub(super) fn info(&self, name: &[u8]) -> Reply {
         let Some(c) = self.find(name) else {

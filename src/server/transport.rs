@@ -281,6 +281,12 @@ pub(super) async fn listen_router(
     handoff.finish().await
 }
 async fn acquire(db: &Mutex<Engine>) -> parking_lot::MutexGuard<'_, Engine> {
+    for _ in 0..4 {
+        if let Some(engine) = db.try_lock() {
+            return engine;
+        }
+        tokio::task::yield_now().await;
+    }
     loop {
         if let Some(engine) = db.try_lock() {
             return engine;
@@ -341,6 +347,40 @@ fn runs_lua(r: &Request) -> bool {
         && r.args
             .first()
             .is_some_and(|s| s.eq_ignore_ascii_case(b"LOAD") || s.eq_ignore_ascii_case(b"RESTORE"))
+}
+
+fn drain_buffered(
+    engine: &mut Engine,
+    session: &mut Session,
+    input: &mut BytesMut,
+    output: &mut Vec<u8>,
+    native: bool,
+) -> Option<Request> {
+    for _ in 0..32 {
+        let mut request = match wire::request(input, native) {
+            Ok(Some(request)) => request,
+            Ok(None) => break,
+            Err(_) => {
+                wire::encode(&Reply::error("ERR Protocol error"), session.format, output);
+                session.quit = true;
+                break;
+            }
+        };
+        if !super::transactions::single_db_operation(request.op)
+            || engine.pause_for(session, &request).is_some()
+        {
+            return Some(request);
+        }
+        let (replies, waiting) = engine.execute(session, &mut request);
+        debug_assert!(waiting.is_none());
+        for reply in &replies {
+            wire::encode(reply, session.format, output);
+        }
+        if output.len() >= 65536 || input.is_empty() {
+            break;
+        }
+    }
+    None
 }
 
 async fn reject(
@@ -570,7 +610,16 @@ async fn connection(
                 break;
             }
             output.clear();
+            if first.is_none()
+                && !input.is_empty() && input.len() <= 65536
+                && cluster.is_none() && endpoint.name.is_none() && router.telemetry.is_none()
+                && let Some(mut engine) = db.try_lock()
+            {
+                first = drain_buffered(&mut engine, &mut s, &mut input, &mut output, native);
+            }
+            let flush_batch = !output.is_empty() && first.is_none();
             for _ in 0..128 {
+                if s.quit || flush_batch || output.len() >= 65536 { break; }
                 let initial=first.is_some();
                 let mut r = match first.take().map(|r|Ok(Some(r))).unwrap_or_else(||wire::request(&mut input, native)) {
                     Ok(Some(r)) => r,
@@ -608,7 +657,7 @@ async fn connection(
                             Ok(())=>control.0.stats(),
                         }
                     };
-                    (vec![reply],None)
+                    (smallvec::smallvec![reply],None)
                 } else { loop {
                     let coordinated=cluster.as_ref().filter(|c|c.coordinated(&s,&r)).cloned();
                     let run_on_worker = coordinated.is_some() || (runs_lua(&r) && s.queue.is_none()) || (r.op == Op::Exec && s.queue.as_ref().is_some_and(|q| q.iter().any(runs_lua)));
@@ -617,13 +666,13 @@ async fn connection(
                         match engine.pause_for(&s, &r) {
                             Some(paused) => Some(paused),
                             None if run_on_worker => None,
-                            None => break engine.execute(&mut s, r),
+                            None => break engine.execute(&mut s, &mut r),
                         }
                     };
                     let Some(mut paused) = paused.take() else {
                         let engine = db.clone();
                         let (session,result) = tokio::task::spawn_blocking(move || {
-                            let result = if let Some(local)=coordinated{local.execute(&mut s,r)}else{engine.lock().execute(&mut s,r)};
+                            let result = if let Some(local)=coordinated{local.execute(&mut s,r)}else{engine.lock().execute(&mut s,&mut r)};
                             (s,result)
                         }).await.map_err(io::Error::other)?;
                         s=session;

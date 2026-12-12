@@ -662,27 +662,27 @@ impl Engine {
                 .unwrap_or_else(Reply::error),
         }
     }
-    fn dispatch(&mut self, s: &mut Session, r: Request) -> Vec<Reply> {
+    fn dispatch(&mut self, s: &mut Session, r: &Request, now: i64) -> Replies {
         use Op::*;
         let op = r.op;
         let a = &r.args;
         if !s.authed && !matches!(op, Auth | Hello | Quit) {
-            return vec![Reply::error("NOAUTH Authentication required")];
+            return smallvec::smallvec![Reply::error("NOAUTH Authentication required")];
         }
         if op == Unknown || !arity(op, a.len()) {
             if s.queue.is_some() {
                 s.dirty = true;
             }
-            return vec![if op == Unknown {
+            return smallvec::smallvec![if op == Unknown {
                 Reply::error("ERR unknown command")
             } else {
                 arity_reply(op)
             }];
         }
         if let Some(c) = &self.cluster
-            && let Some(reply) = c.redirect(&self.dbs[s.db], s, &r)
+            && let Some(reply) = c.redirect(&self.dbs[s.db], s, r)
         {
-            return vec![reply];
+            return smallvec::smallvec![reply];
         }
         if s.format == Format::Resp2
             && s.members.count() > 0
@@ -697,14 +697,13 @@ impl Engine {
                     | Sunsubscribe
             )
         {
-            return vec![Reply::error("ERR command not allowed in subscribed mode")];
+            return smallvec::smallvec![Reply::error("ERR command not allowed in subscribed mode")];
         }
-        let now = self.now();
         if self.readonly_replica(op, a) {
             if s.queue.is_some() {
                 s.dirty = true;
             }
-            return vec![Reply::error(
+            return smallvec::smallvec![Reply::error(
                 "READONLY You can't write against a read only replica.",
             )];
         }
@@ -717,7 +716,7 @@ impl Engine {
             Multi if s.queue.is_some() => Reply::error("ERR MULTI calls can not be nested"),
             Multi => {
                 if !a.is_empty() && !eq(&a[0], b"ROLLBACK") {
-                    return vec![Reply::error(SYNTAX)];
+                    return smallvec::smallvec![Reply::error(SYNTAX)];
                 }
                 s.rollback = !a.is_empty();
                 s.queue = Some(Vec::new());
@@ -798,7 +797,7 @@ impl Engine {
                     s.dirty = true;
                     Reply::error("ERR command unavailable in transaction or queue limit reached")
                 } else {
-                    q.push(r);
+                    q.push(r.clone());
                     Reply::Simple("QUEUED")
                 }
             }
@@ -816,16 +815,26 @@ impl Engine {
                 Reply::ok()
             }
             Subscribe | Psubscribe | Unsubscribe | Punsubscribe | Ssubscribe | Sunsubscribe => {
-                return self.hub.membership(op, a, s.id, &s.peer, &mut s.members);
+                return self
+                    .hub
+                    .membership(op, a, s.id, &s.peer, &mut s.members)
+                    .into();
             }
-            _ => self.command(s, &r, now),
+            _ => self.command(s, r, now),
         };
-        vec![reply]
+        smallvec::smallvec![reply]
     }
-    fn execute(&mut self, s: &mut Session, r: Request) -> (Vec<Reply>, Option<blocking::Waiting>) {
-        let r = self.extensions.resolve(r);
+    fn execute(
+        &mut self,
+        s: &mut Session,
+        r: &mut Request,
+    ) -> (Replies, Option<blocking::Waiting>) {
+        self.extensions.resolve(r);
         if let Err(error) = self.journal_ok() {
-            return (vec![Reply::Error(format!("MISCONF {error}"))], None);
+            return (
+                smallvec::smallvec![Reply::Error(format!("MISCONF {error}"))],
+                None,
+            );
         }
         let initial = s.db;
         let op = r.op;
@@ -836,9 +845,8 @@ impl Engine {
             .then(|| Self::wait_condition(s, op, &r.args).ok())
             .flatten();
         let before = self.replication.revision;
-        let pending = ((db::pop::blocking(op) || matches!(op, Op::Xread | Op::Xreadgroup))
-            && s.queue.is_none())
-        .then(|| r.clone());
+        let can_block = (db::pop::blocking(op) || matches!(op, Op::Xread | Op::Xreadgroup))
+            && s.queue.is_none();
         if s.authed && !matches!(op, Op::Auth | Op::Hello | Op::Quit) {
             let context = if s.queue.is_some() {
                 "multi"
@@ -850,31 +858,35 @@ impl Engine {
                     s.dirty = true;
                 }
                 let _ = self.acl.audit(s, op, &r.args, "denied");
-                return (vec![Reply::Error(error)], None);
+                return (smallvec::smallvec![Reply::Error(error)], None);
             }
             if s.queue.is_none()
                 && let Err(e) = self.acl.audit(s, op, &r.args, "requested")
             {
                 return (
-                    vec![Reply::Error(format!(
+                    smallvec::smallvec![Reply::Error(format!(
                         "MISCONF administrator audit log: {e}"
                     ))],
                     None,
                 );
             }
         }
-        let observed = self.admin.begin(s, &r, self.now());
+        let now = self.now();
+        let observed = self.admin.begin(s, r, now);
         self.tracking_writer = Some(s.id);
-        let replies = self.dispatch(s, r);
-        self.admin.observe_client(s, op);
+        let replies = self.dispatch(s, r, now);
+        let finished = Instant::now();
+        self.admin.observe_client(s, op, finished);
         self.admin.finish(
             observed,
+            r,
+            finished,
             replies.iter().any(|reply| reply.error_message().is_some()),
         );
-        let now = self.now();
+        let now = self.epoch + finished.duration_since(self.started).as_millis() as i64;
         let completed =
             self.wake_waiters(matches!(op, Op::Exec | Op::Copy | Op::Rvcas), initial, now);
-        let committed = match self.commit_journal() {
+        let committed = match self.commit_request(op, initial) {
             Ok(revision) => revision,
             Err(error) => {
                 self.tracking_writer = None;
@@ -882,7 +894,7 @@ impl Engine {
                 for (tx, _) in completed {
                     let _ = tx.send((error.clone(), 0));
                 }
-                return (vec![error], None);
+                return (smallvec::smallvec![error], None);
             }
         };
         self.tracking_writer = None;
@@ -904,12 +916,16 @@ impl Engine {
             && matches!(replies.as_slice(), [Reply::Simple("OK")])
         {
             return match self.start_snapshot() {
-                Err(error) => (vec![Reply::Error(format!("ERR snapshot: {error}"))], None),
-                Ok(_) if op == Op::Bgsave => {
-                    (vec![Reply::Simple("Background saving started")], None)
-                }
+                Err(error) => (
+                    smallvec::smallvec![Reply::Error(format!("ERR snapshot: {error}"))],
+                    None,
+                ),
+                Ok(_) if op == Op::Bgsave => (
+                    smallvec::smallvec![Reply::Simple("Background saving started")],
+                    None,
+                ),
                 Ok(response) => (
-                    Vec::new(),
+                    Replies::new(),
                     Some(blocking::Waiting {
                         response: Some(response),
                         deadline: None,
@@ -922,7 +938,10 @@ impl Engine {
             && matches!(replies.as_slice(), [Reply::Array(_)])
         {
             if local && let Err(error) = self.sync_journal() {
-                return (vec![Reply::Error(format!("MISCONF {error}"))], None);
+                return (
+                    smallvec::smallvec![Reply::Error(format!("MISCONF {error}"))],
+                    None,
+                );
             }
             let local = i64::from(self.locally_synced(s.last_journal));
             return self.replication.wait(
@@ -935,15 +954,13 @@ impl Engine {
                 deadline,
             );
         }
-        if let Some(r) = pending
-            && matches!(replies.as_slice(), [Reply::Null | Reply::NullArray])
-        {
+        if can_block && matches!(replies.as_slice(), [Reply::Null | Reply::NullArray]) {
             if matches!(op, Op::Xread | Op::Xreadgroup) {
                 if let Ok(request) = self.dbs[initial].read_request(op, &r.args, now)
                     && let Some(deadline) = request.block
                 {
                     return (
-                        Vec::new(),
+                        Replies::new(),
                         Some(
                             self.dbs[initial]
                                 .blocked
@@ -953,7 +970,7 @@ impl Engine {
                 }
             } else if let Ok(request) = db::pop::request(op, &r.args) {
                 return (
-                    Vec::new(),
+                    Replies::new(),
                     Some(self.dbs[initial].blocked.register(s.id, request)),
                 );
             }
@@ -967,6 +984,8 @@ impl Engine {
         }
     }
 }
+type Replies = smallvec::SmallVec<[Reply; 1]>;
+
 struct Session {
     asking: bool,
     addr: std::net::SocketAddr,

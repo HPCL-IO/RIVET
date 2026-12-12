@@ -153,6 +153,23 @@ impl Replication {
         }
     }
 
+    pub(super) fn record_local_revision(&mut self, db: usize, revision: u64) -> bool {
+        let Some(previous) = self.revisions.get_mut(db) else {
+            return false;
+        };
+        if std::mem::replace(previous, revision) != revision {
+            self.advance_revision();
+        }
+        true
+    }
+
+    fn advance_revision(&mut self) {
+        self.revision = self
+            .revision
+            .checked_add(1)
+            .expect("replication revision exhausted");
+    }
+
     pub fn record(&mut self, dbs: &mut [Db]) {
         let mut changes = Vec::new();
         let active = dbs[0].replica_keys.is_some();
@@ -179,10 +196,7 @@ impl Replication {
         if self.upstream.is_some() || !changed || (active && changes.is_empty()) {
             return;
         }
-        self.revision = self
-            .revision
-            .checked_add(1)
-            .expect("replication revision exhausted");
+        self.advance_revision();
         if !active {
             return;
         }
@@ -295,6 +309,9 @@ impl Replication {
     }
 
     pub fn wake(&mut self) {
+        if self.waits.is_empty() {
+            return;
+        }
         let now = Instant::now();
         let mut pending = std::mem::take(&mut self.waits);
         pending.retain_mut(|waiter| !waiter.tx.is_closed());
@@ -312,10 +329,10 @@ impl Replication {
         &mut self,
         condition: Condition,
         until: Option<Instant>,
-    ) -> (Vec<Reply>, Option<super::blocking::Waiting>) {
+    ) -> (super::Replies, Option<super::blocking::Waiting>) {
         let (ready, reply) = self.status(&condition);
         if ready {
-            return (vec![reply], None);
+            return (smallvec::smallvec![reply], None);
         }
         let (tx, rx) = oneshot::channel();
         self.waits.push(Waiter {
@@ -324,7 +341,7 @@ impl Replication {
             tx,
         });
         (
-            Vec::new(),
+            super::Replies::new(),
             Some(super::blocking::Waiting {
                 response: Some(rx),
                 deadline: None,

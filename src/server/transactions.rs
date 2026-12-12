@@ -4,6 +4,52 @@ use super::{
 };
 use bytes::Bytes;
 
+pub(super) fn single_db_operation(op: Op) -> bool {
+    use Op::*;
+    matches!(
+        op,
+        Get | Set
+            | Getdel
+            | Getset
+            | Setnx
+            | Setex
+            | Psetex
+            | Mget
+            | Mset
+            | Msetnx
+            | Del
+            | Unlink
+            | Exists
+            | Strlen
+            | Append
+            | Incr
+            | Incrby
+            | Decr
+            | Decrby
+            | Type
+            | Ttl
+            | Pttl
+            | Hget
+            | Hset
+            | Hdel
+            | Hlen
+            | Hexists
+            | Hmget
+            | Sadd
+            | Srem
+            | Sismember
+            | Lpush
+            | Rpush
+            | Lpop
+            | Rpop
+            | Llen
+            | Zadd
+            | Zrem
+            | Zscore
+            | Zcard
+    )
+}
+
 pub(super) fn data_command(op: Op) -> bool {
     use Op::*;
     super::read_only(op)

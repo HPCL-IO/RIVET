@@ -9,6 +9,30 @@ import time
 
 import redis
 from verify_network import port, process, wait_for
+from verify_tracking import Wire
+
+
+def verify_pipeline(port):
+    wire = Wire(port)
+    try:
+        start = wire.call("RVREPLREV")
+        wire.sock.sendall(b"SET batch 0\r\n" + b"INCR batch\r\n" * 80
+                          + b"GET batch\r\nSELECT 5\r\nGET batch\r\nMULTI\r\n"
+                          + b"SET batch other\r\nGET batch\r\nEXEC\r\nSELECT 0\r\nGET batch\r\n")
+        assert wire.reply() == b"+OK"
+        assert [wire.reply() for _ in range(80)] == list(range(1, 81))
+        assert [wire.reply() for _ in range(9)] == [
+            b"80", b"+OK", None, b"+OK", b"+QUEUED", b"+QUEUED",
+            [b"+OK", b"other"], b"+OK", b"80",
+        ]
+        assert wire.call("RVREPLREV") == [start[0], start[1] + 82]
+        wire.sock.sendall(b"GET batch\r\nGET bat")
+        assert wire.reply() == b"80"
+        wire.sock.sendall(b"ch\r\nQUIT\r\nSET batch discarded\r\n")
+        assert wire.reply() == b"80" and wire.reply() == b"+OK"
+        assert wire.stream.read(1) == b""
+    finally:
+        wire.close()
 
 
 def verify(executable):
@@ -22,6 +46,8 @@ def verify(executable):
         with process(executable, [], env, root / "first.log") as child:
             control = redis.Redis(port=rp, protocol=3, socket_timeout=4)
             wait_for(control.ping, [child])
+            verify_pipeline(rp)
+            assert control.get("batch") == b"80"
             control.config_resetstat()
             control.set("histogram", "sample")
             control.get("histogram")

@@ -244,9 +244,9 @@ impl Local {
         &self,
         s: &mut Session,
         r: Request,
-    ) -> (Vec<Reply>, Option<blocking::Waiting>) {
+    ) -> (crate::server::Replies, Option<blocking::Waiting>) {
         let result = self.execute_checked(s, r).unwrap_or_else(Reply::Error);
-        (vec![result], None)
+        (smallvec::smallvec![result], None)
     }
     fn execute_checked(&self, s: &mut Session, r: Request) -> Result<Reply, String> {
         let nodes = nodes(&self.state).map_err(|e| e.to_string())?;

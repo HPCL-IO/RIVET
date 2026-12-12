@@ -295,7 +295,24 @@ impl Engine {
 }
 pub(super) fn name(op: Op, args: &[Bytes]) -> String {
     let mut name = op.name().to_ascii_lowercase();
-    let container = matches!(
+    if has_subcommand(op)
+        && let Some(sub) = args.first()
+    {
+        name.push('|');
+        if sub.len() <= 96
+            && sub
+                .iter()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+        {
+            name.push_str(&String::from_utf8_lossy(sub).to_ascii_lowercase());
+        } else {
+            name.push('?');
+        }
+    }
+    name
+}
+fn has_subcommand(op: Op) -> bool {
+    matches!(
         op,
         Op::Acl
             | Op::Cluster
@@ -314,21 +331,25 @@ pub(super) fn name(op: Op, args: &[Bytes]) -> String {
             | Op::Latency
             | Op::Xgroup
             | Op::Xinfo
-    ) || matches!(name.as_str(), "memory" | "object");
-    if container && let Some(sub) = args.first() {
-        name.push('|');
-        if sub.len() <= 96
-            && sub
-                .iter()
-                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
-        {
-            name.push_str(&String::from_utf8_lossy(sub).to_ascii_lowercase());
-        } else {
-            name.push('?');
-        }
-    }
-    name
+            | Op::Memory
+            | Op::ObjectInfo
+    )
 }
+
+pub(super) fn stats_name(op: Op, args: &[Bytes]) -> Option<&'static str> {
+    static ROOTS: std::sync::LazyLock<Vec<Option<&'static str>>> = std::sync::LazyLock::new(|| {
+        std::iter::once(&Op::Unknown)
+            .chain(Op::ALL)
+            .map(|op| known_name(&op.name().to_ascii_lowercase()))
+            .collect()
+    });
+    if !args.is_empty() && has_subcommand(op) {
+        known_name(&name(op, args))
+    } else {
+        ROOTS[op as usize]
+    }
+}
+
 pub(super) fn known_name(name: &str) -> Option<&'static str> {
     metadata::NAMES
         .binary_search(&name)

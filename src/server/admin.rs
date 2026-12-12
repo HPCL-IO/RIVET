@@ -219,7 +219,6 @@ impl Settings {
 pub(super) struct Sample {
     start: Instant,
     now: i64,
-    request: Request,
     addr: SocketAddr,
     name: Bytes,
 }
@@ -238,7 +237,7 @@ pub(super) struct Admin {
     stats: std::collections::BTreeMap<&'static str, timings::Timings>,
     pub clients: HashMap<u64, (SocketAddr, Peer)>,
     details: HashMap<u64, clients::Details>,
-    pub pause: tokio::sync::watch::Sender<Option<(Instant, bool)>>,
+    pause: Option<tokio::sync::watch::Sender<Option<(Instant, bool)>>>,
 }
 impl Admin {
     pub(super) fn notification_flags(&self) -> &str {
@@ -298,7 +297,7 @@ impl Admin {
             commands: 0,
             stats: Default::default(),
             clients: HashMap::new(),
-            pause: tokio::sync::watch::channel(None).0,
+            pause: None,
         })
     }
     pub(super) fn started_snapshot(&mut self) {
@@ -352,18 +351,25 @@ impl Admin {
         Some(Sample {
             start: Instant::now(),
             now,
-            request: r.clone(),
             addr: s.addr,
             name: s.name.clone().unwrap_or_default(),
         })
     }
-    pub fn finish(&mut self, sample: Option<Sample>, failed: bool) {
+    pub fn finish(
+        &mut self,
+        sample: Option<Sample>,
+        request: &Request,
+        finished: Instant,
+        failed: bool,
+    ) {
         let Some(sample) = sample else {
             return;
         };
-        let us = sample.start.elapsed().as_micros().min(i64::MAX as u128) as i64;
-        let name = super::acl::name(sample.request.op, &sample.request.args);
-        if let Some(canonical) = super::acl::known_name(&name) {
+        let us = finished
+            .duration_since(sample.start)
+            .as_micros()
+            .min(i64::MAX as u128) as i64;
+        if let Some(canonical) = super::acl::stats_name(request.op, &request.args) {
             self.stats.entry(canonical).or_default().record(
                 us as u64,
                 failed,
@@ -385,16 +391,9 @@ impl Admin {
         }
         if self.settings.slow_us >= 0 && us >= self.settings.slow_us && self.settings.slow_limit > 0
         {
-            let count = sample.request.args.len();
-            let mut args = vec![Reply::Bulk(
-                sample.request.op.name().to_ascii_uppercase().into(),
-            )];
-            for arg in sample
-                .request
-                .args
-                .iter()
-                .take(if count > 31 { 30 } else { 31 })
-            {
+            let count = request.args.len();
+            let mut args = vec![Reply::Bulk(request.op.name().to_ascii_uppercase().into())];
+            for arg in request.args.iter().take(if count > 31 { 30 } else { 31 }) {
                 let mut value = arg[..arg.len().min(128)].to_vec();
                 if arg.len() > 128 {
                     value.extend_from_slice(
@@ -497,7 +496,8 @@ impl Engine {
         session: &Session,
         request: &Request,
     ) -> Option<(Instant, PauseReceiver)> {
-        let (until, writes) = (*self.admin.pause.borrow())?;
+        let pause = self.admin.pause.as_ref()?;
+        let (until, writes) = (*pause.borrow())?;
         if !session.authed
             || until <= Instant::now()
             || matches!(request.op, Op::Client | Op::Quit | Op::Auth | Op::Hello)
@@ -505,7 +505,7 @@ impl Engine {
         {
             return None;
         }
-        Some((until, self.admin.pause.subscribe()))
+        Some((until, pause.subscribe()))
     }
     pub(super) fn client_admin(
         &mut self,
@@ -526,18 +526,23 @@ impl Engine {
                 let until = Instant::now()
                     .checked_add(std::time::Duration::from_millis(ms))
                     .ok_or(SYNTAX)?;
-                self.admin.pause.send_modify(|paused| {
-                    *paused = Some(match *paused {
-                        Some((end, write_only)) if end > Instant::now() => {
-                            (end.max(until), write_only && writes)
-                        }
-                        _ => (until, writes),
+                self.admin
+                    .pause
+                    .get_or_insert_with(|| tokio::sync::watch::channel(None).0)
+                    .send_modify(|paused| {
+                        *paused = Some(match *paused {
+                            Some((end, write_only)) if end > Instant::now() => {
+                                (end.max(until), write_only && writes)
+                            }
+                            _ => (until, writes),
+                        });
                     });
-                });
                 Ok(Reply::ok())
             }
             [cmd] if eq(cmd, b"UNPAUSE") => {
-                self.admin.pause.send_replace(None);
+                if let Some(pause) = self.admin.pause.take() {
+                    pause.send_replace(None);
+                }
                 Ok(Reply::ok())
             }
             [cmd, filters @ ..] if eq(cmd, b"KILL") && !filters.is_empty() => {

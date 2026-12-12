@@ -53,9 +53,9 @@ impl Admin {
         self.clients.remove(&id);
         self.details.remove(&id);
     }
-    pub(in crate::server) fn observe_client(&mut self, s: &Session, op: Op) {
+    pub(in crate::server) fn observe_client(&mut self, s: &Session, op: Op, now: Instant) {
         if let Some(d) = self.details.get_mut(&s.id) {
-            d.active = Instant::now();
+            d.active = now;
             d.name = s.name.clone().unwrap_or_default();
             d.user = s.user.clone();
             d.db = s.db;

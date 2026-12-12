@@ -1,5 +1,5 @@
 use super::{
-    Config, Engine,
+    Config, Engine, Op,
     db::{Db, Object},
     encryption::{Decoder, Encoder, Key, ciphertext_size},
     persist,
@@ -84,6 +84,30 @@ impl Engine {
         let message = format!("journal I/O failure: {error}");
         self.journal_error = Some(message.clone());
         io::Error::other(message)
+    }
+
+    pub(super) fn commit_request(&mut self, op: Op, db: usize) -> io::Result<Option<u64>> {
+        if super::transactions::single_db_operation(op)
+            && self.journal.is_none()
+            && self.cluster.is_none()
+            && self.admin.memory_limit().0 == 0
+            && self.replication.upstream.is_none()
+            && self.dbs[0].replica_keys.is_none()
+            && self.dbs[super::triggers::TRIGGER_DB]
+                .data
+                .entries
+                .is_empty()
+            && !self.tracking.enabled()
+            && self.admin.notification_flags().is_empty()
+            && self
+                .replication
+                .record_local_revision(db, self.dbs[db].data.revision)
+        {
+            self.trigger_heads[db] = self.dbs[db].data.revision;
+            self.replication.wake();
+            return Ok(None);
+        }
+        self.commit_journal()
     }
 
     pub(super) fn commit_journal(&mut self) -> io::Result<Option<u64>> {
