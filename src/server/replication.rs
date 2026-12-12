@@ -108,6 +108,7 @@ pub(super) struct Replication {
     lineage: Lineage,
     pub(super) ping_period: u32,
     redis_peers: HashMap<u64, redis::Stream>,
+    redis_hint: Option<Box<redis::Hint>>,
     peers: HashMap<u64, Downstream>,
     waits: Vec<Waiter>,
 }
@@ -152,6 +153,7 @@ impl Replication {
             history_bytes: 0,
             lineage: Lineage::default(),
             redis_peers: HashMap::new(),
+            redis_hint: None,
             ping_period: 10,
             peers: HashMap::new(),
             waits: Vec::new(),
@@ -180,6 +182,7 @@ impl Replication {
     }
 
     pub fn record(&mut self, dbs: &mut [Db]) {
+        let hint=self.redis_hint.take();
         let mut changes = Vec::new();
         let active = dbs[0].replica_keys.is_some();
         let mut changed = false;
@@ -218,7 +221,7 @@ impl Replication {
             }
         }
         if !self.redis_peers.is_empty() {
-            self.redis_publish(&changes);
+            self.redis_publish(&changes,hint.as_deref());
         }
         self.retain_batch(self.epoch.clone(), changes, windows);
     }

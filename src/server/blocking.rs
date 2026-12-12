@@ -98,6 +98,19 @@ impl Blocked {
         }
     }
 
+    pub fn unblock(&mut self, id: u64, error: bool) -> bool {
+        let Some(waiter) = self.clients.remove(&id) else {
+            return false;
+        };
+        self.unlink(id, &waiter.keys);
+        let reply = if error {
+            Reply::error("UNBLOCKED client unblocked via CLIENT UNBLOCK")
+        } else {
+            waiter.take.empty()
+        };
+        waiter.response.send((reply, 0)).is_ok()
+    }
+
     pub fn cancel(&mut self, id: u64) {
         if let Some(waiter) = self.clients.remove(&id) {
             self.unlink(id, &waiter.keys);

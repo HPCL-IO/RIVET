@@ -41,7 +41,7 @@ impl Policy {
                 changed |= s.groups.get_mut(&name).unwrap().ack(id);
             }
         }
-        if s.entries.remove(&id).is_some() {
+        if s.remove_entry(id) {
             (1, true)
         } else {
             (-1, changed)
@@ -118,24 +118,15 @@ impl Options {
                 None if node_entries == 0 => usize::MAX,
                 None => node_entries.saturating_mul(100),
             };
-            let group = if node_entries == 0 {
-                s.entries.len().max(1)
-            } else {
-                node_entries
-            };
             let budget = count.min(cap);
-            if budget == s.entries.len() {
-                budget
-            } else {
-                // Exact trimming and deletes can leave a partially filled head.
-                let offset = (s.added.max(0) as usize).saturating_sub(s.entries.len()) % group;
-                let first = group - offset;
-                if budget < first {
-                    0
-                } else {
-                    first + (budget - first) / group * group
+            let mut removed = 0;
+            for &len in s.nodes.values() {
+                if len > budget - removed {
+                    break;
                 }
+                removed += len;
             }
+            removed
         } else {
             count
         };

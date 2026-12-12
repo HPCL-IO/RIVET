@@ -109,6 +109,10 @@ struct Group {
 #[derive(Clone, Default, Serialize, Deserialize)]
 pub(in crate::server) struct Stream {
     entries: OrdMap<Id, Fields>,
+    // Sparse index of the first ID and live length for each trim unit.
+    // Rebuild from the logical sequence after loading a checkpoint.
+    #[serde(skip)]
+    nodes: OrdMap<Id, usize>,
     last: Id,
     max_deleted: Id,
     added: i64,
@@ -125,6 +129,37 @@ fn entry(id: Id, fields: Option<&Fields>) -> Reply {
 }
 
 impl Stream {
+    fn index_entry(nodes: &mut OrdMap<Id, usize>, id: Id, limit: usize) {
+        if let Some(&(head, len)) = nodes.get_max()
+            && (limit == 0 || len < limit)
+        {
+            nodes.insert(head, len + 1);
+        } else {
+            nodes.insert(id, 1);
+        }
+    }
+
+    fn remove_entry(&mut self, id: Id) -> bool {
+        if self.entries.remove(&id).is_none() {
+            return false;
+        }
+        if let Some((&head, &len)) = self.nodes.range(..=id).next_back() {
+            if len == 1 {
+                self.nodes.remove(&head);
+            } else {
+                self.nodes.insert(head, len - 1);
+            }
+        }
+        true
+    }
+
+    pub(super) fn index_nodes(&mut self, limit: usize) {
+        if self.nodes.is_empty() {
+            for &id in self.entries.keys() {
+                Self::index_entry(&mut self.nodes, id, limit);
+            }
+        }
+    }
     pub(super) fn element_names(
         &self,
         previous: Option<&Self>,
@@ -267,6 +302,7 @@ impl Db {
                 if opts.no_create && existing.is_none() {
                     return Ok(Reply::Null);
                 }
+                Stream::index_entry(&mut s.nodes, id, self.stream_node_entries);
                 s.entries.insert(id, fields.iter().cloned().collect());
                 s.added = s.added.checked_add(1).ok_or("ERR stream length overflow")?;
                 s.last = id;
@@ -292,7 +328,7 @@ impl Db {
                     .collect::<Result<Vec<_>>>()?;
                 let mut removed = 0;
                 for id in ids {
-                    if s.entries.remove(&id).is_some() {
+                    if s.remove_entry(id) {
                         s.max_deleted = s.max_deleted.max(id);
                         removed += 1;
                     }

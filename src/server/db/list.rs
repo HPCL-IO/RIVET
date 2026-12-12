@@ -1,5 +1,4 @@
 mod storage;
-pub(in crate::server) use storage::{Limits, Stored};
 use super::pop::{Take, blocking, request};
 use super::{
     ARITY, Db, INTEGER, Object, Op, Reply, Result, SYNTAX, WRONG, collection, eq, integer, optional,
@@ -8,6 +7,7 @@ use crate::server::tier::Blob;
 use bytes::Bytes;
 use imbl::Vector;
 use std::ops::Range;
+pub(in crate::server) use storage::{Limits, Stored};
 
 #[derive(Clone, Copy)]
 pub(in crate::server) enum End {
@@ -306,7 +306,12 @@ fn positions(list: &Vector<Blob>, a: &[Bytes]) -> Result<Reply> {
         let n = integer(&opt[1])?;
         if eq(&opt[0], b"RANK") {
             if n == 0 {
-                return Err("ERR RANK can't be zero: use 1 to start from the first match, 2 from the second ... or use negative to start from the end of the list");
+                return Err(
+                    "ERR RANK can't be zero: use 1 to start from the first match, 2 from the second ... or use negative to start from the end of the list",
+                );
+            }
+            if n == i64::MIN {
+                return Err("ERR value is out of range");
             }
             rank = n;
         } else if eq(&opt[0], b"COUNT") {

@@ -2,6 +2,13 @@
 //! so they never contribute to WAIT, WAITAOF or native partial synchronization.
 use super::{Change, Engine, Object, Replication, Session};
 use crate::server::{Format, Peer, Reply, db::rdb};
+use crate::server::{
+    Op, Request,
+    db::{
+        list::End,
+        pop::{self, Take},
+    },
+};
 use bytes::Bytes;
 use std::time::{Duration, Instant};
 
@@ -91,14 +98,76 @@ fn effect(change: &Change) -> Result<Vec<Bytes>, &'static str> {
     }
 }
 
+// Reuse a deterministic command only for one successful change to the
+// expected key. Transactions and calls with side effects use the final values.
+pub(super) struct Hint {
+    db: usize,
+    key: Bytes,
+    args: Vec<Bytes>,
+}
+
 impl Replication {
+    pub(in crate::server) fn has_redis_readers(&self) -> bool {
+        !self.redis_peers.is_empty()
+    }
+
+    pub(in crate::server) fn redis_hint(&mut self, db: usize, r: &Request, reply: &Reply) {
+        use Op::*;
+        let a = &r.args;
+        let Some(key) = a.first() else { return };
+        let mut args = Vec::<Bytes>::new();
+        match r.op {
+            Hset | Hdel | Sadd | Srem | Zadd | Zrem | Lpush | Rpush | Lpop | Rpop | Ltrim
+            | Lset | Persist => {
+                args.push(r.op.name().to_ascii_uppercase().into());
+                args.extend_from_slice(a);
+            }
+            Hgetdel => {
+                args.push("HDEL".into());
+                args.push(key.clone());
+                args.extend_from_slice(&a[3..]);
+            }
+            Expire | Expireat | Pexpire | Pexpireat | Getex => {
+                args.push("PEXPIREAT".into());
+                args.push(key.clone());
+            }
+            Restore => {
+                args.push("RESTORE".into());
+                args.extend_from_slice(a);
+            }
+            Lmpop | Blmpop | Zmpop | Bzmpop => {
+                let Reply::Array(pair) = reply else { return };
+                let [Reply::Bulk(actual), Reply::Array(rows)] = pair.as_slice() else {
+                    return;
+                };
+                let Ok(request) = pop::request(r.op, a) else {
+                    return;
+                };
+                let cmd = match request.take {
+                    Take::Multiple(End::Left, _) => "LPOP",
+                    Take::Multiple(End::Right, _) => "RPOP",
+                    Take::Sorted { maximum: true, .. } => "ZPOPMAX",
+                    Take::Sorted { maximum: false, .. } => "ZPOPMIN",
+                    _ => return,
+                };
+                args.extend([cmd.into(), actual.clone(), rows.len().to_string().into()]);
+            }
+            _ => return,
+        }
+        self.redis_hint = Some(Box::new(Hint {
+            db,
+            key: args[1].clone(),
+            args,
+        }));
+    }
+
     pub(super) fn redis_disconnect_all(&mut self) {
         for (_, stream) in self.redis_peers.drain() {
             stream.peer.close.send_replace(true);
         }
     }
 
-    pub(super) fn redis_publish(&mut self, changes: &[Change]) {
+    pub(super) fn redis_publish(&mut self, changes: &[Change], hint: Option<&Hint>) {
         if changes.is_empty() {
             return;
         }
@@ -113,7 +182,36 @@ impl Replication {
                 self.redis_disconnect_all();
                 return;
             }
-            let Ok(args) = effect(change) else {
+            let args = if let Some(h) =
+                hint.filter(|h| !multi && usize::from(change.db) == h.db && change.key == h.key)
+            {
+                match h.args[0].as_ref() {
+                    b"PEXPIREAT" => match (change.value.is_some(), change.expires) {
+                        (true, Some(at)) => Ok(vec![
+                            "PEXPIREAT".into(),
+                            change.key.clone(),
+                            at.to_string().into(),
+                        ]),
+                        (true, None) => Ok(vec!["PERSIST".into(), change.key.clone()]),
+                        _ => effect(change),
+                    },
+                    b"RESTORE" if change.value.is_some() => {
+                        let mut args = h.args.clone();
+                        if let Some(at) = change.expires {
+                            args[2] = at.to_string().into();
+                            if !args[4..].iter().any(|a| a.eq_ignore_ascii_case(b"ABSTTL")) {
+                                args.push("ABSTTL".into());
+                            }
+                        }
+                        Ok(args)
+                    }
+                    b"RESTORE" => effect(change),
+                    _ => Ok(h.args.clone()),
+                }
+            } else {
+                effect(change)
+            };
+            let Ok(args) = args else {
                 self.redis_disconnect_all();
                 return;
             };

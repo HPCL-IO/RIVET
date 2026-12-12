@@ -146,7 +146,7 @@ impl Db {
                 let idle = integer(&a[3])?.max(0);
                 let auto = op == Op::Xautoclaim;
                 let (ids, opts, count) = if auto {
-                    let start = Id::parse(&a[4], 0)?;
+                    let start = Id::bound(&a[4], false)?.ok_or(SYNTAX)?;
                     let mut count = 100usize;
                     let mut opts = Claim::default();
                     let mut args = a[5..].iter();

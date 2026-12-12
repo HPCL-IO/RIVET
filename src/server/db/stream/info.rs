@@ -121,6 +121,7 @@ impl Db {
         let first = s.entries.get_min();
         let mut info = vec![
             property("length", Reply::Int(s.entries.len() as i64)),
+            property("radix-tree-keys", Reply::Int(s.nodes.len() as i64)),
             property("last-generated-id", s.last.reply()),
             property("max-deleted-entry-id", s.max_deleted.reply()),
             property("entries-added", Reply::Int(s.added)),

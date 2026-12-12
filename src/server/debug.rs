@@ -12,6 +12,21 @@ impl Engine {
             return Err("ERR DEBUG command not allowed");
         }
         match args {
+            [cmd, keys @ ..] if eq(cmd, b"DIGEST-VALUE") && !keys.is_empty() => {
+                let db = &mut self.dbs[db];
+                let mut values = Vec::with_capacity(keys.len());
+                for key in keys {
+                    db.expire_key(key, now);
+                    let digest = match db.data.entries.get(key) {
+                        Some(entry) => {
+                            super::scripts::digest(&super::db::rdb::payload(key, &entry.value)?)
+                        }
+                        None => Bytes::from_static(b"0000000000000000000000000000000000000000"),
+                    };
+                    values.push(Reply::Bulk(digest));
+                }
+                Ok(Reply::Array(values))
+            }
             [cmd, raw] if eq(cmd, b"QUICKLIST-PACKED-THRESHOLD") => {
                 let amount = raw
                     .strip_suffix(b"b")

@@ -411,6 +411,7 @@ impl Db {
         fields: Option<&[Bytes]>,
     ) {
         match &mut v {
+            Object::Stream(stream) => stream.index_nodes(self.stream_node_entries),
             Object::Sorted(z) => z.prepare(self.zset_limits),
             Object::Hash(h) => h.prepare(self.collection_limits),
             Object::HashWithExpiry(h) => {

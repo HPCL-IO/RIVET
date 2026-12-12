@@ -928,6 +928,7 @@ impl Engine {
         }
         let now = self.now();
         let observed = self.admin.begin(s, r, now);
+        let stream_revision = self.replication.has_redis_readers().then(||self.dbs[initial].data.revision);
         self.tracking_writer = Some(s.id);
         let replies = self.dispatch(s, r, now);
         let finished = Instant::now();
@@ -941,6 +942,13 @@ impl Engine {
         let now = self.epoch + finished.duration_since(self.started).as_millis() as i64;
         let completed =
             self.wake_waiters(matches!(op, Op::Exec | Op::Copy | Op::Rvcas | Op::Swapdb | Op::Fcall | Op::FcallRo | Op::Eval | Op::EvalRo | Op::Evalsha | Op::EvalshaRo), initial, now);
+        if let Some(previous) = stream_revision
+            && self.dbs[initial].data.revision == previous.wrapping_add(1)
+            && let [reply] = replies.as_slice()
+            && reply.error_message().is_none()
+        {
+            self.replication.redis_hint(initial,r,reply);
+        }
         let committed = match self.commit_request(op, initial) {
             Ok(revision) => revision,
             Err(error) => {

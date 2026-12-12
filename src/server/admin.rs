@@ -717,6 +717,18 @@ impl Engine {
                     });
                 Ok(Reply::ok())
             }
+            [cmd, id, mode @ ..] if eq(cmd, b"UNBLOCK") => {
+                let id = u64::try_from(integer(id)?).map_err(|_| "ERR Invalid client ID")?;
+                let error = match mode {
+                    [] => false,
+                    [flag] if eq(flag, b"TIMEOUT") => false,
+                    [flag] if eq(flag, b"ERROR") => true,
+                    _ => return Err("ERR CLIENT UNBLOCK reason should be TIMEOUT or ERROR"),
+                };
+                Ok(Reply::Int(i64::from(
+                    self.dbs.iter_mut().any(|db| db.blocked.unblock(id, error)),
+                )))
+            }
             [cmd] if eq(cmd, b"UNPAUSE") => {
                 if let Some(pause) = self.admin.pause.take() {
                     pause.send_replace(None);
