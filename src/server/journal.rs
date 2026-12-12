@@ -106,7 +106,6 @@ impl Engine {
             return false;
         }
         self.trigger_heads[db] = revision;
-        self.replication.wake();
         true
     }
 
@@ -115,6 +114,7 @@ impl Engine {
             && self.local_commits()
             && self.commit_local(db)
         {
+            self.replication.wake();
             return Ok(None);
         }
         self.commit_journal()

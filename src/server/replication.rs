@@ -153,6 +153,10 @@ impl Replication {
         }
     }
 
+    pub(super) fn can_skip_local_commit(&self, db: usize, revision: u64) -> bool {
+        self.waits.is_empty() && self.revisions.get(db) == Some(&revision)
+    }
+
     pub(super) fn record_local_revision(&mut self, db: usize, revision: u64) -> bool {
         let Some(previous) = self.revisions.get_mut(db) else {
             return false;

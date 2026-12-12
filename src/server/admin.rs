@@ -398,10 +398,9 @@ impl Admin {
         start: Instant,
         now: i64,
         failed: bool,
-    ) {
+    ) -> Instant {
         let finished = Instant::now();
         self.commands = self.commands.saturating_add(1);
-        self.observe(s, op, finished, true);
         let us = micros(start, finished);
         let sec = now / 1000;
         if self.record_timing(super::acl::stats_index(op, &[]), us, sec, failed) {
@@ -414,6 +413,7 @@ impl Admin {
                 s.name.clone().unwrap_or_default(),
             );
         }
+        finished
     }
     fn record_timing(&mut self, index: Option<usize>, us: i64, sec: i64, failed: bool) -> bool {
         if let Some(index) = index {

@@ -3,6 +3,7 @@ use super::{Bytes, Engine, Format, Instant, Op, Reply, Session};
 pub(super) struct SimpleStrings<'a> {
     engine: &'a mut Engine,
     session: &'a mut Session,
+    last_command: Option<(Op, Instant)>,
 }
 
 impl Engine {
@@ -21,12 +22,17 @@ impl Engine {
             || self.dbs[session.db].in_transaction()
             || self.dbs[session.db].blocked.len() != 0
             || self.dbs[session.db].blocked.has_ready()
+            || self.trigger_heads[session.db] != self.dbs[session.db].data.revision
+            || !self
+                .replication
+                .can_skip_local_commit(session.db, self.dbs[session.db].data.revision)
         {
             return None;
         }
         Some(SimpleStrings {
             engine: self,
             session,
+            last_command: None,
         })
     }
 
@@ -76,7 +82,7 @@ impl SimpleStrings<'_> {
     }
 
     fn finish(&mut self, op: Op, args: &[&[u8]], start: Instant, now: i64, reply: Reply) -> Reply {
-        self.engine.admin.finish_simple(
+        let finished = self.engine.admin.finish_simple(
             self.session,
             op,
             args,
@@ -84,6 +90,10 @@ impl SimpleStrings<'_> {
             now,
             reply.error_message().is_some(),
         );
+        self.last_command = Some((op, finished));
+        if op == Op::Get {
+            return reply;
+        }
         let previous = self.engine.replication.revision;
         if !self.engine.commit_local(self.session.db)
             && let Err(error) = self.engine.commit_journal()
@@ -94,6 +104,14 @@ impl SimpleStrings<'_> {
             self.session.last_replication = self.engine.replication.revision;
         }
         reply
+    }
+}
+
+impl Drop for SimpleStrings<'_> {
+    fn drop(&mut self) {
+        if let Some((op, finished)) = self.last_command {
+            self.engine.admin.observe(self.session, op, finished, true);
+        }
     }
 }
 
@@ -283,6 +301,7 @@ mod tests {
         let key = Bytes::from_static(b"expire");
         let now = e.now();
         e.dbs[0].store(&key, Object::string(Bytes::from_static(b"old")), Some(now));
+        e.commit_journal().unwrap();
         let revision = e.dbs[0].data.revision;
         let commands = e.admin.commands;
         assert!(e.execute_simple_get(&mut s, &key).is_none());
@@ -312,5 +331,43 @@ mod tests {
         assert!(
             matches!(&run(&mut e, &mut s, Op::Get, &[b"a"], false)[0], Reply::Error(msg) if msg.contains("MISCONF"))
         );
+    }
+    #[test]
+    fn a_batch_exposes_its_last_command_and_services_pending_replication_waiters() {
+        let mut e = Engine::new(&Config::default()).unwrap();
+        let mut s = session(&mut e);
+        run(&mut e, &mut s, Op::Ping, &[], false);
+        let commands = e.admin.commands;
+        {
+            let mut batch = e.simple_strings(&mut s).unwrap();
+            let args = [Bytes::from_static(b"k"), Bytes::from_static(b"one")];
+            assert_eq!(batch.set(&args), Some(Reply::ok()));
+            assert_eq!(batch.get(b"k"), Some(Reply::Bulk(args[1].clone())));
+            assert_eq!(batch.get(b"missing"), Some(Reply::Null));
+        }
+        assert_eq!(e.admin.commands, commands + 3);
+        assert_eq!(e.replication.revision, 1);
+        assert_eq!(s.last_replication, 1);
+        s.id = 2;
+        let Reply::Bulk(list) = e.client_list(&s, &[], false).unwrap() else {
+            panic!()
+        };
+        assert!(list.windows(9).any(|part| part == b" cmd=get "));
+        s.id = 1;
+        let mut wait = Request {
+            op: Op::Wait,
+            args: [Bytes::from_static(b"1"), Bytes::from_static(b"0")]
+                .into_iter()
+                .collect(),
+        };
+        let (_, waiting) = e.execute(&mut s, &mut wait);
+        assert!(waiting.is_some());
+        assert!(e.simple_strings(&mut s).is_none());
+        drop(waiting);
+        assert_eq!(
+            run(&mut e, &mut s, Op::Get, &[b"k"], false)[0],
+            Reply::Bulk(Bytes::from_static(b"one"))
+        );
+        assert!(e.simple_strings(&mut s).is_some());
     }
 }
