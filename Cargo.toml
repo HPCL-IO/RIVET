@@ -11,6 +11,11 @@ readme = "README.md"
 keywords = ["key-value", "redis", "event-store", "database", "io-uring"]
 categories = ["database-implementations", "caching"]
 
+[workspace]
+members = ["bindings/c"]
+default-members = ["."]
+resolver = "3"
+
 [features]
 default = []
 client = ["dep:smallvec", "dep:rustls", "dep:zeroize"]

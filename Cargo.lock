@@ -1024,6 +1024,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "rivet-c"
+version = "0.2.0"
+dependencies = [
+ "rivet-kv",
+]
+
+[[package]]
 name = "rivet-kv"
 version = "0.2.0"
 dependencies = [

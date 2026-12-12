@@ -41,6 +41,16 @@ Readers share a read lock. Writers take one write lock for the map update, the n
 
 Ring capacity is counted in events. Each table provides one mutation order. Assign independent tables to individual workers to scale writes across cores, each with its own revision space. The embedded table lives in memory, which suits routing state, presence and local notifications. For persistence across restarts, run the [server](SERVER.md) with snapshots.
 
+## Embedded C library
+
+Build the shared and static libraries with `cargo build --release --locked -p rivet-c`. Include [rivet.h](bindings/c/rivet.h) and link against `rivet_c`. On MSVC the import library is `rivet_c.dll.lib` and the static library is `rivet_c.lib`.
+
+Use `rivet_open` with a positive ring capacity and release the handle with `rivet_close`. Keys are length-delimited UTF-8 and values are arbitrary bytes. A zero-length slice may carry a null pointer. `rivet_put` copies its arguments and returns the new revision, or zero for invalid input. Reads, takes and conditional removals return one on success, zero for an absent key or failed condition, and `RIVET_INVALID` for invalid arguments.
+
+`rivet_snapshot` visits the current entries and returns a cursor at the matching revision. `rivet_subscribe` starts at the current tail. `rivet_drain` visits up to the requested number of changes and returns their count. The callback's `present` flag distinguishes a deletion from an empty value. On `RIVET_LAGGED` the output parameter receives the oldest retained change revision and callers can obtain a fresh snapshot. Release a cursor with `rivet_unsubscribe`.
+
+The table supports concurrent calls. Serialize access to each cursor and keep handles alive until calls and callbacks using them have returned. A cursor retains its table. Callbacks run synchronously outside the table lock. Copy any slices needed after the callback returns.
+
 ## Linux worker notifications
 
 ```sh

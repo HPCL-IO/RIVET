@@ -37,3 +37,9 @@ jobs:
         run: |
           cargo build --locked --features server,client --bins
           python3 tests/verify_tls.py --server target/debug/rivet-server --cli target/debug/rivet-cli
+      - name: Embedded C ABI
+        if: runner.os == 'Linux'
+        run: |
+          cargo build --locked -p rivet-c
+          cc -std=c11 -Wall -Wextra -Werror -Ibindings/c tests/bindings/c_api.c -Ltarget/debug -lrivet_c -o target/debug/c_api
+          LD_LIBRARY_PATH=target/debug target/debug/c_api
