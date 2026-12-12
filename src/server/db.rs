@@ -1,4 +1,5 @@
 use super::wire::{Op, Reply};
+use std::borrow::Borrow;
 use std::time::Instant;
 mod bitmap;
 pub(in crate::server) mod cdc;
@@ -117,6 +118,20 @@ impl Object {
         }
     }
 }
+pub(super) trait StringPair: Borrow<[Bytes; 2]> {
+    fn into_pair(self) -> [Bytes; 2];
+}
+impl StringPair for [Bytes; 2] {
+    fn into_pair(self) -> [Bytes; 2] {
+        self
+    }
+}
+impl StringPair for &[Bytes; 2] {
+    fn into_pair(self) -> [Bytes; 2] {
+        self.clone()
+    }
+}
+
 pub(super) struct Db {
     pub(in crate::server) zset_limits: sorted::Limits,
     pub(super) tier: Option<Arc<super::tier::Tier>>,
@@ -572,12 +587,12 @@ impl Db {
         self.sequence = next;
         Some(result)
     }
-    fn set_heap_string(
+    fn set_heap_string<P: StringPair>(
         &mut self,
-        key: &Bytes,
-        value: &Bytes,
+        args: P,
         clock: impl FnOnce() -> Instant,
-    ) -> bool {
+    ) -> std::result::Result<(), P> {
+        let [key, value] = args.borrow();
         if self.tier.is_some()
             || self.transaction.is_some()
             || self.journal_keys.is_some()
@@ -586,7 +601,7 @@ impl Db {
             || self.memory_bytes.is_some()
             || (!self.deadlines.is_empty() && self.deadlines.contains_key(key))
         {
-            return false;
+            return Err(args);
         }
 
         let revision = self
@@ -600,16 +615,17 @@ impl Db {
             .entries
             .set_heap_string(key, value, revision, sequence, clock)
         {
-            return false;
+            return Err(args);
         }
 
         self.trim_element_history();
         self.changed(key);
-        let event = Object::string(value.clone());
-        self.feed_update(key, Some(&event));
-        self.data.append(key.clone(), Some(event));
+        let [key, value] = args.into_pair();
+        let event = Object::string(value);
+        self.feed_update(&key, Some(&event));
+        self.data.append(key, Some(event));
         self.sequence = sequence;
-        true
+        Ok(())
     }
     pub(super) fn set_plain(
         &mut self,
@@ -617,11 +633,28 @@ impl Db {
         now: i64,
         started: Option<Instant>,
     ) -> Result<Reply> {
-        if self.set_heap_string(&args[0], &args[1], || started.unwrap_or_else(Instant::now)) {
-            Ok(Reply::ok())
-        } else {
-            self.run_general(Op::Set, args, now, started)
+        self.set_with_arguments(args, now, started).0
+    }
+    pub(super) fn set_with_arguments<P: StringPair>(
+        &mut self,
+        args: P,
+        now: i64,
+        started: Option<Instant>,
+    ) -> (Result<Reply>, Option<P>) {
+        match self.set_heap_string(args, || started.unwrap_or_else(Instant::now)) {
+            Ok(()) => (Ok(Reply::ok()), None),
+            Err(args) => (
+                self.run_general(Op::Set, args.borrow(), now, started),
+                Some(args),
+            ),
         }
+    }
+    pub(super) fn last_string_arguments(&self) -> [&[u8]; 2] {
+        let event = self.data.events.back().expect("completed string write");
+        let Some(Object::String(super::tier::Blob::Heap(value))) = &event.value else {
+            unreachable!("completed string write");
+        };
+        [&event.key, value]
     }
     pub fn run(&mut self, op: Op, a: &[Bytes], now: i64) -> Result<Reply> {
         use Op::*;

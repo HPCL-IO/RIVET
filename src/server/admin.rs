@@ -391,11 +391,11 @@ impl Admin {
             self.log_slow(request.op, &request.args, us, sec, sample.addr, sample.name);
         }
     }
-    pub(super) fn finish_simple(
+    pub(super) fn finish_simple<'a, const N: usize>(
         &mut self,
         s: &Session,
         op: Op,
-        args: &[&[u8]],
+        args: impl FnOnce() -> [&'a [u8]; N],
         start: Instant,
         seconds: impl FnOnce() -> i64,
         failed: bool,
@@ -407,7 +407,7 @@ impl Admin {
         {
             self.log_slow(
                 op,
-                args,
+                &args(),
                 us,
                 sec,
                 s.addr,

@@ -1,3 +1,4 @@
+use super::db::StringPair;
 use super::{Bytes, Engine, Format, Instant, Op, Reply, Session};
 
 pub(super) struct SimpleStrings<'a> {
@@ -76,24 +77,37 @@ impl SimpleStrings<'_> {
         let finished =
             self.engine
                 .admin
-                .finish_simple(self.session, Op::Get, &[key], start, seconds, false);
+                .finish_simple(self.session, Op::Get, || [key], start, seconds, false);
         self.last_command = Some((Op::Get, finished));
         Some(value)
     }
 
     pub(super) fn set(&mut self, args: &[Bytes; 2]) -> Option<Reply> {
-        if !self.engine.acl.unrestricted_default(&self.session.user) {
-            return None;
+        self.can_set().then(|| self.store(args))
+    }
+    pub(super) fn set_owned(&mut self, args: [Bytes; 2]) -> Result<Reply, [Bytes; 2]> {
+        if self.can_set() {
+            Ok(self.store(args))
+        } else {
+            Err(args)
         }
+    }
+    fn can_set(&self) -> bool {
+        self.engine.acl.unrestricted_default(&self.session.user)
+    }
+    fn store<P: StringPair>(&mut self, args: P) -> Reply {
         let start = Instant::now();
         let (now, seconds) = self.command_clock(start);
-        let reply = self.engine.dbs[self.session.db]
-            .set_plain(args, now, Some(start))
-            .unwrap_or_else(Reply::error);
+        let db = &mut self.engine.dbs[self.session.db];
+        let (result, request) = db.set_with_arguments(args, now, Some(start));
+        let reply = result.unwrap_or_else(Reply::error);
         let finished = self.engine.admin.finish_simple(
             self.session,
             Op::Set,
-            &[&args[0], &args[1]],
+            || match request.as_ref().map(|pair| pair.borrow()) {
+                Some([key, value]) => [key.as_ref(), value.as_ref()],
+                None => db.last_string_arguments(),
+            },
             start,
             seconds,
             reply.error_message().is_some(),
@@ -103,12 +117,12 @@ impl SimpleStrings<'_> {
         if !self.engine.commit_local(self.session.db)
             && let Err(error) = self.engine.commit_journal()
         {
-            return Some(Reply::Error(format!("MISCONF {error}")));
+            return Reply::Error(format!("MISCONF {error}"));
         }
         if self.engine.replication.revision != previous {
             self.session.last_replication = self.engine.replication.revision;
         }
-        Some(reply)
+        reply
     }
 
     fn command_clock(&self, start: Instant) -> (i64, impl FnOnce() -> i64 + use<>) {
@@ -131,13 +145,13 @@ impl Drop for SimpleStrings<'_> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use crate::server::{Config, Membership, Peer, Replies, wire::Request};
     use std::sync::Arc;
     use tokio::sync::{Semaphore, mpsc, watch};
 
-    fn session(engine: &mut Engine) -> Session {
+    pub(in crate::server) fn session(engine: &mut Engine) -> Session {
         let peer = Peer {
             tx: mpsc::channel(8).0,
             close: watch::channel(false).0,

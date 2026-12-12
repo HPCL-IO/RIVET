@@ -417,12 +417,14 @@ fn drain_buffered(
                 consume(input, read);
                 read = 0;
                 let args = wire::take_string_pair(input, frame.end, frame.key, value);
-                let Some(reply) = strings.set(&args) else {
-                    let [key, value] = args;
-                    return Buffered::Request(Request {
-                        op: Op::Set,
-                        args: smallvec::smallvec![key, value],
-                    });
+                let reply = match strings.set_owned(args) {
+                    Ok(reply) => reply,
+                    Err([key, value]) => {
+                        return Buffered::Request(Request {
+                            op: Op::Set,
+                            args: smallvec::smallvec![key, value],
+                        });
+                    }
                 };
                 if !small_reply(&reply) {
                     return Buffered::Replies(smallvec::smallvec![reply]);
@@ -1034,5 +1036,114 @@ mod tests {
         assert!(!activity.starts_burst(t + Duration::from_millis(2)));
         assert!(activity.starts_burst(t + Duration::from_micros(2100)));
         assert!(!activity.starts_burst(t + Duration::from_millis(3)));
+    }
+
+    fn write_set(bytes: &mut BytesMut, native: bool, key: &[u8], value: &[u8]) {
+        if native {
+            bytes.extend_from_slice(&[Op::Set as u8, 0, 2]);
+            for field in [key, value] {
+                bytes.extend_from_slice(&(field.len() as u32).to_be_bytes());
+                bytes.extend_from_slice(field);
+            }
+        } else {
+            bytes.extend_from_slice(b"*3\r\n$3\r\nSET\r\n");
+            for field in [key, value] {
+                bytes.extend_from_slice(format!("${}\r\n", field.len()).as_bytes());
+                bytes.extend_from_slice(field);
+                bytes.extend_from_slice(b"\r\n");
+            }
+        }
+    }
+
+    #[test]
+    fn buffered_sets_preserve_binary_slowlog_arguments_and_unread_input() {
+        for native in [false, true] {
+            let mut engine = Engine::new(&Config::default()).unwrap();
+            let mut session = crate::server::simple::tests::session(&mut engine);
+            session.format = if native {
+                Format::Native
+            } else {
+                Format::Resp2
+            };
+            let mut settings = Request {
+                op: Op::Config,
+                args: smallvec::smallvec![
+                    "SET".into(),
+                    "slowlog-log-slower-than".into(),
+                    "0".into()
+                ],
+            };
+            assert_eq!(
+                engine.execute(&mut session, &mut settings).0.as_slice(),
+                &[Reply::ok()]
+            );
+            let list = Bytes::from_static(b"list");
+            engine.dbs[0]
+                .run(Op::Rpush, &[list.clone(), "old".into()], 0)
+                .unwrap();
+            engine.commit_journal().unwrap();
+            let inputs: [(&[u8], &[u8]); 3] =
+                [(b"\0\xff", b""), (b"", b"\xff\0\r\n"), (&list, b"\0new")];
+            let mut input = BytesMut::new();
+            for (key, value) in inputs {
+                write_set(&mut input, native, key, value);
+            }
+            let tail: &[u8] = if native {
+                &[Op::Set as u8, 0, 2, 0]
+            } else {
+                b"*3\r\n$3\r\nS"
+            };
+            input.extend_from_slice(tail);
+            let mut output = Vec::new();
+            let mut expected = Vec::new();
+            for _ in inputs {
+                wire::encode(&Reply::ok(), session.format, &mut expected);
+            }
+            assert!(matches!(
+                drain_buffered(&mut engine, &mut session, &mut input, &mut output, native),
+                Buffered::Done
+            ));
+            assert_eq!(input.as_ref(), tail);
+            assert_eq!(output, expected);
+            let Reply::Array(log) = engine.admin.slowlog(&["GET".into(), "3".into()]).unwrap()
+            else {
+                panic!()
+            };
+            assert_eq!(log.len(), inputs.len());
+            for ((key, value), entry) in inputs.into_iter().rev().zip(log) {
+                let Reply::Array(fields) = entry else {
+                    panic!()
+                };
+                assert_eq!(
+                    fields[3],
+                    Reply::Array(vec![
+                        Reply::text("SET"),
+                        Reply::Bulk(Bytes::copy_from_slice(key)),
+                        Reply::Bulk(Bytes::copy_from_slice(value))
+                    ])
+                );
+                assert_eq!(
+                    engine.dbs[0].data.entries.get(key).unwrap().value.reply(),
+                    Reply::Bulk(Bytes::copy_from_slice(value))
+                );
+            }
+            session.user = Bytes::from_static(b"unknown");
+            input.clear();
+            write_set(&mut input, native, b"\0", b"\xff");
+            input.extend_from_slice(tail);
+            let revision = engine.dbs[0].data.revision;
+            let Buffered::Request(rejected) =
+                drain_buffered(&mut engine, &mut session, &mut input, &mut output, native)
+            else {
+                panic!()
+            };
+            assert_eq!(rejected.op, Op::Set);
+            assert_eq!(
+                rejected.args.as_slice(),
+                &[Bytes::from_static(b"\0"), Bytes::from_static(b"\xff")]
+            );
+            assert_eq!(input.as_ref(), tail);
+            assert_eq!(engine.dbs[0].data.revision, revision);
+        }
     }
 }
