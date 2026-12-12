@@ -58,6 +58,21 @@ jobs:
           "$RUNNER_TEMP/rivet-functions/bin/python" tests/verify_triggers.py --server target/debug/rivet-server
           cargo build --locked --features server --example extension-server
           "$RUNNER_TEMP/rivet-functions/bin/python" tests/verify_extensions.py --extension target/debug/examples/extension-server --server target/debug/rivet-server
+      - name: Kubernetes operator
+        if: runner.os == 'Linux'
+        run: |
+          docker build -t rivet-operator:local deploy/kubernetes
+          mkdir -p "$RUNNER_TEMP/rivet-image"
+          cp target/debug/rivet-server "$RUNNER_TEMP/rivet-image/"
+          docker build -t rivet-server:local -f - "$RUNNER_TEMP/rivet-image" <<EOF
+          FROM ubuntu:$(. /etc/os-release && echo "$VERSION_ID")
+          COPY rivet-server /usr/local/bin/rivet-server
+          ENTRYPOINT ["/usr/local/bin/rivet-server"]
+          EOF
+          kind create cluster --name rivet-ci --kubeconfig "$RUNNER_TEMP/rivet.kubeconfig"
+          trap 'kind delete cluster --name rivet-ci' EXIT
+          kind load docker-image --name rivet-ci rivet-operator:local rivet-server:local
+          "$RUNNER_TEMP/rivet-functions/bin/python" tests/verify_kubernetes.py --kubeconfig "$RUNNER_TEMP/rivet.kubeconfig" --operator-image rivet-operator:local --server-image rivet-server:local
       - name: Embedded C ABI
         if: runner.os == 'Linux'
         run: |

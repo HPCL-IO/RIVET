@@ -1,0 +1,9 @@
+apiVersion: rivet.hpcl.io/v1alpha1
+kind: RivetCluster
+metadata:
+  name: orders
+spec:
+  image: rivet:0.2.0
+  credentialsSecret: orders-auth
+  replicas: 2
+  storage: 10Gi
