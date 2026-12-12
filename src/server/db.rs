@@ -538,6 +538,9 @@ impl Db {
         }
         self.deadlines.get(k).map(|v| v - now).unwrap_or(-1)
     }
+    pub(super) fn has_expirations(&self) -> bool {
+        !self.deadlines.is_empty() || !self.field_due.is_empty()
+    }
     pub(super) fn get_borrowed(&mut self, key: &[u8], now: i64) -> Option<Reply> {
         self.get_heap_string(key, now)
             .map(|value| value.map_or(Reply::Null, |bytes| Reply::Bulk(bytes.clone())))
@@ -628,7 +631,7 @@ impl Db {
     fn run_inner(&mut self, op: Op, a: &[Bytes], now: i64) -> Result<Reply> {
         use Op::*;
         if op == Set && a.len() >= 2 {
-            if a.len() > 2 || !self.deadlines.is_empty() || !self.field_due.is_empty() {
+            if a.len() > 2 || self.has_expirations() {
                 self.expire_key(&a[0], now);
             }
             return self.set(a, now);

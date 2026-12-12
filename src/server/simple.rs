@@ -4,6 +4,7 @@ pub(super) struct SimpleStrings<'a> {
     engine: &'a mut Engine,
     session: &'a mut Session,
     last_command: Option<(Op, Instant)>,
+    has_expirations: bool,
 }
 
 impl Engine {
@@ -30,6 +31,7 @@ impl Engine {
             return None;
         }
         Some(SimpleStrings {
+            has_expirations: self.dbs[session.db].has_expirations(),
             engine: self,
             session,
             last_command: None,
@@ -64,8 +66,9 @@ impl SimpleStrings<'_> {
             return None;
         }
         let start = Instant::now();
-        let now = self.engine.epoch + start.duration_since(self.engine.started).as_millis() as i64;
-        let reply = self.engine.dbs[self.session.db].get_borrowed(key, now)?;
+        let now = self.expiration_time(start);
+        let reply =
+            self.engine.dbs[self.session.db].get_borrowed(key, now.unwrap_or(self.engine.epoch))?;
         Some(self.finish(Op::Get, &[key], start, now, reply))
     }
 
@@ -74,20 +77,38 @@ impl SimpleStrings<'_> {
             return None;
         }
         let start = Instant::now();
-        let now = self.engine.epoch + start.duration_since(self.engine.started).as_millis() as i64;
+        let now = self.expiration_time(start);
         let reply = self.engine.dbs[self.session.db]
-            .run(Op::Set, args, now)
+            .run(Op::Set, args, now.unwrap_or(self.engine.epoch))
             .unwrap_or_else(Reply::error);
         Some(self.finish(Op::Set, &[&args[0], &args[1]], start, now, reply))
     }
 
-    fn finish(&mut self, op: Op, args: &[&[u8]], start: Instant, now: i64, reply: Reply) -> Reply {
+    fn expiration_time(&self, start: Instant) -> Option<i64> {
+        self.has_expirations.then(|| {
+            self.engine.epoch + start.duration_since(self.engine.started).as_millis() as i64
+        })
+    }
+
+    fn finish(
+        &mut self,
+        op: Op,
+        args: &[&[u8]],
+        start: Instant,
+        now: Option<i64>,
+        reply: Reply,
+    ) -> Reply {
+        let epoch = self.engine.epoch;
+        let origin = self.engine.started;
         let finished = self.engine.admin.finish_simple(
             self.session,
             op,
             args,
             start,
-            now,
+            || {
+                now.unwrap_or_else(|| epoch + start.duration_since(origin).as_millis() as i64)
+                    / 1000
+            },
             reply.error_message().is_some(),
         );
         self.last_command = Some((op, finished));
@@ -370,5 +391,55 @@ mod tests {
             Reply::Bulk(Bytes::from_static(b"one"))
         );
         assert!(e.simple_strings(&mut s).is_some());
+    }
+
+    #[test]
+    fn simple_commands_preserve_field_expiration_and_slowlog_wall_time() {
+        let mut e = Engine::new(&Config::default()).unwrap();
+        let mut s = session(&mut e);
+        run(&mut e, &mut s, Op::Hset, &[b"h", b"field", b"v"], false);
+        run(
+            &mut e,
+            &mut s,
+            Op::Hpexpire,
+            &[b"h", b"60000", b"FIELDS", b"1", b"field"],
+            false,
+        );
+        assert!(e.dbs[0].deadlines.is_empty());
+        assert!(e.dbs[0].has_expirations());
+        let before = e.dbs[0].data.revision;
+        e.started -= std::time::Duration::from_secs(61);
+        let args = [Bytes::from_static(b"h"), Bytes::from_static(b"string")];
+        assert_eq!(
+            e.simple_strings(&mut s).unwrap().set(&args),
+            Some(Reply::ok())
+        );
+        assert_eq!(e.dbs[0].data.revision, before + 2);
+        assert!(!e.dbs[0].has_expirations());
+        run(
+            &mut e,
+            &mut s,
+            Op::Config,
+            &[b"SET", b"slowlog-log-slower-than", b"0"],
+            false,
+        );
+        let earliest = e.now() / 1000;
+        assert_eq!(
+            e.execute_simple_get(&mut s, b"h"),
+            Some(Reply::Bulk(args[1].clone()))
+        );
+        let latest = e.now() / 1000;
+        let Reply::Array(rows) = e
+            .admin
+            .slowlog(&[Bytes::from_static(b"GET"), Bytes::from_static(b"1")])
+            .unwrap()
+        else {
+            panic!()
+        };
+        let Reply::Array(row) = &rows[0] else {
+            panic!()
+        };
+        assert!(matches!(row[1], Reply::Int(sec) if (earliest..=latest).contains(&sec)));
+        assert!(matches!(&row[3], Reply::Array(argv) if argv[0] == Reply::text("GET")));
     }
 }

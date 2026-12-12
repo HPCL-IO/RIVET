@@ -62,7 +62,13 @@ impl Admin {
         );
     }
 
-    pub(in crate::server) fn observe(&mut self, s: &Session, op: Op, now: Instant, single_db: bool) {
+    pub(in crate::server) fn observe(
+        &mut self,
+        s: &Session,
+        op: Op,
+        now: Instant,
+        single_db: bool,
+    ) {
         if let Some(d) = self.details.get_mut(&s.id) {
             d.active = now;
             let previous = std::mem::replace(&mut d.operation, op);

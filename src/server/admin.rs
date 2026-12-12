@@ -217,10 +217,12 @@ impl Settings {
 }
 
 fn micros(start: Instant, finished: Instant) -> i64 {
-    finished
-        .duration_since(start)
-        .as_micros()
-        .min(i64::MAX as u128) as i64
+    let elapsed = finished.duration_since(start);
+    if elapsed.as_secs() == 0 {
+        i64::from(elapsed.subsec_micros())
+    } else {
+        elapsed.as_micros().min(i64::MAX as u128) as i64
+    }
 }
 
 pub(super) struct Sample {
@@ -380,12 +382,11 @@ impl Admin {
             return;
         };
         let us = micros(sample.start, finished);
-        let sec = sample.now / 1000;
-        if self.record_timing(
+        if let Some(sec) = self.record_timing(
             super::acl::stats_index(request.op, &request.args),
             us,
-            sec,
             failed,
+            || sample.now / 1000,
         ) {
             self.log_slow(request.op, &request.args, us, sec, sample.addr, sample.name);
         }
@@ -396,14 +397,14 @@ impl Admin {
         op: Op,
         args: &[&[u8]],
         start: Instant,
-        now: i64,
+        seconds: impl FnOnce() -> i64,
         failed: bool,
     ) -> Instant {
         let finished = Instant::now();
         self.commands = self.commands.saturating_add(1);
         let us = micros(start, finished);
-        let sec = now / 1000;
-        if self.record_timing(super::acl::stats_index(op, &[]), us, sec, failed) {
+        if let Some(sec) = self.record_timing(super::acl::stats_index(op, &[]), us, failed, seconds)
+        {
             self.log_slow(
                 op,
                 args,
@@ -415,7 +416,13 @@ impl Admin {
         }
         finished
     }
-    fn record_timing(&mut self, index: Option<usize>, us: i64, sec: i64, failed: bool) -> bool {
+    fn record_timing(
+        &mut self,
+        index: Option<usize>,
+        us: i64,
+        failed: bool,
+        seconds: impl FnOnce() -> i64,
+    ) -> Option<i64> {
         if let Some(index) = index {
             if index >= self.stats.len() {
                 self.stats.resize_with(index + 1, || None);
@@ -427,7 +434,15 @@ impl Admin {
             );
         }
         let ms = us as u64 / 1000;
-        if self.settings.latency_ms > 0 && ms >= self.settings.latency_ms {
+        let latency = self.settings.latency_ms > 0 && ms >= self.settings.latency_ms;
+        let slow = self.settings.slow_us >= 0
+            && us >= self.settings.slow_us
+            && self.settings.slow_limit > 0;
+        if !latency && !slow {
+            return None;
+        }
+        let sec = seconds();
+        if latency {
             self.max_latency = self.max_latency.max(ms);
             if let Some((_, value)) = self.latency.back_mut().filter(|e| e.0 == sec) {
                 *value = (*value).max(ms);
@@ -438,7 +453,7 @@ impl Admin {
                 self.latency.push_back((sec, ms));
             }
         }
-        self.settings.slow_us >= 0 && us >= self.settings.slow_us && self.settings.slow_limit > 0
+        slow.then_some(sec)
     }
     #[cold]
     fn log_slow(
@@ -762,4 +777,33 @@ fn address(b: &[u8]) -> Result<SocketAddr, &'static str> {
         .ok()
         .and_then(|s| s.parse().ok())
         .ok_or("ERR invalid client address")
+}
+
+#[cfg(test)]
+mod timing_tests {
+    use super::*;
+
+    #[test]
+    fn command_durations_keep_microseconds_across_second_boundaries() {
+        let start = Instant::now();
+        for nanos in [0, 999, 1000, 999_999_999, 1_000_000_000, 6_666_555_444] {
+            let elapsed = Duration::from_nanos(nanos);
+            assert_eq!(micros(start, start + elapsed), elapsed.as_micros() as i64);
+        }
+        assert_eq!(micros(start + Duration::from_secs(2), start), 0);
+    }
+
+    #[test]
+    fn wall_time_is_requested_once_for_timed_events() {
+        let mut admin = Admin::new(&Config::default()).unwrap();
+        assert_eq!(admin.record_timing(None, 0, false, || panic!()), None);
+        admin.settings.latency_ms = 1;
+        assert_eq!(admin.record_timing(None, 1800, false, || 7200), None);
+        assert_eq!(admin.latency.back(), Some(&(7200, 1)));
+        admin.settings.slow_us = 10;
+        assert_eq!(admin.record_timing(None, 2600, false, || 7200), Some(7200));
+        assert_eq!(admin.latency.back(), Some(&(7200, 2)));
+        admin.settings.slow_limit = 0;
+        assert_eq!(admin.record_timing(None, 500, false, || panic!()), None);
+    }
 }
