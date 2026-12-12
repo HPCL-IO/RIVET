@@ -74,3 +74,20 @@ Each operation ran 4,000,000 requests over 1,024 preloaded keys. [Full samples a
 RC3 processed 3,142,100 SET/s, +37.1% relative to Redis 100 Hz at 2,292,614/s. The minimal epoll server reached 4,019,489/s.
 
 RC3 processed 3,891,816 GET/s, +43.7% relative to Redis 100 Hz at 2,708,808/s. The minimal epoll server reached 4,745,036/s.
+
+## RC4 and two server schedulers in the private network
+
+Four balanced rounds compared RC4 (9f918891), the yield after socket write build (2bcc8a11), the experimental shared epoll loop (acf417a3) and Redis 8.10.5. The client processes used the same four cores and eight sockets, with a total of 200,000 commands per operation. Each RIVET server used one worker and a 300 µs maximum polling interval. An untimed check observed all eight established sockets on the shared epoll descriptor and a nested epoll registration. Distinct source revisions include additional differences between the three executables.
+
+| Server | Command | Median requests/s [min–max] | Versus Redis | Pairs above Redis | Client p99 range (ms) | Server/client CPU |
+|---|---|---:|---:|---:|---:|---:|
+| RC4 | SET | 92,399 [91,328–94,276] | -6.0% | 0 | 0.119–0.119 | 100% / 126% |
+| RC4 | GET | 97,332 [95,640–97,402] | -2.7% | 1 | 0.111–0.111 | 100% / 133% |
+| Yield after socket write | SET | 94,932 [93,227–97,125] | -3.5% | 0 | 0.143–0.147 | 100% / 131% |
+| Yield after socket write | GET | 98,092 [92,803–99,315] | -1.9% | 1 | 0.139–0.139 | 100% / 136% |
+| Shared epoll | SET | 86,585 [85,289–87,060] | -12.0% | 0 | 0.123–0.127 | 100% / 120% |
+| Shared epoll | GET | 89,189 [87,108–90,632] | -10.8% | 0 | 0.115–0.119 | 100% / 125% |
+| Redis 8.10.5 | SET | 98,337 [97,127–100,438] | +0.0% | — | 0.115–0.119 | 99% / 137% |
+| Redis 8.10.5 | GET | 100,032 [95,627–101,677] | +0.0% | — | 0.115–0.119 | 99% / 141% |
+
+[All verified intervals and individual client timings](../results/ryzen-7945hx/independent-clients/private-scheduling.json) · [Harness](scheduling.py)
