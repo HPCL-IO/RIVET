@@ -82,31 +82,6 @@ impl Plan {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn balances_uneven_nodes_and_respects_sparse_cpu_ids() {
-        let groups = [(2, vec![1, 8, 11]), (7, vec![4]), (11, vec![17, 18])];
-        let plan = Plan::from_groups(&groups, 6).unwrap();
-        let actual: Vec<_> = plan
-            .workers
-            .iter()
-            .map(|p| (p.node.unwrap(), p.cpu.unwrap()))
-            .collect();
-        assert_eq!(
-            actual,
-            [(2, 1), (7, 4), (11, 17), (2, 8), (11, 18), (2, 11)]
-        );
-        assert!(plan.localize);
-        assert!(!Plan::from_groups(&groups[..1], 2).unwrap().localize);
-        assert!(Plan::from_groups(&groups, 7).is_err());
-        assert!(Plan::from_groups(&groups, 0).is_err());
-        assert!(Plan::from_groups(&[], 1).is_err());
-    }
-}
-
 impl Placement {
     pub fn apply(self, policy: Policy) -> io::Result<Self> {
         #[cfg(target_os = "linux")]
@@ -210,5 +185,30 @@ mod linux {
             assert!(cpulist("8-3").is_err());
             assert!(cpulist("0-999999999").is_err());
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn balances_uneven_nodes_and_respects_sparse_cpu_ids() {
+        let groups = [(2, vec![1, 8, 11]), (7, vec![4]), (11, vec![17, 18])];
+        let plan = Plan::from_groups(&groups, 6).unwrap();
+        let actual: Vec<_> = plan
+            .workers
+            .iter()
+            .map(|p| (p.node.unwrap(), p.cpu.unwrap()))
+            .collect();
+        assert_eq!(
+            actual,
+            [(2, 1), (7, 4), (11, 17), (2, 8), (11, 18), (2, 11)]
+        );
+        assert!(plan.localize);
+        assert!(!Plan::from_groups(&groups[..1], 2).unwrap().localize);
+        assert!(Plan::from_groups(&groups, 7).is_err());
+        assert!(Plan::from_groups(&groups, 0).is_err());
+        assert!(Plan::from_groups(&[], 1).is_err());
     }
 }
