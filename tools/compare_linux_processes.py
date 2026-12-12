@@ -1,0 +1,392 @@
+"""Measure isolated Linux processes with a common stock RESP client."""
+
+import argparse
+import csv
+import hashlib
+import io
+import json
+import os
+import platform
+import resource
+import signal
+import socket
+import statistics
+import subprocess
+import tempfile
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+
+
+def cpu_list(value):
+    return {int(n) for n in value.split(",")}
+
+
+def digest(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def cpu_topology(cpu):
+    topology = Path(f"/sys/devices/system/cpu/cpu{cpu}/topology")
+    return {
+        name: (topology / name).read_text().strip()
+        for name in ("core_id", "physical_package_id", "thread_siblings_list")
+    }
+
+
+def free_ports(count):
+    with_sockets = []
+    try:
+        for _ in range(count):
+            sock = socket.socket()
+            sock.bind(("127.0.0.1", 0))
+            with_sockets.append(sock)
+        return [s.getsockname()[1] for s in with_sockets]
+    finally:
+        for sock in with_sockets:
+            sock.close()
+
+
+def process_cpu(pid):
+    fields = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()
+    return tuple(int(fields[i]) / os.sysconf("SC_CLK_TCK") for i in (11, 12))
+
+
+def capture_affinity(pid):
+    result = set()
+    for task in Path(f"/proc/{pid}/task").iterdir():
+        try:
+            result.add(tuple(sorted(os.sched_getaffinity(int(task.name)))))
+        except ProcessLookupError:
+            continue
+    return sorted(result)
+
+
+def commands(bin_root, package, name):
+    folder = bin_root / package
+    binary = folder / "bin" / name
+    loader = folder / "lib" / "ld-linux-x86-64.so.2"
+    if loader.is_file():
+        return [str(loader), "--library-path", str(folder / "lib"), str(binary)]
+    return [str(binary)]
+
+
+def cpu_worker(allowed, address_space=None):
+    def prepare():
+        os.sched_setaffinity(0, allowed)
+        if address_space:
+            resource.setrlimit(resource.RLIMIT_AS, (address_space, address_space))
+
+    return prepare
+
+
+def own_listener(proc, port):
+    rows = Path("/proc/net/tcp").read_text().splitlines()[1:]
+    owned = set()
+    for f in Path(f"/proc/{proc.pid}/fd").iterdir():
+        try:
+            owned.add(os.readlink(f))
+        except FileNotFoundError:
+            continue
+    return any(
+        row[1] == f"0100007F:{port:04X}"
+        and row[3] == "0A"
+        and f"socket:[{row[9]}]" in owned
+        for row in (line.split() for line in rows)
+    )
+
+
+def probe(port, command):
+    with socket.create_connection(("127.0.0.1", port), timeout=3) as sock:
+        sock.sendall(command.encode() + b"\r\n")
+        with sock.makefile("rb") as stream:
+            return stream.readline().strip()
+
+
+def current_host_cpu(cpus):
+    result = {}
+    with open("/proc/stat") as file:
+        for line in file:
+            fields = line.split()
+            if fields[0] in {f"cpu{n}" for n in cpus}:
+                ticks = list(map(int, fields[1:9]))
+                result[fields[0]] = (sum(ticks), ticks[3] + ticks[4])
+    return result
+
+
+def measure_one(args, label, base, command, reports):
+    port, native = free_ports(2)
+    env = {k: v for k, v in os.environ.items() if not k.startswith("RIVET_")}
+    env.update(
+        RIVET_REDIS_BIND=f"127.0.0.1:{port}",
+        RIVET_NATIVE_BIND=f"127.0.0.1:{native}",
+        LC_ALL="C",
+    )
+    if label in ("Redis", "Valkey"):
+        command += [
+            "--bind",
+            "127.0.0.1",
+            "--port",
+            str(port),
+            "--save",
+            "",
+            "--appendonly",
+            "no",
+        ]
+    elif label == "Dragonfly":
+        command += [
+            "--force_epoll",
+            "--proactor_threads=1",
+            "--maxmemory=256mb",
+            "--bind=127.0.0.1",
+            f"--port={port}",
+        ]
+    bench = commands(base, "redis", "redis-benchmark") + [
+        "--csv",
+        "-h",
+        "127.0.0.1",
+        "-p",
+        str(port),
+        "-c",
+        str(args.connections),
+        "-P",
+        str(args.pipeline),
+        "-d",
+        str(args.value_bytes),
+        "-r",
+        str(args.keys),
+    ]
+    if args.threads > 1:
+        bench += ["--threads", str(args.threads)]
+    client_cpus = cpu_list(args.client_cpus)
+    server_cpus = cpu_list(args.server_cpus)
+    with (
+        tempfile.TemporaryDirectory(dir=base, prefix="server-") as wd,
+        tempfile.TemporaryFile() as log,
+    ):
+        proc = subprocess.Popen(
+            command,
+            env=env,
+            cwd=wd,
+            stdout=log,
+            stderr=subprocess.STDOUT,
+            preexec_fn=cpu_worker(server_cpus, args.memory_gib * 1024**3),
+        )
+        try:
+            for _ in range(120):
+                if proc.poll() is not None:
+                    log.seek(0)
+                    raise RuntimeError(f"{label} stopped: {log.read()[-3000:]!r}")
+                if own_listener(proc, port) and probe(port, "PING") == b"+PONG":
+                    break
+                time.sleep(0.05)
+            else:
+                raise RuntimeError(f"{label} did not bind its own loopback listener")
+
+            def bench_run(ops, count):
+                return subprocess.run(
+                    [*bench, "-t", ops, "-n", str(count)],
+                    cwd=wd,
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                    check=True,
+                    timeout=360,
+                    preexec_fn=cpu_worker(client_cpus),
+                )
+
+            bench_run("set", args.warmup)
+            keys = int(probe(port, "DBSIZE").removeprefix(b":"))
+            if keys < 0.99 * args.keys:
+                raise RuntimeError(f"{label} warmed only {keys} keys")
+            sample = {
+                "seeded_keys": keys,
+                "started_at": datetime.now(timezone.utc).isoformat(),
+            }
+            for op in ("SET", "GET"):
+                before = resource.getrusage(resource.RUSAGE_CHILDREN)
+                prev = process_cpu(proc.pid)
+                cpus_prev = current_host_cpu(client_cpus | server_cpus)
+                load = os.getloadavg()[0]
+                start = time.monotonic()
+                run = bench_run(op.lower(), args.requests)
+                wall = time.monotonic() - start
+                after = resource.getrusage(resource.RUSAGE_CHILDREN)
+                now = process_cpu(proc.pid)
+                cpus_now = current_host_cpu(client_cpus | server_cpus)
+                rows = list(csv.DictReader(io.StringIO(run.stdout)))
+                if len(rows) != 1 or rows[0].pop("test") != op:
+                    raise RuntimeError(f"{label} unexpected CSV: {run.stdout}")
+                record = {key: float(value) for key, value in rows[0].items()}
+                record.update(
+                    wall_s=wall,
+                    server_user_s=now[0] - prev[0],
+                    server_system_s=now[1] - prev[1],
+                    client_user_s=after.ru_utime - before.ru_utime,
+                    client_system_s=after.ru_stime - before.ru_stime,
+                    host_load1=[load, os.getloadavg()[0]],
+                    host_cpu_busy_pct={
+                        cpu: round(
+                            100
+                            * (
+                                1
+                                - (idle - cpus_prev[cpu][1])
+                                / (total - cpus_prev[cpu][0])
+                            ),
+                            2,
+                        )
+                        for cpu, (total, idle) in cpus_now.items()
+                        if total > cpus_prev[cpu][0]
+                    },
+                )
+                sample[op] = record
+            sample["server_affinity"] = capture_affinity(proc.pid)
+            if any(not set(mask) <= server_cpus for mask in sample["server_affinity"]):
+                raise RuntimeError(f"{label} escaped requested affinity")
+            reports[label]["runs"].append(sample)
+            print(
+                f"{label}: SET {sample['SET']['rps']:.0f}/s GET {sample['GET']['rps']:.0f}/s",
+                flush=True,
+            )
+        finally:
+            if proc.poll() is None:
+                proc.send_signal(signal.SIGTERM)
+                try:
+                    proc.wait(timeout=12)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+            proc.wait()
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--runtime", type=Path, required=True)
+    ap.add_argument("--out", type=Path, required=True)
+    ap.add_argument("--rivet", action="append", default=[], metavar="LABEL=FILE")
+    ap.add_argument("--peers", default="Redis,Valkey,Dragonfly")
+    ap.add_argument("--valkey-package", default="valkey")
+    ap.add_argument("--pipeline", type=int, required=True)
+    ap.add_argument("--requests", type=int, required=True)
+    ap.add_argument("--rounds", type=int, required=True)
+    ap.add_argument("--keys", type=int, default=1024)
+    ap.add_argument("--value-bytes", type=int, default=64)
+    ap.add_argument("--connections", type=int, default=8)
+    ap.add_argument("--threads", type=int, default=1)
+    ap.add_argument("--warmup", type=int, default=100000)
+    ap.add_argument("--server-cpus", default="4")
+    ap.add_argument("--client-cpus", default="6")
+    ap.add_argument("--memory-gib", default=8, type=int)
+    args = ap.parse_args()
+    if (
+        min(
+            args.keys,
+            args.value_bytes,
+            args.threads,
+            args.connections,
+            args.requests,
+            args.rounds,
+            args.pipeline,
+            args.warmup,
+            args.memory_gib,
+        )
+        < 1
+    ):
+        ap.error("workload parameters must be positive")
+    if args.threads > len(cpu_list(args.client_cpus)):
+        ap.error("every client thread needs a designated CPU")
+    cpus = cpu_list(args.server_cpus) | cpu_list(args.client_cpus)
+    topology = {cpu: cpu_topology(cpu) for cpu in sorted(cpus)}
+    if (
+        len({(v["physical_package_id"], v["core_id"]) for v in topology.values()})
+        != len(cpus)
+        or cpu_list(args.server_cpus) & cpu_list(args.client_cpus)
+        or not cpus <= os.sched_getaffinity(0)
+    ):
+        ap.error("choose distinct available physical cores")
+    base = args.runtime.resolve()
+    config = {}
+    for spec in args.rivet:
+        label, filename = spec.split("=", 1)
+        config[label] = [str((base / filename).resolve())]
+    peers = {
+        "Redis": ("redis", "redis-server"),
+        "Valkey": (args.valkey_package, "valkey-server"),
+        "Dragonfly": ("dragonfly", "dragonfly"),
+    }
+    for label in filter(None, args.peers.split(",")):
+        config[label] = commands(base, *peers[label])
+    if not config:
+        ap.error("at least one server is required")
+    args.warmup = max(args.warmup, args.keys * 12)
+    field_names = (
+        "pipeline",
+        "requests",
+        "rounds",
+        "keys",
+        "value_bytes",
+        "connections",
+        "threads",
+        "warmup",
+        "server_cpus",
+        "client_cpus",
+        "memory_gib",
+    )
+    data = {
+        "parameters": {name: getattr(args, name) for name in field_names},
+        "kernel": platform.release(),
+        "arch": platform.machine(),
+        "cpu_topology": topology,
+        "cpu_model": next(
+            l.split(":", 1)[1].strip()
+            for l in Path("/proc/cpuinfo").read_text().splitlines()
+            if l.startswith("model name")
+        ),
+        "client_sha256": digest(base / "redis" / "bin" / "redis-benchmark"),
+        "client_version": subprocess.check_output(
+            commands(base, "redis", "redis-benchmark") + ["--version"], text=True
+        ).strip(),
+        "servers": {},
+        "round_order": [],
+        "completed_rounds": 0,
+    }
+    for label, cmd in config.items():
+        data["servers"][label] = {
+            "sha256": digest(Path(cmd[-1])),
+            "version": subprocess.run(
+                cmd + ["--version"], capture_output=True, text=True, check=True
+            ).stdout.strip(),
+            "runs": [],
+        }
+    labels = list(config)
+
+    def write():
+        tmp = args.out.with_suffix(".tmp")
+        tmp.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+        tmp.replace(args.out)
+
+    for n in range(args.rounds):
+        idx = n % len(labels)
+        order = labels[idx:] + labels[:idx]
+        if n // len(labels) % 2:
+            order.reverse()
+        data["round_order"].append(order)
+        for label in order:
+            measure_one(args, label, base, config[label].copy(), data["servers"])
+        data["completed_rounds"] = n + 1
+        write()
+    for item in data["servers"].values():
+        item["summary"] = {}
+        for op in ("SET", "GET"):
+            item["summary"][op] = {}
+            for metric in ("rps", "p99_latency_ms"):
+                values = [sample[op][metric] for sample in item["runs"]]
+                item["summary"][op][metric] = {
+                    "min": min(values),
+                    "median": statistics.median(values),
+                    "max": max(values),
+                }
+    write()
+
+
+if __name__ == "__main__":
+    main()
