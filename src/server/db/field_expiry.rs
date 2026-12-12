@@ -132,7 +132,10 @@ impl Db {
             h.remove(&field);
             expired.push(field);
         }
+        let before = self.notice_cause;
+        self.notice_cause = super::super::notifications::Cause::FieldExpired;
         self.store_hash(key, h, &expired);
+        self.notice_cause = before;
     }
     pub(super) fn field_command(&mut self, op: Op, args: &[Bytes], now: i64) -> Result<Reply> {
         use Op::*;

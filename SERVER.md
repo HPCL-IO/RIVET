@@ -188,6 +188,14 @@ Start a follower with `RIVET_REPLICAOF=primary-host:6379` or issue `REPLICAOF pr
 
 A separate connection transfers an initial cut of all databases, TTLs and function libraries. The primary continues serving writes while a worker streams the captured index roots. The follower decodes the copy off the live engine lock and switches to it after validation. A follower with a local journal records the replacement in one local journal frame. Each node can use its own storage key. A subsequent transfer applies a whole command, Lua invocation or transaction at one replication revision. Each sender retains up to 8,192 batches and 32 MiB of changes. A reconnect catches up from its last applied revision when the sender still retains it. A missing range, a new sender history or a follower process restart starts a full transfer. A follower can serve downstream followers over the same protocol.
 
+### Committed change journal
+
+`RVREPL JOURNAL` starts a subscription at the current committed revision and returns `[history, revision]`. Pass both values to `RVREPL JOURNAL history revision` for the next transaction. Each reply contains `[next_history, next_revision, record]`. A null record means caught up. A record contains its original history, revision and a list of `[database, key, type, value, expiration_ms]` postimages. Deletions have a null type, value and expiration. Library metadata is private. A transaction affecting only metadata still advances the cursor. A subscriber stores the returned cursor after processing every effect in the record. The record identity stays stable if a delivery is retried against a promoted node.
+
+A promoted replica starts a new history at its last applied revision. A subscriber can reconnect using the previous history and any retained cursor at or before that fork. The new primary rejects cursors from an unreplicated suffix with `LAGGED`, even after its own revision has passed the same number. The ring retains up to 8,192 transactions and 32 MiB. Up to 32 previous histories identify shared prefixes across successive promotions. A full copy starts a fresh local ring, and process startup assigns a fresh history. This endpoint requires the same full-keyspace replication ACL as `RVREPL PULL`. `RVCHANGES` retains its database-local mutation cursors.
+
+Rust applications with the `server` feature can keep an in-process replica with `server::EmbeddedReplica`. Start it with a `ReplicaConfig` containing the upstream host and port, then call `wait_ready(timeout)`. `get(database, key)` and `read(database, op, args)` use the local copy. `state()` reports connectivity and the last applied upstream cursor. `wait_revision(&cursor, timeout)` waits for a particular primary write. After a disconnect, local reads continue at the last applied position. Use `follow(host, port)` to select a promoted node and resume from the current local cursor. The replica opens an outbound connection and does not participate in the server's replica acknowledgement counts.
+
 `ROLE` and `INFO REPLICATION` report link state, offsets and direct replicas. `WAIT n milliseconds` waits for direct replicas to apply the requesting connection’s previous writes. `WAITAOF local n milliseconds` additionally checks each replica’s journal sync position. Both return the counts reached before timeout. To read a write from a replica, obtain `[history, revision]` with `RVREPLREV` on the primary, then issue `RVWAITREV history revision milliseconds` on the replica. A reply of 1 confirms that the revision is visible. A timeout returns 0. The originating history travels through cascades.
 
 Standard Redis Sentinel discovers replicas from INFO and promotes and reparents them through SLAVEOF, the REPLICAOF alias. Run `tests/verify_sentinel.py --rivet-image <image>` to exercise automatic failover with three independent Sentinels and three RIVET nodes. Delivery acknowledgements describe replication progress. A write can still be lost when a different replica wins an asynchronous failover.
@@ -260,6 +268,12 @@ JSON documents support legacy paths beginning with a dot and JSONPath expression
 
 RedisJSON documents can be transferred live or through object dumps. The RDB reader accepts the RedisJSON version 3 textual representation and version 4 CBOR, including typed numeric arrays. The writer emits version 3 JSON module objects.
 
+### Time series
+
+Use `TS.ADD`, `TS.MADD`, `TS.INCRBY` and `TS.DECRBY` to record timestamped samples. `TS.CREATE` and `TS.ALTER` configure labels, retention, duplicate policy and thresholds for ignoring nearly equal consecutive samples. `TS.CREATERULE` aggregates completed time buckets into a destination series. `LATEST` includes the open bucket. `TS.QUERYINDEX`, `TS.MGET`, `TS.MRANGE` and `TS.MREVRANGE` select series through indexed label predicates. Multi-range queries support grouping and reducers. Element revisions use decimal millisecond timestamps.
+
+The live index is an ordered persistent tree. Native snapshots and journals retain labels, rule links and pending samples. `TS.INFO` reports logical chunk partitions and serialized memory size. Redis object transfer supports raw chunks and Gorilla delta-of-delta and XOR compression in module encodings 8 and 9. Object dumps omit rule links according to Redis DUMP semantics. Whole-database RDB conversion and live migration require standalone time series; use the native snapshot to preserve linked series.
+
 ### RDB files and serialized values
 
 Use the offline file converters to transfer a Redis dump or a RIVET snapshot. Both commands publish the destination atomically and require a new output path.
@@ -317,6 +331,12 @@ The migration test requires a **disposable** Redis 7+ on loopback, with empty da
 `MULTI ROLLBACK` queues data commands. If any command fails, `EXEC` restores all touched databases, key expirations and change cursors before replying with the failing command number. Standard `MULTI` retains Redis runtime-error behavior. Run `python tests/verify_transactions.py --server path/to/rivet-server` to exercise both rollback and concurrent revision guards.
 
 The functions test replaces all libraries on its disposable reference server. It compares read-only calls and library interchange, then checks cancellation, snapshot restore and journal recovery against local RIVET processes.
+
+## Client caching and keyspace notifications
+
+`CLIENT TRACKING ON` remembers keys read on a connection, including misses. RESP3 clients receive invalidate pushes after committed writes. `BCAST PREFIX`, `NOLOOP`, `OPTIN`, `OPTOUT`, `CLIENT CACHING`, `GETREDIR` and `TRACKINGINFO` control delivery. A RESP2 recipient subscribes to `__redis__:invalidate` and the reader enables `REDIRECT` with that connection's ID. Invalidation keys share a namespace across the numbered databases of one tenant. When the tracking table reaches its distinct-key budget, a flush invalidation releases the remembered reads. `RVVALIDATE` can check individual cached revisions on reconnection.
+
+`CONFIG SET notify-keyspace-events KEA` enables keyspace and keyevent Pub/Sub channels. Select `K` for per-key channels, `E` for per-event channels and the event classes needed by the subscriber. The server publishes after the journal accepts a batch. Rolled-back writes produce no notifications. Expiration and eviction produce events from the same mutation path used by client commands.
 
 ## Benchmarks
 

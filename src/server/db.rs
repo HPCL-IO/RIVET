@@ -11,6 +11,7 @@ mod lcs;
 pub(super) mod list;
 pub(super) mod pop;
 pub(super) mod rdb;
+pub(super) mod series;
 mod sort;
 pub(super) mod sorted;
 pub(super) mod stream;
@@ -35,6 +36,7 @@ pub(super) enum Object {
     Stream(Box<stream::Stream>),
     HashWithExpiry(Box<field_expiry::FieldHash>),
     Json(json::Document),
+    Series(Box<series::Series>),
     Custom(super::extensions::Stored),
 }
 impl Object {
@@ -46,9 +48,10 @@ impl Object {
             Self::Stream(_) => "tree",
             Self::Custom(_) => "module",
             Self::Json(_) => "json",
+            Self::Series(_) => "time-index",
         }
     }
-    fn name(&self) -> &'static str {
+    pub(super) fn name(&self) -> &'static str {
         match self {
             Self::String(_) => "string",
             Self::Hash(_) | Self::HashWithExpiry(_) => "hash",
@@ -58,9 +61,10 @@ impl Object {
             Self::Stream(_) => "stream",
             Self::Custom(_) => "module",
             Self::Json(_) => "ReJSON-RL",
+            Self::Series(_) => "TSDB-TYPE",
         }
     }
-    fn reply(&self) -> Reply {
+    pub(super) fn reply(&self) -> Reply {
         match self {
             Self::Custom(v) => v.reply(),
             Self::String(b) => Reply::Bulk(b.clone()),
@@ -74,6 +78,7 @@ impl Object {
             Self::Sorted(z) => z.reply(),
             Self::Stream(s) => s.entries_reply(),
             Self::Json(d) => d.reply(),
+            Self::Series(s) => s.reply(),
             Self::HashWithExpiry(h) => Self::Hash(h.values.clone()).reply(),
         }
     }
@@ -89,11 +94,16 @@ pub(super) struct Db {
     due: BTreeSet<(i64, Bytes)>,
     field_due: BTreeSet<(i64, Bytes)>,
     element_log: elements::ElementLog,
+    series_index: series::LabelIndex,
     watches: HashMap<Bytes, Weak<AtomicBool>>,
     pub(super) blocked: super::blocking::Blocked,
     transaction: Option<transaction::Savepoint>,
     pub(super) journal_keys: Option<HashMap<Bytes, JournalValue>>,
     pub(super) replica_keys: Option<HashMap<Bytes, JournalValue>>,
+    pub(super) invalidations: Option<Vec<Option<Bytes>>>,
+    pub(super) key_events: Option<Vec<super::notifications::Event>>,
+    pub(super) notice_cause: super::notifications::Cause,
+    pub(super) script_reads: Option<std::collections::HashSet<Bytes>>,
 }
 #[derive(Clone)]
 pub(super) struct JournalValue {
@@ -215,10 +225,15 @@ impl Db {
             due: BTreeSet::new(),
             field_due: BTreeSet::new(),
             element_log: Default::default(),
+            series_index: Default::default(),
             watches: HashMap::new(),
             blocked: Default::default(),
             journal_keys: None,
             replica_keys: None,
+            invalidations: None,
+            key_events: None,
+            notice_cause: Default::default(),
+            script_reads: None,
             transaction: None,
         }
     }
@@ -228,6 +243,9 @@ impl Db {
             return;
         }
         self.blocked.mark_ready(k);
+        if let Some(pending) = &mut self.invalidations {
+            pending.push(Some(k.clone()));
+        }
         if let Some(t) = self.watches.remove(k).and_then(|t| t.upgrade()) {
             t.store(true, Ordering::Relaxed);
         }
@@ -265,9 +283,16 @@ impl Db {
         until: Option<i64>,
         fields: Option<&[Bytes]>,
     ) {
+        if self.key_events.is_some() {
+            self.notice(k, Some(&v), until);
+        }
+        if !matches!(&v, Object::Series(_)) {
+            self.detach_series(k, None);
+        }
         self.capture(k);
         self.resize_key(k, Some(&v));
         self.record_elements(k, Some(&v), fields);
+        self.index_series(k, Some(&v));
         if let Some(old) = self.get(k).and_then(Object::first_field_deadline) {
             self.field_due.remove(&(old, k.clone()));
         }
@@ -304,10 +329,15 @@ impl Db {
             .is_some_and(|keys| !keys.is_empty())
     }
     pub(super) fn delete(&mut self, k: &Bytes) -> bool {
+        if self.key_events.is_some() {
+            self.notice(k, None, None);
+        }
+        self.detach_series(k, None);
         self.resize_key(k, None);
         if self.data.entries.contains_key(k) {
             self.capture(k);
             self.record_elements(k, None, None);
+            self.index_series(k, None);
         }
         if let Some(old) = self.get(k).and_then(Object::first_field_deadline) {
             self.field_due.remove(&(old, k.clone()));
@@ -338,7 +368,7 @@ impl Db {
     pub fn expire_key(&mut self, k: &Bytes, now: i64) {
         self.record_access(k);
         if self.deadlines.get(k).is_some_and(|d| *d <= now) {
-            self.delete(k);
+            self.delete_because(k, super::notifications::Cause::Expired);
         } else {
             self.expire_fields(k, now);
         }
@@ -358,7 +388,7 @@ impl Db {
             match self.due.first() {
                 Some((at, k)) if *at <= now => {
                     let k = k.clone();
-                    self.delete(&k);
+                    self.delete_because(&k, super::notifications::Cause::Expired);
                 }
                 _ => break,
             }
@@ -383,7 +413,10 @@ impl Db {
             op,
             Rvchanges | Rvsnapshot | Scan | Keys | Dbsize | Flushdb | Rvrev
         );
+        let previous = self.notice_cause;
+        self.notice_cause = super::notifications::Cause::Command(op);
         let result = self.run_inner(op, a, now);
+        self.notice_cause = previous;
         self.observing = false;
         result
     }
@@ -406,8 +439,26 @@ impl Db {
         if let Some(k) = a.first() {
             self.expire_key(k, now);
         }
+        if (self.script_reads.is_some() || self.key_events.is_some())
+            && super::read_only(op)
+            && let Ok(targets) = super::acl::keys::targets(op, &super::acl::name(op, a), a)
+        {
+            for (key, access) in targets.keys {
+                if access != super::acl::keys::Access::Write {
+                    if self.key_events.is_some() {
+                        self.key_miss(key);
+                    }
+                    if let Some(reads) = &mut self.script_reads {
+                        reads.insert(key.clone());
+                    }
+                }
+            }
+        }
         match op {
             Sort | SortRo => self.sort(op, a, now),
+            Tscreate | Tsalter | Tsadd | Tsmadd | Tsincrby | Tsdecrby | Tsdel | Tsget | Tsrange
+            | Tsrevrange | Tsinfo | Tscreaterule | Tsdeleterule | Tsqueryindex | Tsmget
+            | Tsmrange | Tsmrevrange => self.series_command(op, a, now),
             Jsonget | Jsonset | Jsonmget | Jsonmset | Jsonmerge | Jsontype | Jsondel
             | Jsonforget | Jsonclear | Jsonnumincrby | Jsonnummultby | Jsonnumpowby
             | Jsontoggle | Jsonstrappend | Jsonstrlen | Jsonarrappend | Jsonarrinsert
@@ -458,6 +509,9 @@ impl Db {
                 Ok(Reply::Int(self.data.entries.len() as i64))
             }
             Flushdb if a.is_empty() => {
+                if let Some(pending) = &mut self.invalidations {
+                    pending.push(None);
+                }
                 let keys: Vec<_> = self.data.entries.keys().cloned().collect();
                 for k in keys {
                     self.delete(&k);

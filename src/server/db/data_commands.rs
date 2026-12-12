@@ -47,6 +47,7 @@ impl Db {
         if !replace && self.get(key).is_some() {
             return Reply::Int(0);
         }
+        self.detach_series(key, None);
         self.store(key, value.0, value.1);
         Reply::Int(1)
     }
@@ -170,7 +171,7 @@ impl Db {
                 if key == &a[1] && op == Copy {
                     return Err("ERR source and destination objects are the same");
                 }
-                let Some(value) = self.copy_value(key, now) else {
+                let Some(mut value) = self.copy_value(key, now) else {
                     return if op == Copy {
                         Ok(Reply::Int(0))
                     } else {
@@ -184,8 +185,14 @@ impl Db {
                         Reply::Int(0)
                     });
                 }
+                if op == Copy
+                    && let Object::Series(s) = &mut value.0
+                {
+                    s.drop_links();
+                }
                 let pasted = self.paste_value(&a[1], value, replace, now);
                 if op != Copy && pasted == Reply::Int(1) {
+                    self.detach_series(key, Some(&a[1]));
                     self.delete(key);
                 }
                 Ok(if op == Rename { Reply::ok() } else { pasted })

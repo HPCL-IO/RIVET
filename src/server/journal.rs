@@ -97,6 +97,8 @@ impl Engine {
         };
         self.replication.record(&mut self.dbs);
         self.replication.wake();
+        self.publish_invalidations(self.tracking_writer);
+        self.publish_key_events();
         Ok(committed)
     }
 

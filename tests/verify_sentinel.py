@@ -59,9 +59,11 @@ def verify(runtime, image, reference, root):
             wait_for(lambda: len(sentinel.sentinel_slaves("cluster")) == 2 and
                      len(sentinel.sentinel_sentinels("cluster")) == 2, seconds=55)
             primary = clients[6379]
+            prior = primary.execute_command("RVREPL", "JOURNAL")
             primary.set("acknowledged", "present")
             assert primary.wait(2, 4000) == 2
             assert primary.execute_command("WAITAOF", 1, 2, 6000) == [1, 2]
+            checkpoints = primary.execute_command("RVREPL", "JOURNAL", *prior)
             cli("kill", nodes[6379])
             def leader():
                 addr = sentinel.sentinel_get_master_addr_by_name("cluster")
@@ -72,7 +74,13 @@ def verify(runtime, image, reference, root):
             promoted = clients[promoted_port]
             wait_for(lambda: promoted.info("replication")["role"] == "master")
             assert promoted.get("acknowledged") == b"present"
+            carried = promoted.execute_command("RVREPL", "JOURNAL", *prior)
+            assert carried[0] != prior[0] and carried[1:] == checkpoints[1:]
+            assert promoted.execute_command("RVWAITREV", *checkpoints[:2], 500) == 1
             promoted.set("after-failover", "yes")
+            first = promoted.execute_command("RVREPL", "JOURNAL", *carried[:2])
+            assert first[1] == carried[1] + 1
+            assert first[2][2] == [[0, b"after-failover", b"string", b"yes", None]]
             wait_for(lambda: clients[remaining].get("after-failover") == b"yes", seconds=35)
             cli("start", nodes[6379])
             wait_for(lambda: clients[6379].get("after-failover") == b"yes", seconds=45)

@@ -14,9 +14,13 @@ use std::{
 };
 use tokio::sync::{oneshot, watch};
 
+mod embedded;
 mod follower;
+mod lineage;
+pub use embedded::{EmbeddedReplica, ReplicaState, ReplicationCursor};
 mod peer;
 mod transfer;
+use lineage::Lineage;
 use transfer::{Part, Transfer};
 
 const HISTORY_LIMIT: usize = 32 * 1024 * 1024;
@@ -43,7 +47,7 @@ struct Change {
 }
 
 struct Batch {
-    origin: Option<(Bytes, u64)>,
+    history: Bytes,
     revision: u64,
     changes: Vec<Change>,
     size: usize,
@@ -85,6 +89,7 @@ struct Downstream {
 }
 
 pub(super) struct Replication {
+    progress: Option<Arc<embedded::Progress>>,
     pub id: Bytes,
     pub epoch: Bytes,
     pub revision: u64,
@@ -94,6 +99,7 @@ pub(super) struct Replication {
     revisions: Vec<u64>,
     history: VecDeque<Arc<Batch>>,
     history_bytes: usize,
+    lineage: Lineage,
     peers: HashMap<u64, Downstream>,
     waits: Vec<Waiter>,
 }
@@ -124,6 +130,7 @@ struct Waiter {
 impl Replication {
     pub fn new(id: Bytes) -> Self {
         Self {
+            progress: None,
             epoch: id.clone(),
             id,
             revision: 0,
@@ -133,6 +140,7 @@ impl Replication {
             revisions: Vec::new(),
             history: VecDeque::new(),
             history_bytes: 0,
+            lineage: Lineage::default(),
             peers: HashMap::new(),
             waits: Vec::new(),
         }
@@ -155,7 +163,7 @@ impl Replication {
                 }));
             }
         }
-        if !changed || (active && changes.is_empty()) {
+        if self.upstream.is_some() || !changed || (active && changes.is_empty()) {
             return;
         }
         self.revision = self
@@ -165,6 +173,10 @@ impl Replication {
         if !active {
             return;
         }
+        self.retain_batch(self.epoch.clone(), changes);
+    }
+
+    fn retain_batch(&mut self, history: Bytes, changes: Vec<Change>) {
         let size = changes.iter().try_fold(8usize, |n, change| {
             let size = usize::try_from(persist::codec().serialized_size(change).ok()?).ok()?;
             n.checked_add(size)?
@@ -180,13 +192,18 @@ impl Replication {
         }
         self.history_bytes += size;
         self.history.push_back(Arc::new(Batch {
-            origin: self.upstream.as_ref().and_then(|r| r.origin.clone()),
+            history,
             revision: self.revision,
             changes,
             size,
         }));
     }
 
+    fn notify_readers(&self) {
+        if let Some(progress) = &self.progress {
+            progress.notify();
+        }
+    }
     pub fn disconnect(&mut self, id: u64) {
         self.peers.remove(&id);
     }
@@ -195,7 +212,9 @@ impl Replication {
         self.peers
             .values()
             .filter(|peer| {
-                (if durable { peer.durable } else { peer.applied }).is_some_and(|n| n >= offset)
+                peer.port != 0
+                    && (if durable { peer.durable } else { peer.applied })
+                        .is_some_and(|n| n >= offset)
             })
             .count() as i64
     }
@@ -217,6 +236,10 @@ impl Replication {
                         Reply::Int(n)
                     },
                 )
+            }
+            Condition::CaughtUp { epoch, offset } if self.lineage.accepts(epoch, *offset) => {
+                let reached = self.revision >= *offset;
+                (reached, Reply::Int(i64::from(reached)))
             }
             Condition::CaughtUp { epoch, offset } => match &self.upstream {
                 Some(link) if link.origin.as_ref().is_some_and(|(id, _)| id == epoch) => {
@@ -283,6 +306,10 @@ impl Engine {
     }
 
     fn replication_rpc(&mut self, s: &mut Session, args: &[Bytes]) -> io::Result<Reply> {
+        if args.first().is_some_and(|op| eq(op, b"JOURNAL")) {
+            self.enable_history();
+            return self.replication.journal(&args[1..]);
+        }
         if let [op] = args
             && eq(op, b"CHUNK")
         {
@@ -309,7 +336,11 @@ impl Engine {
                 "expected PULL node port epoch revision durable-revision",
             ));
         };
-        if !eq(op, b"PULL") || node.is_empty() || node.len() > 64 || s.replication_stream.is_some()
+        let resume = eq(op, b"RESUME");
+        if !(resume || eq(op, b"PULL"))
+            || node.is_empty()
+            || node.len() > 64
+            || s.replication_stream.is_some()
         {
             return Err(io::Error::other("unexpected replication request"));
         }
@@ -320,30 +351,40 @@ impl Engine {
             -1 => None,
             n => Some(u64::try_from(n).map_err(io::Error::other)?),
         };
+        self.enable_history();
         let feed = &mut self.replication;
+        if feed.upstream.as_ref().is_some_and(|l| l.origin.is_none()) {
+            return Err(io::Error::other("initial replication in progress"));
+        }
         let mut ancestors = feed
             .upstream
             .as_ref()
             .map(|link| link.ancestors.clone())
             .unwrap_or_default();
         ancestors.push(feed.id.clone());
-        if ancestors.contains(node)
-            || ancestors.len() > 32
-            || port == 0
-            || durable.is_some_and(|n| n > offset)
-        {
+        if ancestors.contains(node) || ancestors.len() > 32 || durable.is_some_and(|n| n > offset) {
             return Err(io::Error::other(
                 "invalid replication topology or acknowledgement",
             ));
         }
-        for db in &mut self.dbs {
-            db.replica_keys.get_or_insert_with(Default::default);
+        let valid = offset <= feed.revision
+            && (epoch == &feed.epoch || feed.lineage.accepts(epoch, offset));
+        let retained = offset == feed.revision
+            || feed
+                .history
+                .front()
+                .is_some_and(|first| offset.saturating_add(1) >= first.revision);
+        if valid && retained && (resume || epoch != &feed.epoch) {
+            return Ok(Reply::Array(vec![
+                Reply::text("CONTINUE"),
+                Reply::Bulk(feed.epoch.clone()),
+                Reply::Int(offset as i64),
+                Reply::Bulk(feed.epoch.clone()),
+                Reply::Int(offset as i64),
+                Reply::Array(ancestors.into_iter().map(Reply::Bulk).collect()),
+                feed.lineage.reply(),
+            ]));
         }
-        let origin = feed
-            .upstream
-            .as_ref()
-            .and_then(|link| link.origin.clone())
-            .unwrap_or_else(|| (feed.epoch.clone(), feed.revision));
         let peer = feed.peers.entry(s.id).or_insert_with(|| Downstream {
             addr: s.addr.ip().to_string(),
             port,
@@ -364,8 +405,8 @@ impl Engine {
                     Reply::text("IDLE"),
                     Reply::Bulk(feed.epoch.clone()),
                     Reply::Int(offset as i64),
-                    Reply::Bulk(origin.0),
-                    Reply::Int(origin.1 as i64),
+                    Reply::Bulk(feed.epoch.clone()),
+                    Reply::Int(feed.revision as i64),
                 ]));
             }
             if let Some(first) = feed.history.front()
@@ -374,16 +415,13 @@ impl Engine {
                 let index = (offset + 1 - first.revision) as usize;
                 if let Some(batch) = feed.history.get(index).cloned() {
                     peer.offered = batch.revision;
-                    let (root, pos) = batch
-                        .origin
-                        .clone()
-                        .unwrap_or_else(|| (feed.epoch.clone(), batch.revision));
                     let mut reply = vec![
                         Reply::text("DELTA"),
                         Reply::Bulk(feed.epoch.clone()),
                         Reply::Int(batch.revision as i64),
-                        Reply::Bulk(root),
-                        Reply::Int(pos as i64),
+                        Reply::Bulk(feed.epoch.clone()),
+                        Reply::Int(batch.revision as i64),
+                        Reply::Bulk(batch.history.clone()),
                     ];
                     if batch.size <= 64 * 1024 {
                         let mut data = Vec::new();
@@ -403,9 +441,10 @@ impl Engine {
             Reply::text("FULL"),
             Reply::Bulk(feed.epoch.clone()),
             Reply::Int(feed.revision as i64),
-            Reply::Bulk(origin.0),
-            Reply::Int(origin.1 as i64),
+            Reply::Bulk(feed.epoch.clone()),
+            Reply::Int(feed.revision as i64),
             Reply::Array(ancestors.into_iter().map(Reply::Bulk).collect()),
+            feed.lineage.reply(),
         ]);
         let snapshot = persist::Snapshot::capture(self, self.now());
         s.replication_stream = Some(SessionTransfer {
@@ -433,7 +472,25 @@ impl Engine {
             return Reply::error(super::db::ARITY);
         };
         if eq(host, b"NO") && eq(port, b"ONE") {
-            self.replication.upstream = None;
+            if self.replication.upstream.is_none() {
+                return Reply::ok();
+            }
+            let mut nonce = [0u8; 16];
+            if getrandom::fill(&mut nonce).is_err() {
+                return Reply::error("ERR random source unavailable");
+            }
+            let feed = &mut self.replication;
+            if feed
+                .upstream
+                .as_ref()
+                .is_some_and(|link| link.origin.is_some())
+            {
+                feed.lineage.promote(feed.epoch.clone(), feed.revision);
+            }
+            feed.epoch = format!("{:032x}00000000", u128::from_be_bytes(nonce)).into();
+            feed.upstream = None;
+            feed.peers.clear();
+            self.enable_history();
         } else {
             let Ok(port) =
                 integer(port).and_then(|n| u16::try_from(n).map_err(|_| "ERR invalid port"))
@@ -460,19 +517,25 @@ impl Engine {
             {
                 return Reply::ok();
             }
-            self.replication.upstream = Some(Link {
-                host: host.into(),
-                port,
-                connected: false,
-                epoch: Bytes::new(),
-                origin: None,
-                applied: 0,
-                durable: None,
-                journal_at: None,
-                ancestors: Vec::new(),
-                full_syncs: 0,
-                partial_syncs: 0,
-            });
+            if let Some(link) = &mut self.replication.upstream {
+                link.host = host.into();
+                link.port = port;
+                link.connected = false;
+            } else {
+                self.replication.upstream = Some(Link {
+                    host: host.into(),
+                    port,
+                    connected: false,
+                    epoch: Bytes::new(),
+                    origin: None,
+                    applied: 0,
+                    durable: None,
+                    journal_at: None,
+                    ancestors: Vec::new(),
+                    full_syncs: 0,
+                    partial_syncs: 0,
+                });
+            }
             for db in &mut self.dbs {
                 db.blocked.close();
             }
@@ -510,6 +573,7 @@ impl Engine {
             Reply::Array(
                 feed.peers
                     .values()
+                    .filter(|p| p.port != 0)
                     .filter_map(|p| {
                         Some(Reply::Array(vec![
                             Reply::Bulk(p.addr.clone().into()),
@@ -542,7 +606,7 @@ impl Engine {
         for (i, peer) in feed
             .peers
             .values()
-            .filter(|p| p.applied.is_some())
+            .filter(|p| p.port != 0 && p.applied.is_some())
             .enumerate()
         {
             write!(
@@ -557,7 +621,15 @@ impl Engine {
         }
     }
 
-    pub(super) fn replrev(&self) -> Reply {
+    fn enable_history(&mut self) {
+        if self.replication.upstream.is_none() {
+            for db in &mut self.dbs {
+                db.replica_keys.get_or_insert_with(Default::default);
+            }
+        }
+    }
+    pub(super) fn replrev(&mut self) -> Reply {
+        self.enable_history();
         let (epoch, offset) = match &self.replication.upstream {
             Some(link) => link
                 .origin

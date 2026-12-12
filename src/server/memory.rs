@@ -243,7 +243,7 @@ impl Engine {
         let mut excess = used - limit;
         let mut evicted = 0;
         for (_, _, i, key, bytes) in candidates {
-            self.dbs[i].delete(&key);
+            self.dbs[i].delete_because(&key, super::notifications::Cause::Evicted);
             evicted += 1;
             excess = excess.saturating_sub(bytes);
             if excess == 0 {

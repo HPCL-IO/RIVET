@@ -14,6 +14,7 @@ use std::{
 mod encoding;
 mod json;
 mod packed;
+mod series;
 use encoding::{CheckedIo, Reader, crc64, write_len, write_string};
 
 const VERSION: u16 = 9;
@@ -32,16 +33,17 @@ fn object_type(object: &Object) -> io::Result<u8> {
         Object::Set(_) => Ok(2),
         Object::Hash(_) => Ok(4),
         Object::Sorted(_) => Ok(5),
-        Object::Json(_) => Ok(7),
+        Object::Json(_) | Object::Series(_) => Ok(7),
         _ => Err(invalid("unsupported object type in RDB export")),
     }
 }
 
-fn encode(out: &mut impl Write, value: &Object) -> io::Result<()> {
+fn encode(out: &mut impl Write, key: &Bytes, value: &Object, full: bool) -> io::Result<()> {
     #[allow(unreachable_patterns)]
     match value {
         Object::String(s) => write_string(out, s),
         Object::Json(doc) => json::encode(out, doc),
+        Object::Series(s) => series::encode(out, key, s, full),
         Object::List(list) => {
             write_len(out, list.len())?;
             for item in list {
@@ -93,10 +95,20 @@ fn sorted_insert(set: &mut SortedSet, member: Bytes, score: f64) -> io::Result<(
 }
 
 impl<R: Read> Reader<R> {
+    fn module(&mut self) -> io::Result<Object> {
+        if self.byte()? != 129 {
+            return Err(invalid("unknown module encoding"));
+        }
+        let id = u64::from_be_bytes(self.fixed()?);
+        if id >> 10 == series::MODULE >> 10 {
+            return series::decode(self, id & 1023);
+        }
+        json::decode(self, id)
+    }
     fn decode(&mut self, kind: u8) -> io::Result<Object> {
         match kind {
             0 => Ok(Object::String(self.string()?)),
-            7 => json::decode(self),
+            7 => self.module(),
             1..=5 => {
                 let n = self.count(32)?;
                 if n == 0 {
@@ -179,7 +191,7 @@ impl Db {
             let mut out = Payload(vec![
                 object_type(obj).map_err(|_| "ERR unsupported DUMP type")?,
             ]);
-            encode(&mut out, obj).map_err(|_| "ERR object exceeds DUMP limit")?;
+            encode(&mut out, key, obj, false).map_err(|_| "ERR object exceeds DUMP limit")?;
             out.0.extend_from_slice(&VERSION.to_le_bytes());
             out.0.extend_from_slice(&crc64(0, &out.0).to_le_bytes());
             return Ok(Reply::Bulk(out.0.into()));
@@ -352,7 +364,7 @@ pub fn export_file(source: &Path, output: &Path, cfg: Config) -> io::Result<()> 
             }
             out.write_all(&[object_type(&entry.value)?])?;
             write_string(&mut out, key)?;
-            encode(&mut out, &entry.value)?;
+            encode(&mut out, key, &entry.value, true)?;
         }
     }
     out.write_all(&[255])?;

@@ -59,6 +59,11 @@ impl Membership {
     }
 }
 impl Hub {
+    pub fn subscribed(&self, id: u64, name: &[u8]) -> bool {
+        self.channels
+            .get(name)
+            .is_some_and(|peers| peers.contains_key(&id))
+    }
     pub fn has_client(&self, id: u64) -> bool {
         self.channels
             .values()
