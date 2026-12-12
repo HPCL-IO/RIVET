@@ -194,3 +194,33 @@ fn borrowed_heap_value_shares_the_stored_bytes_and_records_one_read() {
         Reply::Int(2)
     );
 }
+
+#[test]
+fn short_string_rewrites_keep_snapshots_and_retained_revisions_independent() {
+    let mut db = Db::new(3, "epoch".into());
+    for name in ["one", "two", "three", "four"] {
+        call(&mut db, Op::Set, &[name, "seed"], 0);
+    }
+    let key = Bytes::from_static(b"binary\0key");
+    let sizes = [32, 32, 17, 256, 0, 2048, 2049, 32];
+    let mut snapshots = Vec::new();
+    for (version, size) in sizes.into_iter().enumerate() {
+        let value = Bytes::from(vec![version as u8; size]);
+        db.set_plain(&[key.clone(), value.clone()], 1, None)
+            .unwrap();
+        snapshots.push((db.data.entries.clone(), value));
+        for (snapshot, expected) in &snapshots {
+            assert_eq!(
+                snapshot.get(&key).unwrap().value.reply(),
+                Reply::Bulk(expected.clone())
+            );
+        }
+        for (change, (_, expected)) in db.data.events.iter().rev().zip(snapshots.iter().rev()) {
+            assert_eq!(change.key, key);
+            assert_eq!(
+                change.value.as_ref().unwrap().reply(),
+                Reply::Bulk(expected.clone())
+            );
+        }
+    }
+}
