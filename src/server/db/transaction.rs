@@ -1,0 +1,73 @@
+use super::{Bytes, Db, Object};
+use crate::{Change, Entry};
+use std::collections::HashMap;
+
+pub(super) struct Savepoint {
+    revision: u64,
+    previous: HashMap<Bytes, (Option<Entry<Object>>, Option<i64>)>,
+    overwritten: Vec<Change<Bytes, Object>>,
+    pub(super) changes: Vec<(Bytes, bool)>,
+}
+
+impl Db {
+    pub(in crate::server) fn key_revision(&self, key: &Bytes) -> u64 {
+        self.data.entries.get(key).map_or(0, |e| e.revision)
+    }
+    pub(in crate::server) fn begin_transaction(&mut self) {
+        debug_assert!(self.transaction.is_none());
+        self.transaction = Some(Savepoint {
+            revision: self.data.revision,
+            previous: HashMap::new(),
+            overwritten: Vec::new(),
+            changes: Vec::new(),
+        });
+    }
+    pub(super) fn capture(&mut self, key: &Bytes) {
+        if let Some(tx) = &mut self.transaction {
+            tx.previous.entry(key.clone()).or_insert_with(|| {
+                (
+                    self.data.entries.get(key).cloned(),
+                    self.deadlines.get(key).copied(),
+                )
+            });
+            if self.data.events.len() == self.data.capacity
+                && let Some(first) = self.data.events.front()
+                && first.revision <= tx.revision
+            {
+                tx.overwritten.push(first.clone());
+            }
+        }
+    }
+    pub(in crate::server) fn end_transaction(&mut self, commit: bool) {
+        let tx = self.transaction.take().unwrap();
+        if commit {
+            for (k, ready) in tx.changes {
+                self.changed(&k, ready);
+            }
+        } else {
+            for (key, (old, ttl)) in tx.previous {
+                self.set_deadline(&key, ttl);
+                match old {
+                    Some(entry) => {
+                        self.data.entries.insert(key, entry);
+                    }
+                    None => {
+                        self.data.entries.remove(&key);
+                    }
+                }
+            }
+            while self
+                .data
+                .events
+                .back()
+                .is_some_and(|v| v.revision > tx.revision)
+            {
+                self.data.events.pop_back();
+            }
+            for event in tx.overwritten.into_iter().rev() {
+                self.data.events.push_front(event);
+            }
+            self.data.revision = tx.revision;
+        }
+    }
+}

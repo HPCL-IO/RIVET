@@ -217,6 +217,7 @@ async fn connection(
         queue: None,
         queued_bytes: 0,
         dirty: false,
+        rollback: false,
     };
     {
         let mut engine = db.lock();

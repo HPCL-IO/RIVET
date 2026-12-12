@@ -8,6 +8,7 @@ mod lcs;
 pub(super) mod list;
 pub(super) mod pop;
 pub(super) mod sorted;
+mod transaction;
 use crate::State;
 use bytes::Bytes;
 use imbl::{HashMap as Fields, HashSet as Members};
@@ -58,6 +59,7 @@ pub(super) struct Db {
     watches: HashMap<Bytes, Weak<AtomicBool>>,
     pub(super) blocked: super::blocking::Blocked,
     pub(super) journal_keys: Option<std::collections::HashSet<Bytes>>,
+    transaction: Option<transaction::Savepoint>,
 }
 pub(super) const WRONG: &str = "WRONGTYPE Operation against a key holding the wrong kind of value";
 pub(super) const ARITY: &str = "ERR wrong number of arguments";
@@ -163,9 +165,17 @@ impl Db {
             watches: HashMap::new(),
             blocked: Default::default(),
             journal_keys: None,
+            transaction: None,
         }
     }
-    fn changed(&mut self, k: &Bytes) {
+    fn changed(&mut self, k: &Bytes, ready: bool) {
+        if let Some(tx) = &mut self.transaction {
+            tx.changes.push((k.clone(), ready));
+            return;
+        }
+        if ready {
+            self.blocked.mark_ready(k);
+        }
         if let Some(keys) = &mut self.journal_keys {
             keys.insert(k.clone());
         }
@@ -197,11 +207,10 @@ impl Db {
         }
     }
     pub fn store(&mut self, k: &Bytes, v: Object, until: Option<i64>) {
-        if matches!(v, Object::List(_) | Object::Sorted(_)) {
-            self.blocked.mark_ready(k);
-        }
+        self.capture(k);
+        let ready = matches!(v, Object::List(_) | Object::Sorted(_));
         self.set_deadline(k, until);
-        self.changed(k);
+        self.changed(k, ready);
         self.data.put(k.clone(), v);
     }
     fn update(&mut self, k: &Bytes, v: Object) {
@@ -214,11 +223,14 @@ impl Db {
             .is_some_and(|keys| !keys.is_empty())
     }
     pub(super) fn delete(&mut self, k: &Bytes) -> bool {
+        if self.transaction.is_some() && self.data.entries.contains_key(k) {
+            self.capture(k);
+        }
         if self.data.take(k).is_none() {
             return false;
         }
         self.set_deadline(k, None);
-        self.changed(k);
+        self.changed(k, false);
         true
     }
     pub fn expire_key(&mut self, k: &Bytes, now: i64) {
@@ -248,10 +260,47 @@ impl Db {
     }
     pub fn run(&mut self, op: Op, a: &[Bytes], now: i64) -> Result<Reply> {
         use Op::*;
+        if op == Rvvalidate {
+            if a.len() < 3 || a.len().is_multiple_of(2) {
+                return Err(ARITY);
+            }
+            let mut valid = Vec::with_capacity(a.len() / 2);
+            for pair in a[1..].chunks_exact(2) {
+                let revision = u64::try_from(integer(&pair[1])?).map_err(|_| SYNTAX)?;
+                self.expire_key(&pair[0], now);
+                valid.push(Reply::Int(i64::from(
+                    self.epoch == a[0] && self.key_revision(&pair[0]) == revision,
+                )));
+            }
+            return Ok(Reply::Array(valid));
+        }
         if let Some(k) = a.first() {
             self.expire_key(k, now);
         }
         match op {
+            Rvget if a.len() == 1 => {
+                let entry = self.data.entries.get(&a[0]);
+                Ok(Reply::Array(vec![
+                    Reply::Bulk(self.epoch.clone()),
+                    Reply::Int(entry.map_or(0, |v| v.revision as i64)),
+                    entry.map(|v| v.value.reply()).unwrap_or(Reply::Null),
+                ]))
+            }
+            Rvlease if a.len() == 2 => {
+                let until = deadline(false, false, &a[1], now, true)?;
+                if self.get(&a[0]).is_some() {
+                    return Ok(Reply::Null);
+                }
+                self.store(
+                    &a[0],
+                    Object::String(Bytes::from_static(b"lease")),
+                    Some(until),
+                );
+                Ok(Reply::Array(vec![
+                    Reply::Bulk(self.epoch.clone()),
+                    Reply::Int(self.data.revision as i64),
+                ]))
+            }
             Getrange | Setrange | Incrbyfloat | Hincrbyfloat | Hstrlen | Lcs | Sunion | Sinter
             | Sdiff | Sunionstore | Sinterstore | Sdiffstore | Sintercard | Smove | Smismember
             | Rename | Renamenx | Copy => self.data_command(op, a, now),
@@ -527,6 +576,7 @@ impl Db {
         }
     }
     fn set(&mut self, a: &[Bytes], now: i64) -> Result<Reply> {
+        let mut expected = None;
         let (mut nx, mut xx, mut get, mut keep, mut ttl) = (false, false, false, false, None);
         let mut i = 2;
         while i < a.len() {
@@ -536,6 +586,10 @@ impl Db {
                 nx = true;
             } else if eq(w, b"XX") {
                 xx = true;
+            } else if eq(w, b"IFREV") && expected.is_none() {
+                expected =
+                    Some(u64::try_from(integer(a.get(i).ok_or(SYNTAX)?)?).map_err(|_| INTEGER)?);
+                i += 1;
             } else if eq(w, b"GET") {
                 get = true;
             } else if eq(w, b"KEEPTTL") {
@@ -552,6 +606,9 @@ impl Db {
             return Err(SYNTAX);
         }
         let old = self.get(&a[0]);
+        if expected.is_some_and(|n| n != self.key_revision(&a[0])) {
+            return Ok(Reply::Null);
+        }
         let previous = if get {
             optional(string(old)?)
         } else {

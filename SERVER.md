@@ -191,6 +191,16 @@ python tests/verify_sorted.py --server target/release/rivet-server --reference-p
 
 The migration test requires a **disposable** Redis 7+ on loopback, with empty databases 13 and 14. The network test runs two LiveKit nodes, a RIVET instance and clients on temporary local ports, and verifies the room lifecycle through both nodes.
 
+## Revision guards and rollback
+
+`RVGET key` returns the table epoch, the last revision of the key and its value in a single read. An absent key has revision zero. `RVVALIDATE epoch key revision [key revision ...]` returns one integer per pair. A one means that the cached value or cached absence still agrees with the server. An epoch change invalidates every pair.
+
+`SET key value IFREV revision` writes on a revision match within the current epoch. Across reconnections, use `RVCAS epoch count key revision [key revision ...] command [arg ...]`. All guards refer to the selected database and are evaluated atomically with the data command. A failed guard returns a `STALE` error. A zero revision tests current absence, including after a create-and-delete cycle.
+
+`RVLEASE lease-key milliseconds` creates an expiring lease and returns its epoch and fencing revision. An occupied lease returns null. Use a separate lease key and supply its token to `RVCAS` on **every** protected write or release. To fill a cache, guard both the lease token and the current revision of the cache key.
+
+`MULTI ROLLBACK` queues data commands. If any command fails, `EXEC` restores all touched databases, key expirations and change cursors before replying with the failing command number. Standard `MULTI` retains Redis runtime-error behavior. Run `python tests/verify_transactions.py --server path/to/rivet-server` to exercise both rollback and concurrent revision guards.
+
 ## Benchmarks
 
 Start a disposable password-free RIVET, then run `cargo run --locked --release --features client --example wire_bench -- 127.0.0.1:6379 127.0.0.1:6380`. It writes 1,024 benchmark keys on database 0. One TCP client alternates five runs per interface with pre-encoded requests, 64-byte payloads and response validation. It reports the median throughput and the median of the five p99 batch round-trip times at pipeline depths 1 and 64.

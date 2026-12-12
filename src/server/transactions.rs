@@ -1,0 +1,158 @@
+use super::{
+    Engine, Op, Reply, Request, Session, arity,
+    db::{ARITY, SYNTAX, integer},
+};
+use bytes::Bytes;
+
+fn data_command(op: Op) -> bool {
+    use Op::*;
+    super::read_only(op)
+        || matches!(
+            op,
+            Set | Setnx
+                | Setex
+                | Psetex
+                | Mset
+                | Msetnx
+                | Del
+                | Unlink
+                | Getdel
+                | Getex
+                | Getset
+                | Incr
+                | Incrby
+                | Decr
+                | Decrby
+                | Incrbyfloat
+                | Append
+                | Setrange
+                | Expire
+                | Pexpire
+                | Expireat
+                | Pexpireat
+                | Persist
+                | Hset
+                | Hmset
+                | Hsetnx
+                | Hdel
+                | Hincrby
+                | Hincrbyfloat
+                | Sadd
+                | Srem
+                | Sunionstore
+                | Sinterstore
+                | Sdiffstore
+                | Smove
+                | Rename
+                | Renamenx
+                | Copy
+                | Flushdb
+                | Lpush
+                | Rpush
+                | Lpushx
+                | Rpushx
+                | Lpop
+                | Rpop
+                | Lset
+                | Ltrim
+                | Lrem
+                | Linsert
+                | Lmove
+                | Rpoplpush
+                | Blpop
+                | Brpop
+                | Blmove
+                | Brpoplpush
+                | Lmpop
+                | Blmpop
+                | Zadd
+                | Zincrby
+                | Zrem
+                | Zremrangebyrank
+                | Zremrangebyscore
+                | Zremrangebylex
+                | Zrangestore
+                | Zpopmin
+                | Zpopmax
+                | Bzpopmin
+                | Bzpopmax
+                | Zunionstore
+                | Zinterstore
+                | Zdiffstore
+                | Zmpop
+                | Bzmpop
+                | Setbit
+                | Bitop
+                | Bitfield
+                | Pfadd
+                | Pfmerge
+                | Geoadd
+                | Geosearchstore
+                | Georadius
+                | Georadiusbymember
+                | Eval
+                | Evalsha
+                | Rvlease
+                | Rvcas
+        )
+}
+
+impl Engine {
+    pub(super) fn guarded(
+        &mut self,
+        s: &mut Session,
+        a: &[Bytes],
+        now: i64,
+    ) -> Result<Reply, &'static str> {
+        let n = usize::try_from(integer(&a[1])?)
+            .ok()
+            .filter(|n| *n > 0 && *n <= (a.len() - 3) / 2)
+            .ok_or(SYNTAX)?;
+        let db = &mut self.dbs[s.db];
+        let mut matches = db.epoch() == &a[0];
+        let args = &a[2 + 2 * n..];
+        let op = Op::parse(&args[0]);
+        if op == Op::Rvcas || !data_command(op) {
+            return Err("ERR command unavailable in RVCAS");
+        }
+        if !arity(op, args.len() - 1) {
+            return Err(ARITY);
+        }
+        for guard in a[2..2 + 2 * n].chunks_exact(2) {
+            let revision = u64::try_from(integer(&guard[1])?).map_err(|_| SYNTAX)?;
+            db.expire_key(&guard[0], now);
+            matches &= db.key_revision(&guard[0]) == revision;
+        }
+        if !matches {
+            return Ok(Reply::error("STALE revision or epoch changed"));
+        }
+        let r = Request {
+            op,
+            args: args[1..].iter().cloned().collect(),
+        };
+        Ok(self.command(s, &r, now))
+    }
+    pub(super) fn atomic(&mut self, s: &mut Session, commands: &[Request], now: i64) -> Reply {
+        if commands.iter().any(|r| !data_command(r.op)) {
+            return Reply::error("EXECABORT ROLLBACK mode requires data commands");
+        }
+        for db in &mut self.dbs {
+            db.begin_transaction();
+        }
+        let mut replies = Vec::with_capacity(commands.len());
+        let mut error = None;
+        for (i, r) in commands.iter().enumerate() {
+            match self.command(s, r, now) {
+                Reply::Error(e) => {
+                    error = Some(format!("EXECABORT command {}: {e}", i + 1));
+                    break;
+                }
+                reply => replies.push(reply),
+            }
+        }
+        for db in &mut self.dbs {
+            db.end_transaction(error.is_none());
+        }
+        error.map(Reply::Error).unwrap_or(Reply::Array(replies))
+    }
+}

@@ -11,6 +11,7 @@ mod pubsub;
 mod scripts;
 use crate::protocol as wire;
 mod tls;
+mod transactions;
 mod transport;
 use self::{
     db::{ARITY, Db, SYNTAX, eq, integer},
@@ -263,6 +264,7 @@ impl Engine {
                     None => Reply::Int(0),
                 }
             }
+            Rvcas => self.guarded(s, a, now).unwrap_or_else(Reply::error),
             Select => match integer(&a[0]) {
                 Ok(v) if (0..16).contains(&v) => {
                     s.db = v as usize;
@@ -386,6 +388,10 @@ impl Engine {
             Watch if s.queue.is_some() => Reply::error("ERR WATCH inside MULTI is not allowed"),
             Multi if s.queue.is_some() => Reply::error("ERR MULTI calls can not be nested"),
             Multi => {
+                if !a.is_empty() && !eq(&a[0], b"ROLLBACK") {
+                    return vec![Reply::error(SYNTAX)];
+                }
+                s.rollback = !a.is_empty();
                 s.queue = Some(Vec::new());
                 s.dirty = false;
                 s.queued_bytes = 0;
@@ -410,6 +416,8 @@ impl Engine {
                     Reply::error("EXECABORT Transaction discarded because of previous errors.")
                 } else if invalid {
                     Reply::NullArray
+                } else if s.rollback {
+                    self.atomic(s, &commands, now)
                 } else {
                     Reply::Array(commands.iter().map(|r| self.command(s, r, now)).collect())
                 }
@@ -474,7 +482,7 @@ impl Engine {
         self.admin.finish(observed);
         let now = self.now();
         let mut completed = Vec::new();
-        if matches!(op, Op::Exec | Op::Copy) {
+        if matches!(op, Op::Exec | Op::Copy | Op::Rvcas) {
             for db in &mut self.dbs {
                 db.serve_blocked(now, &mut completed);
             }
@@ -549,6 +557,7 @@ struct Session {
     queue: Option<Vec<Request>>,
     queued_bytes: usize,
     dirty: bool,
+    rollback: bool,
 }
 impl Session {
     fn authenticate(&mut self, expected: &Option<Bytes>, a: &[Bytes]) -> Reply {
@@ -575,6 +584,11 @@ fn bounds(op: Op) -> (usize, usize) {
     let any = usize::MAX;
     match op {
         Ping => (0, 1),
+        Multi => (0, 1),
+        Rvget => (1, 1),
+        Rvlease => (2, 2),
+        Rvvalidate => (3, any),
+        Rvcas => (5, any),
         Flushall => (0, 1),
         Config | Slowlog | Latency => (1, any),
         Info => (0, any),
@@ -643,6 +657,7 @@ fn arity(op: Op, n: usize) -> bool {
         && match op {
             Op::Mset | Op::Msetnx => n.is_multiple_of(2),
             Op::Hset | Op::Hmset => !n.is_multiple_of(2),
+            Op::Rvvalidate => !n.is_multiple_of(2),
             _ => true,
         }
 }
@@ -719,6 +734,8 @@ fn read_only(op: Op) -> bool {
             | BitfieldRo
             | Pfcount
             | Rvrev
+            | Rvget
+            | Rvvalidate
             | Rvchanges
             | Rvsnapshot
             | Info

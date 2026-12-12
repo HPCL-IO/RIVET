@@ -209,7 +209,11 @@ commands!(
     Config,
     Slowlog,
     Latency,
-    Monitor
+    Monitor,
+    Rvget,
+    Rvcas,
+    Rvlease,
+    Rvvalidate
 );
 #[derive(Clone, Debug)]
 pub struct Request {
