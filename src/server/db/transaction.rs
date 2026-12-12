@@ -7,6 +7,7 @@ pub(super) struct Savepoint {
     memory_bytes: Option<u64>,
     previous_journal: Option<HashMap<Bytes, super::JournalValue>>,
     elements: super::elements::ElementLog,
+    previous_replica: Option<HashMap<Bytes, super::JournalValue>>,
     previous: HashMap<Bytes, (Option<Entry<Object>>, Option<i64>)>,
     overwritten: Vec<Change<Bytes, Object>>,
     pub(super) changes: Vec<Bytes>,
@@ -31,6 +32,7 @@ impl Db {
             memory_bytes: self.memory_bytes,
             previous_journal: self.journal_keys.as_mut().map(std::mem::take),
             elements: self.element_log.clone(),
+            previous_replica: self.replica_keys.as_mut().map(std::mem::take),
             previous: HashMap::new(),
             overwritten: Vec::new(),
             changes: Vec::new(),
@@ -54,11 +56,17 @@ impl Db {
     }
     pub(in crate::server) fn end_transaction(&mut self, commit: bool) {
         let tx = self.transaction.take().unwrap();
-        if let Some(mut previous) = tx.previous_journal {
-            if commit && let Some(current) = self.journal_keys.take() {
+        for (previous, destination) in [
+            (tx.previous_journal, &mut self.journal_keys),
+            (tx.previous_replica, &mut self.replica_keys),
+        ] {
+            let Some(mut previous) = previous else {
+                continue;
+            };
+            if commit && let Some(current) = destination.take() {
                 previous.extend(current);
             }
-            self.journal_keys = Some(previous);
+            *destination = Some(previous);
         }
         if commit {
             for k in tx.changes {

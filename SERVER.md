@@ -145,7 +145,7 @@ Set `RIVET_JOURNAL` to an append-only file for crash recovery. A new journal tak
 | `everysec` (default) | The server appends before replying and syncs pending writes about once a second. |
 | `no` | The server appends before replying. The operating system schedules writeback. |
 
-`WAITAOF 1 0 0` explicitly syncs previous local writes. The response reports the local and replica counts. Replica acknowledgements are zero on a standalone instance. A positive replica target waits for the timeout, with zero milliseconds meaning an indefinite wait. Inside a transaction the command returns the current acknowledgement counts immediately. Graceful shutdown syncs the journal in every mode. Select a fast local disk because journal writes and syncs run under the engine lock.
+`WAITAOF 1 0 0` explicitly syncs previous local writes. The response reports the local and replica counts. Replica acknowledgements are zero on a standalone instance. A positive replica target waits until the requested number of directly attached replicas have synced the calling connection’s write revision to their own journals, or until the timeout expires. Zero milliseconds specifies an indefinite wait. Inside a transaction the command returns the current acknowledgement counts immediately. Graceful shutdown syncs the journal in every mode. Select a fast local disk because journal writes and syncs run under the engine lock.
 
 `INFO persistence` reports `rivet_journal_revision` and `rivet_journal_synced_revision`. Journal revisions are global across all logical databases and advance once per committed batch. Revision zero is the initial state. Journal history is retained until the operator archives it. Record the revision at a recovery point and use the offline command on a stopped instance or a consistent copy:
 
@@ -154,6 +154,16 @@ rivet-server --recover-journal data.rvlog 42 recovered.rvt
 ```
 
 The command creates a new snapshot and refuses to replace an existing file. It preserves absolute TTLs from the recovery point. To run the recovered state, start the server with `RIVET_SNAPSHOT` pointing to that file and a fresh journal path.
+
+#### Asynchronous replication
+
+Start a follower with `RIVET_REPLICAOF=primary-host:6379` or issue `REPLICAOF primary-host 6379` at runtime. Both endpoints run RIVET. A follower serves reads and rejects client writes. `REPLICAOF NO ONE` promotes its current state. `CONFIG REWRITE` saves the runtime role to `RIVET_CONFIG`, which takes precedence over the startup target on restart. An upstream link uses `RIVET_REPL_USER` and `RIVET_REPL_PASSWORD_FILE` or `RIVET_REPL_PASSWORD`. The local server password supplies the default upstream password. Set `RIVET_REPL_TLS_CA` to verify a TLS primary and `RIVET_REPL_TLS_NAME` to override the verified hostname. Mutual TLS uses `RIVET_REPL_TLS_CERT` and `RIVET_REPL_TLS_KEY`.
+
+A separate connection transfers an initial cut of all databases, TTLs and function libraries. The primary continues serving writes while a worker streams the captured index roots. The follower decodes the copy off the live engine lock and switches to it after validation. A follower with a local journal records the replacement in one local journal frame. Each node can use its own storage key. A subsequent transfer applies a whole command, Lua invocation or transaction at one replication revision. Each sender retains up to 8,192 batches and 32 MiB of changes. A reconnect catches up from its last applied revision when the sender still retains it. A missing range, a new sender history or a follower process restart starts a full transfer. A follower can serve downstream followers over the same protocol.
+
+`ROLE` and `INFO REPLICATION` report link state, offsets and direct replicas. `WAIT n milliseconds` waits for direct replicas to apply the requesting connection’s previous writes. `WAITAOF local n milliseconds` additionally checks each replica’s journal sync position. Both return the counts reached before timeout. To read a write from a replica, obtain `[history, revision]` with `RVREPLREV` on the primary, then issue `RVWAITREV history revision milliseconds` on the replica. A reply of 1 confirms that the revision is visible. A timeout returns 0. The originating history travels through cascades.
+
+Standard Redis Sentinel discovers replicas from INFO and promotes and reparents them through SLAVEOF, the REPLICAOF alias. Run `tests/verify_sentinel.py --rivet-image <image>` to exercise automatic failover with three independent Sentinels and three RIVET nodes. Delivery acknowledgements describe replication progress. A write can still be lost when a different replica wins an asynchronous failover.
 
 #### Storage encryption
 
@@ -283,10 +293,10 @@ Release measurements on Windows x64, Intel Core i9-10900KF, loopback TCP, with s
 
 | Operation | Pipeline depth | RESP2 ops/s | RVT/1 ops/s | RESP2 p99 per batch | RVT/1 p99 per batch |
 |---|---:|---:|---:|---:|---:|
-| SET | 1 | 36,803 | 37,343 | 68.1 ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Âµs | 77.8 ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Âµs |
-| GET | 1 | 36,922 | 37,819 | 63.3 ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Âµs | 59.8 ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Âµs |
-| SET | 64 | 882,609 | 995,367 | 124.9 ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Âµs | 119.8 ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Âµs |
-| GET | 64 | 1,209,547 | 1,396,497 | 106.6 ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Âµs | 101.2 ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Âµs |
+| SET | 1 | 36,803 | 37,343 | 68.1 µs | 77.8 µs |
+| GET | 1 | 36,922 | 37,819 | 63.3 µs | 59.8 µs |
+| SET | 64 | 882,609 | 995,367 | 124.9 µs | 119.8 µs |
+| GET | 64 | 1,209,547 | 1,396,497 | 106.6 µs | 101.2 µs |
 
 Both listeners used the same RIVET release engine. Redis 7.2.11 served as the independent reference for compatibility and bidirectional migration.
 ### Standalone server comparison

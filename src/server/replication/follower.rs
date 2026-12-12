@@ -1,0 +1,403 @@
+use super::{
+    Change, Engine, ReplicaConfig,
+    peer::{Peer, Value},
+};
+use crate::server::{
+    Config,
+    db::{Db, JournalValue},
+    functions, persist,
+};
+use bincode::Options;
+use bytes::Bytes;
+use parking_lot::Mutex;
+use std::{
+    collections::HashMap,
+    io::{self, Read},
+    sync::Arc,
+    time::Duration,
+};
+use tokio::sync::watch;
+
+type Shared = Arc<Mutex<Engine>>;
+
+struct Connection {
+    db: Shared,
+    generation: u64,
+    stop: watch::Receiver<bool>,
+    peer: Peer,
+}
+
+impl Connection {
+    fn check(&self, engine: &Engine) -> io::Result<()> {
+        if *self.stop.borrow() || engine.replication.generation != self.generation {
+            return Err(io::Error::new(
+                io::ErrorKind::Interrupted,
+                "replication target changed",
+            ));
+        }
+        Ok(())
+    }
+}
+
+struct Chunks<'a> {
+    connection: &'a mut Connection,
+    current: Bytes,
+    end: bool,
+}
+
+impl Read for Chunks<'_> {
+    fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
+        if out.is_empty() {
+            return Ok(0);
+        }
+        while self.current.is_empty() && !self.end {
+            self.connection.check(&self.connection.db.lock())?;
+            match self.connection.peer.call(&[b"RVREPL", b"CHUNK"])? {
+                Value::Bytes(data) if !data.is_empty() => self.current = data,
+                Value::Status(status) if status == b"END" => self.end = true,
+                Value::Null => std::thread::sleep(Duration::from_millis(2)),
+                _ => return Err(io::Error::other("invalid replication chunk")),
+            }
+        }
+        let n = out.len().min(self.current.len());
+        out[..n].copy_from_slice(&self.current.split_to(n));
+        Ok(n)
+    }
+}
+
+fn validate_epoch(epoch: &Bytes) -> io::Result<()> {
+    if epoch.len() != 40 || !epoch.iter().all(u8::is_ascii_hexdigit) {
+        return Err(io::Error::other("invalid replication history"));
+    }
+    Ok(())
+}
+
+fn read_batch(source: impl Read) -> io::Result<Vec<Change>> {
+    let mut source = source.take(super::HISTORY_LIMIT as u64 + 1);
+    let mut word = [0; 8];
+    source.read_exact(&mut word)?;
+    let count = u64::from_be_bytes(word);
+    if count > 1_048_576 {
+        return Err(io::Error::other("replication batch exceeds change limit"));
+    }
+    let mut changes = Vec::new();
+    for _ in 0..count {
+        let change: Change = persist::codec()
+            .with_limit(super::HISTORY_LIMIT as u64)
+            .deserialize_from(&mut source)
+            .map_err(io::Error::other)?;
+        if usize::from(change.db) > functions::CATALOG_DB
+            || (change.value.is_none() && change.expires.is_some())
+        {
+            return Err(io::Error::other("invalid replicated change"));
+        }
+        changes.push(change);
+    }
+    if source.read(&mut word)? != 0 || source.limit() == 0 {
+        return Err(io::Error::other("trailing replication data"));
+    }
+    Ok(changes)
+}
+
+fn committed(
+    engine: &mut Engine,
+    epoch: Bytes,
+    revision: u64,
+    origin: (Bytes, u64),
+) -> io::Result<()> {
+    engine.replication.upstream.as_mut().unwrap().origin = Some(origin);
+    engine.commit_journal()?;
+    let journal = engine.journal.as_ref().map(|log| log.revision);
+    let link = engine.replication.upstream.as_mut().unwrap();
+    link.epoch = epoch;
+    link.applied = revision;
+    link.journal_at = journal;
+    link.connected = true;
+    engine.replication.wake();
+    Ok(())
+}
+
+impl Connection {
+    fn full(
+        &mut self,
+        epoch: Bytes,
+        revision: u64,
+        origin: (Bytes, u64),
+        ancestors: &[Value],
+    ) -> io::Result<()> {
+        let lineage = ancestors
+            .iter()
+            .map(|v| {
+                let id = v.bytes()?;
+                validate_epoch(id)?;
+                Ok(id.clone())
+            })
+            .collect::<io::Result<Vec<_>>>()?;
+        let (config, old) = {
+            let engine = self.db.lock();
+            self.check(&engine)?;
+            if lineage.contains(&engine.replication.id) || lineage.len() > 32 {
+                return Err(io::Error::other("replication loop"));
+            }
+            let keys = engine.journal.as_ref().map(|_| {
+                engine
+                    .dbs
+                    .iter()
+                    .map(|db| db.data.entries.clone())
+                    .collect::<Vec<_>>()
+            });
+            (
+                Config {
+                    ring_capacity: engine.dbs[0].data.capacity,
+                    ..Default::default()
+                },
+                keys,
+            )
+        };
+        let mut staging = Engine::new(&config)?;
+        persist::read_rows(
+            Chunks {
+                connection: self,
+                current: Bytes::new(),
+                end: false,
+            },
+            &mut staging,
+        )?;
+        let catalog = functions::Catalog::recover(&staging.dbs[functions::CATALOG_DB])
+            .map_err(io::Error::other)?;
+        staging.track_memory(true);
+        if let Some(old) = old {
+            for (next, previous) in staging.dbs.iter_mut().zip(old) {
+                let mut effects = HashMap::new();
+                for key in previous.keys() {
+                    if !next.data.entries.contains_key(key) {
+                        effects.insert(
+                            key.clone(),
+                            JournalValue {
+                                value: None,
+                                expires: None,
+                            },
+                        );
+                    }
+                }
+                for (key, entry) in &next.data.entries {
+                    effects.insert(
+                        key.clone(),
+                        JournalValue {
+                            value: Some(entry.value.clone()),
+                            expires: next.deadlines.get(key).copied(),
+                        },
+                    );
+                }
+                next.journal_keys = Some(effects);
+            }
+        }
+        let old = {
+            let mut engine = self.db.lock();
+            self.check(&engine)?;
+            for db in &mut engine.dbs {
+                db.reset_clients();
+            }
+            if engine.admin.memory_limit().0 == 0 {
+                staging.track_memory(false);
+            }
+            engine.replaced_changes = engine.total_changes();
+            let old = std::mem::replace(&mut engine.dbs, staging.dbs);
+            engine.functions = catalog;
+            engine.functions.publish_counts(&engine.running);
+            engine.replication.epoch = staging.replication.epoch;
+            engine.replication.history.clear();
+            engine.replication.history_bytes = 0;
+            engine.replication.revisions.clear();
+            engine.replication.peers.clear();
+            let link = engine.replication.upstream.as_mut().unwrap();
+            link.ancestors = lineage;
+            link.full_syncs += 1;
+            link.durable = None;
+            committed(&mut engine, epoch, revision, origin)?;
+            old
+        };
+        drop(old);
+        Ok(())
+    }
+
+    fn delta(
+        &mut self,
+        epoch: Bytes,
+        revision: u64,
+        origin: (Bytes, u64),
+        changes: Vec<Change>,
+    ) -> io::Result<()> {
+        let mut engine = self.db.lock();
+        self.check(&engine)?;
+        let link = engine.replication.upstream.as_ref().unwrap();
+        if link.epoch != epoch || link.applied.checked_add(1) != Some(revision) {
+            return Err(io::Error::other("gap in replication history"));
+        }
+        let catalog_changed = changes
+            .iter()
+            .any(|c| usize::from(c.db) == functions::CATALOG_DB);
+        if catalog_changed {
+            let mut catalog = Db::new(1, Bytes::new());
+            catalog.data.entries = engine.dbs[functions::CATALOG_DB].data.entries.clone();
+            for c in changes
+                .iter()
+                .filter(|c| usize::from(c.db) == functions::CATALOG_DB)
+            {
+                match &c.value {
+                    Some(v) => catalog.store(&c.key, v.clone(), c.expires),
+                    None => {
+                        catalog.delete(&c.key);
+                    }
+                }
+            }
+            engine.functions = functions::Catalog::recover(&catalog).map_err(io::Error::other)?;
+            engine.functions.publish_counts(&engine.running);
+        }
+        for change in changes {
+            let db = &mut engine.dbs[usize::from(change.db)];
+            match change.value {
+                Some(value) => db.store(&change.key, value, change.expires),
+                None => {
+                    db.delete(&change.key);
+                }
+            }
+        }
+        committed(&mut engine, epoch, revision, origin)
+    }
+
+    fn run(&mut self, port: u16) -> io::Result<()> {
+        let port = port.to_string();
+        let id = self.db.lock().replication.id.clone();
+        let mut resumed = false;
+        loop {
+            let (history, applied, durable) = {
+                let mut engine = self.db.lock();
+                self.check(&engine)?;
+                let synced = engine.journal.as_ref().map(|log| log.synced);
+                let link = engine.replication.upstream.as_mut().unwrap();
+                if link
+                    .journal_at
+                    .zip(synced)
+                    .is_some_and(|(needed, at)| at >= needed)
+                {
+                    link.durable = Some(link.applied);
+                }
+                (link.epoch.clone(), link.applied, link.durable)
+            };
+            let epoch = if history.is_empty() {
+                b"?".as_slice()
+            } else {
+                history.as_ref()
+            };
+            let offset = applied.to_string();
+            let durable = durable.map_or_else(|| "-1".into(), |n| n.to_string());
+            let Value::Array(reply) = self.peer.call(&[
+                b"RVREPL",
+                b"PULL",
+                &id,
+                port.as_bytes(),
+                epoch,
+                offset.as_bytes(),
+                durable.as_bytes(),
+            ])?
+            else {
+                return Err(io::Error::other("invalid replication response"));
+            };
+            let [kind, epoch, revision, origin, root_rev, extra @ ..] = reply.as_slice() else {
+                return Err(io::Error::other("missing replication cursor"));
+            };
+            let epoch = epoch.bytes()?.clone();
+            let revision = revision.number()?;
+            validate_epoch(&epoch)?;
+            let root = origin.bytes()?.clone();
+            validate_epoch(&root)?;
+            let position = (root, root_rev.number()?);
+            match (kind.bytes()?.as_ref(), extra) {
+                (b"FULL", [Value::Array(ancestors)]) => {
+                    self.full(epoch, revision, position, ancestors)?;
+                    resumed = true;
+                }
+                (b"DELTA", bytes) => {
+                    let changes = match bytes {
+                        [Value::Bytes(data)] => read_batch(data.as_ref())?,
+                        [] => read_batch(Chunks {
+                            connection: self,
+                            current: Bytes::new(),
+                            end: false,
+                        })?,
+                        _ => return Err(io::Error::other("invalid replication delta")),
+                    };
+                    self.delta(epoch, revision, position, changes)?;
+                }
+                (b"IDLE", []) if epoch == history && revision == applied => {
+                    let mut engine = self.db.lock();
+                    self.check(&engine)?;
+                    let link = engine.replication.upstream.as_mut().unwrap();
+                    link.connected = true;
+                    link.origin = Some(position);
+                    engine.replication.wake();
+                    let link = engine.replication.upstream.as_mut().unwrap();
+                    if !resumed {
+                        link.partial_syncs += 1;
+                        resumed = true;
+                    }
+                    drop(engine);
+                    std::thread::sleep(Duration::from_millis(12));
+                }
+                _ => return Err(io::Error::other("invalid replication response")),
+            }
+        }
+    }
+}
+
+pub(in crate::server) async fn supervise(
+    db: Shared,
+    config: ReplicaConfig,
+    port: u16,
+    mut stop: watch::Receiver<bool>,
+) {
+    let mut changes = db.lock().replication.updates.subscribe();
+    loop {
+        if *stop.borrow() {
+            break;
+        }
+        let target = {
+            let engine = db.lock();
+            engine
+                .replication
+                .upstream
+                .as_ref()
+                .map(|link| (link.host.clone(), link.port, engine.replication.generation))
+        };
+        if let Some((host, peer_port, generation)) = target {
+            let (shared, settings, shutdown) = (db.clone(), config.clone(), stop.clone());
+            let result = tokio::task::spawn_blocking(move || {
+                let peer = Peer::connect(&host, peer_port, &settings)?;
+                Connection {
+                    db: shared,
+                    generation,
+                    stop: shutdown,
+                    peer,
+                }
+                .run(port)
+            })
+            .await;
+            if let Some(link) = db.lock().replication.upstream.as_mut() {
+                let was_up = std::mem::take(&mut link.connected);
+                if was_up
+                    && !*stop.borrow()
+                    && let Ok(Err(error)) = result
+                {
+                    eprintln!("replica link closed: {error}");
+                }
+            }
+            if *stop.borrow() {
+                break;
+            }
+            tokio::select! {_=tokio::time::sleep(Duration::from_millis(250))=>{},_=changes.changed()=>{},_=stop.changed()=>{}}
+        } else {
+            tokio::select! {_=changes.changed()=>{},_=stop.changed()=>{}}
+        }
+    }
+}

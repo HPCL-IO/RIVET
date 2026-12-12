@@ -12,6 +12,7 @@ mod journal_tests;
 mod memory;
 mod persist;
 mod pubsub;
+mod replication;
 mod scripts;
 #[cfg(test)]
 mod simulation;
@@ -27,6 +28,7 @@ use self::{
 use bytes::Bytes;
 pub use journal::{Fsync, recover_journal, recover_with_key};
 pub use persist::encrypt_snapshot;
+pub use replication::ReplicaConfig;
 use std::{
     collections::HashMap,
     path::PathBuf,
@@ -51,6 +53,8 @@ struct Engine {
     snapshot_job: Option<persist::SnapshotJob>,
     snapshot_ok: bool,
     saved_changes: u128,
+    replaced_changes: u128,
+    replication: replication::Replication,
     lastsave: i64,
     epoch: i64,
     started: Instant,
@@ -129,6 +133,10 @@ impl Engine {
             snapshot_job: None,
             snapshot_ok: true,
             saved_changes: 0,
+            replaced_changes: 0,
+            replication: replication::Replication::new(
+                format!("{:032x}00000000", u128::from_be_bytes(nonce)).into(),
+            ),
             lastsave: epoch / 1000,
             epoch,
             started: Instant::now(),
@@ -155,6 +163,16 @@ impl Engine {
         e.functions.publish_counts(&e.running);
         e.track_memory(e.admin.memory_limit().0 > 0);
         e.saved_changes = e.total_changes();
+        let target = e
+            .admin
+            .replication_override()
+            .unwrap_or_else(|| cfg.replica.primary.clone());
+        if let Some((host, port)) = target
+            && let Reply::Error(error) =
+                e.replicaof(&[host.clone().into(), port.to_string().into()])
+        {
+            return Err(std::io::Error::other(error));
+        }
         Ok(e)
     }
     fn now(&self) -> i64 {
@@ -296,7 +314,14 @@ impl Engine {
                     ),
                     (Reply::text("id"), Reply::Int(s.id as i64)),
                     (Reply::text("mode"), Reply::text("standalone")),
-                    (Reply::text("role"), Reply::text("master")),
+                    (
+                        Reply::text("role"),
+                        Reply::text(if self.replication.upstream.is_some() {
+                            "slave"
+                        } else {
+                            "master"
+                        }),
+                    ),
                     (Reply::text("modules"), Reply::Array(vec![])),
                 ])
             }
@@ -348,11 +373,18 @@ impl Engine {
                 self.reap_snapshot();
                 Reply::Int(self.lastsave)
             }
+            Replicaof => self.replicaof(a),
+            Role => self.role(),
+            Rvrepl => self.replication_request(s, a),
+            Rvreplrev => self.replrev(),
+            Wait | Rvwaitrev => Self::wait_condition(s, r.op, a)
+                .map(|(cond, _)| self.replication.status(&cond).1)
+                .unwrap_or_else(Reply::error),
             Waitaof => match Self::wait_args(a) {
                 Ok((local, _, _)) if local && self.journal.is_none() => {
                     Reply::error("ERR WAITAOF requires an enabled local journal")
                 }
-                Ok(_) => self.acknowledgements(s.last_journal),
+                Ok(_) => self.acknowledgements(s.last_journal, s.last_replication),
                 Err(error) => Reply::error(error),
             },
             Bgsave if !a.is_empty() && !eq(&a[0], b"SCHEDULE") => Reply::error(SYNTAX),
@@ -474,6 +506,14 @@ impl Engine {
             return vec![Reply::error("ERR command not allowed in subscribed mode")];
         }
         let now = self.now();
+        if self.readonly_replica(op, a) {
+            if s.queue.is_some() {
+                s.dirty = true;
+            }
+            return vec![Reply::error(
+                "READONLY You can't write against a read only replica.",
+            )];
+        }
         let reply = match op {
             Quit => {
                 s.quit = true;
@@ -521,6 +561,11 @@ impl Engine {
                     Reply::Error(format!("MISCONF administrator audit log: {err}"))
                 } else if invalid {
                     Reply::NullArray
+                } else if commands
+                    .iter()
+                    .any(|r| self.readonly_replica(r.op, &r.args))
+                {
+                    Reply::error("READONLY You can't write against a read only replica.")
                 } else if s.rollback {
                     self.atomic(s, &commands, now)
                 } else {
@@ -546,6 +591,7 @@ impl Engine {
                         | Unwatch
                         | Save
                         | Bgsave
+                        | Rvrepl
                 ) || q.len() >= 4096
                     || s.queued_bytes > wire::MAX_FRAME
                 {
@@ -585,6 +631,10 @@ impl Engine {
         let waitaof = (op == Op::Waitaof && s.queue.is_none())
             .then(|| Self::wait_args(&r.args).ok())
             .flatten();
+        let wait = (matches!(op, Op::Wait | Op::Rvwaitrev) && s.queue.is_none())
+            .then(|| Self::wait_condition(s, op, &r.args).ok())
+            .flatten();
+        let before = self.replication.revision;
         let pending = ((db::pop::blocking(op) || matches!(op, Op::Xread | Op::Xreadgroup))
             && s.queue.is_none())
         .then(|| r.clone());
@@ -631,8 +681,16 @@ impl Engine {
         if let Some(revision) = committed {
             s.last_journal = revision;
         }
+        if self.replication.revision != before {
+            s.last_replication = self.replication.revision;
+        }
         for (tx, reply) in completed {
             let _ = tx.send((reply, committed.unwrap_or(0)));
+        }
+        if let Some((condition, deadline)) = wait
+            && matches!(replies.as_slice(), [Reply::Int(_)])
+        {
+            return self.replication.wait(condition, deadline);
         }
         if matches!(op, Op::Save | Op::Bgsave)
             && matches!(replies.as_slice(), [Reply::Simple("OK")])
@@ -658,18 +716,16 @@ impl Engine {
             if local && let Err(error) = self.sync_journal() {
                 return (vec![Reply::Error(format!("MISCONF {error}"))], None);
             }
-            let status = self.acknowledgements(s.last_journal);
-            if replicas > 0 {
-                return (
-                    vec![],
-                    Some(blocking::Waiting {
-                        response: None,
-                        deadline,
-                        empty: status,
-                    }),
-                );
-            }
-            return (vec![status], None);
+            let local = i64::from(self.locally_synced(s.last_journal));
+            return self.replication.wait(
+                replication::Condition::Replicas {
+                    offset: s.last_replication,
+                    count: replicas,
+                    durable: true,
+                    local,
+                },
+                deadline,
+            );
         }
         if let Some(r) = pending
             && matches!(replies.as_slice(), [Reply::Null | Reply::NullArray])
@@ -706,6 +762,8 @@ impl Engine {
 struct Session {
     addr: std::net::SocketAddr,
     last_journal: u64,
+    last_replication: u64,
+    replication_stream: Option<replication::SessionTransfer>,
     id: u64,
     db: usize,
     format: Format,
@@ -755,6 +813,10 @@ fn bounds(op: Op) -> (usize, usize) {
         Function | Acl => (1, any),
         Fcall | FcallRo | EvalRo | EvalshaRo => (2, any),
         Bgsave => (0, 1),
+        Role | Rvreplrev => (0, 0),
+        Wait | Replicaof => (2, 2),
+        Rvwaitrev => (3, 3),
+        Rvrepl => (1, 6),
         Get | Getdel | Ttl | Pttl | Persist | Type | Hgetall | Hkeys | Hvals | Hlen | Smembers
         | Scard | Incr | Decr | Select | Echo | Strlen | Keys | Expiretime | Pexpiretime => (1, 1),
         Set => (2, any),

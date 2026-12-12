@@ -16,6 +16,7 @@ use tokio::{
     time::{self, timeout},
 };
 pub struct Config {
+    pub replica: super::ReplicaConfig,
     pub redis_bind: SocketAddr,
     pub native_bind: SocketAddr,
     pub password: Option<Bytes>,
@@ -33,6 +34,7 @@ pub struct Config {
 impl Default for Config {
     fn default() -> Self {
         Self {
+            replica: Default::default(),
             redis_bind: ([127, 0, 0, 1], 6379).into(),
             native_bind: ([127, 0, 0, 1], 6380).into(),
             password: None,
@@ -51,6 +53,13 @@ impl Default for Config {
 }
 impl Config {
     pub fn validate(&self) -> io::Result<()> {
+        if self.replica.tls_ca.is_none()
+            && (self.replica.identity.is_some() || self.replica.tls_name.is_some())
+        {
+            return Err(io::Error::other(
+                "replication TLS options require RIVET_REPL_TLS_CA",
+            ));
+        }
         if (!self.redis_bind.ip().is_loopback() || !self.native_bind.ip().is_loopback())
             && self.acl_file.is_none()
             && self.password.as_ref().is_none_or(Bytes::is_empty)
@@ -98,6 +107,16 @@ async fn listen(
     };
     let redis = TcpListener::bind(cfg.redis_bind).await?;
     let native = TcpListener::bind(cfg.native_bind).await?;
+    let mut replica = cfg.replica.clone();
+    if replica.password.is_none() {
+        replica.password = cfg.password.clone();
+    }
+    tasks.spawn(super::replication::supervise(
+        db.clone(),
+        replica,
+        redis.local_addr()?.port(),
+        stop.subscribe(),
+    ));
     eprintln!(
         "RIVET {} ready. Redis {}. Native {}.",
         env!("CARGO_PKG_VERSION"),
@@ -219,6 +238,7 @@ impl Drop for ConnectionSession {
         db.acl.unbind(s.id);
         db.admin.monitors.remove(&s.id);
         db.admin.clients.remove(&s.id);
+        db.replication.disconnect(s.id);
         db.connections -= 1;
         db.dbs[s.db].blocked.cancel(s.id);
         db.unwatch(s);
@@ -300,6 +320,8 @@ async fn connection(
             addr,
             rollback: false,
             last_journal: 0,
+            last_replication: 0,
+            replication_stream: None,
             db: 0,
             name: None,
             format: if native {
@@ -419,7 +441,7 @@ async fn connection(
                                     s.last_journal = s.last_journal.max(revision);
                                     reply
                                 } else {
-                                    engine.acknowledgements(s.last_journal)
+                                    engine.acknowledgements(s.last_journal,s.last_replication)
                                 };
                                 wire::encode(&reply, s.format, &mut output);
                                 break;

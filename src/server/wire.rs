@@ -19,6 +19,7 @@ macro_rules! commands {
                 match self { Self::Unknown => "UNKNOWN", $(Self::$op => commands!(@name $op $($name)?)),+ }
             }
             pub fn parse(name: &[u8]) -> Self {
+                if name.eq_ignore_ascii_case(b"SLAVEOF") {return Self::Replicaof;}
                 $(if name.eq_ignore_ascii_case(commands!(@name $op $($name)?).as_bytes()) {return Self::$op;})+
                 Self::Unknown
             }
@@ -263,7 +264,13 @@ commands!(
     Rvelemrev,
     Rvelemsnapshot,
     Rvelemchanges,
-    Acl
+    Acl,
+    Replicaof,
+    Role,
+    Wait,
+    Rvrepl,
+    Rvreplrev,
+    Rvwaitrev
 );
 #[derive(Clone, Debug)]
 pub struct Request {

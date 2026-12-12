@@ -9,9 +9,8 @@ pub(super) fn categories(name: &str) -> &'static [&'static str] {
         | "acl|save" | "acl|setuser" | "acl|users" | "config|get" | "config|resetstat"
         | "config|rewrite" | "config|set" | "latency|doctor" | "latency|graph"
         | "latency|histogram" | "latency|history" | "latency|latest" | "latency|reset"
-        | "monitor" | "rvbackup" | "save" | "slowlog|get" | "slowlog|len" | "slowlog|reset" => {
-            &["admin", "dangerous", "slow"]
-        }
+        | "replicaof" | "rvrepl" | "role" | "monitor" | "rvbackup" | "save" | "slowlog|get"
+        | "slowlog|len" | "slowlog|reset" => &["admin", "dangerous", "slow"],
         "append" | "decr" | "decrby" | "getdel" | "getex" | "getset" | "incr" | "incrby"
         | "incrbyfloat" | "rvlease" | "setnx" => &["fast", "string", "write"],
         "auth" | "echo" | "hello" | "ping" | "quit" | "select" => &["connection", "fast"],
@@ -113,7 +112,8 @@ pub(super) fn categories(name: &str) -> &'static [&'static str] {
         "sort" => &["dangerous", "list", "set", "slow", "sortedset", "write"],
         "sort_ro" => &["dangerous", "list", "read", "set", "slow", "sortedset"],
         "time" => &["fast"],
-        "waitaof" => &["blocking", "connection", "slow"],
+        "rvreplrev" => &["fast", "read"],
+        "rvwaitrev" | "wait" | "waitaof" => &["blocking", "connection", "slow"],
         "xack" | "xadd" | "xautoclaim" | "xclaim" | "xdel" | "xsetid" => {
             &["fast", "stream", "write"]
         }
@@ -528,7 +528,9 @@ pub(super) const NAMES: &[&str] = &[
     "quit",
     "rename",
     "renamenx",
+    "replicaof",
     "restore",
+    "role",
     "rpop",
     "rpoplpush",
     "rpush",
@@ -543,9 +545,12 @@ pub(super) const NAMES: &[&str] = &[
     "rvget",
     "rvhotkeys",
     "rvlease",
+    "rvrepl",
+    "rvreplrev",
     "rvrev",
     "rvsnapshot",
     "rvvalidate",
+    "rvwaitrev",
     "sadd",
     "save",
     "scan",
@@ -594,6 +599,7 @@ pub(super) const NAMES: &[&str] = &[
     "unlink",
     "unsubscribe",
     "unwatch",
+    "wait",
     "waitaof",
     "watch",
     "xack",

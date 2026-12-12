@@ -276,6 +276,11 @@ impl Vm {
                             } else {
                                 None
                             };
+                            let excluded_replica = if propagation.get() & 2 == 0 {
+                                db.replica_keys.take()
+                            } else {
+                                None
+                            };
                             let reply = match op {
                                 Op::Ping => Ok(args
                                     .first()
@@ -291,6 +296,9 @@ impl Vm {
                             };
                             if excluded.is_some() {
                                 db.journal_keys = excluded;
+                            }
+                            if excluded_replica.is_some() {
+                                db.replica_keys = excluded_replica;
                             }
                             reply
                         };

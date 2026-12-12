@@ -67,8 +67,9 @@ pub(in crate::server) fn targets<'a>(
         | Op::Rvchanges
         | Op::Rvsnapshot
         | Op::Rvbackup
+        | Op::Rvrepl
         | Op::Monitor => out.all_read = true,
-        Op::Flushdb | Op::Flushall => out.all_write = true,
+        Op::Flushdb | Op::Flushall | Op::Replicaof => out.all_write = true,
         Op::Rvcas => {
             let n = args
                 .get(1)

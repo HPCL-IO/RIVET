@@ -108,7 +108,7 @@ struct SnapshotDb {
     deadlines: imbl::HashMap<Bytes, i64>,
 }
 
-struct Snapshot {
+pub(super) struct Snapshot {
     dbs: Vec<SnapshotDb>,
     key: Option<Key>,
     now: i64,
@@ -116,7 +116,7 @@ struct Snapshot {
 }
 
 impl Snapshot {
-    fn capture(engine: &Engine, now: i64) -> Self {
+    pub(super) fn capture(engine: &Engine, now: i64) -> Self {
         let dbs = engine
             .dbs
             .iter()
@@ -158,7 +158,7 @@ impl Snapshot {
         .map_err(|e| e.error)?;
         sync_directory(parent)
     }
-    fn write_rows(&self, mut out: impl Write) -> io::Result<()> {
+    pub(super) fn write_rows(&self, mut out: impl Write) -> io::Result<()> {
         let count: usize = self
             .dbs
             .iter()
@@ -190,7 +190,12 @@ pub(super) type SnapshotJob = tokio::sync::watch::Receiver<Option<Result<(i64, u
 
 impl Engine {
     pub(super) fn total_changes(&self) -> u128 {
-        self.dbs.iter().map(|db| u128::from(db.data.revision)).sum()
+        self.replaced_changes
+            + self
+                .dbs
+                .iter()
+                .map(|db| u128::from(db.data.revision))
+                .sum::<u128>()
     }
     pub(super) fn reap_snapshot(&mut self) {
         if let Some(job) = &self.snapshot_job {
@@ -278,7 +283,7 @@ pub(super) fn load(path: &Path, engine: &mut Engine) -> io::Result<()> {
     let mut input = BufReader::new(file);
     let mut h = [0; 8];
     input.read_exact(&mut h)?;
-    let mut r: Box<dyn Read> = match (h.as_slice(), &engine.storage_key) {
+    let r: Box<dyn Read> = match (h.as_slice(), &engine.storage_key) {
         (HEADER, None) => Box::new(input),
         (ENCRYPTED, Some(key)) => Box::new(Decoder::new(input, len - 8, key, ENCRYPTED)?),
         (HEADER | ENCRYPTED, _) => {
@@ -288,8 +293,13 @@ pub(super) fn load(path: &Path, engine: &mut Engine) -> io::Result<()> {
         }
         _ => return Err(invalid("invalid RIVET snapshot header")),
     };
-    r.read_exact(&mut h)?;
-    let count = u64::from_be_bytes(h);
+    read_rows(r, engine)
+}
+
+pub(super) fn read_rows(mut r: impl Read, engine: &mut Engine) -> io::Result<()> {
+    let mut header = [0; 8];
+    r.read_exact(&mut header)?;
+    let count = u64::from_be_bytes(header);
     let now = engine.now();
     for _ in 0..count {
         let row: Row = codec().deserialize_from(&mut r).map_err(invalid)?;
@@ -301,7 +311,7 @@ pub(super) fn load(path: &Path, engine: &mut Engine) -> io::Result<()> {
             db.store(&row.key, row.object, row.expires);
         }
     }
-    if r.read(&mut h)? != 0 {
+    if r.read(&mut header)? != 0 {
         return Err(invalid("trailing snapshot bytes"));
     }
     Ok(())

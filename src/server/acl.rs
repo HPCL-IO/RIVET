@@ -480,6 +480,9 @@ impl Registry {
                 .keys
                 .iter()
                 .any(|(m, p)| *m == keys::Access::Both && p.as_ref() == b"*");
+            if matches!(op, Op::Rvrepl | Op::Replicaof) && !unrestricted {
+                continue;
+            }
             if (!unrestricted || !sel.channels.iter().any(|p| p.as_ref() == b"*"))
                 && metadata::NAMES.binary_search(&cmd.as_str()).is_err()
             {
