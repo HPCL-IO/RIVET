@@ -45,3 +45,23 @@ Revision `6b687e0` transfers the received key and value to the revision ring on 
 The existing `tools/compare_windows_wire.py` runner used one client and one server worker, pinned to logical processors 10 and 6. Four fresh servers ran in baseline/candidate/candidate/baseline order. Values were 64 bytes and the workload overwrote 1,024 keys. Each table entry is the median of two process medians, each based on five passes. GET controls at pipeline 64 varied by 39–45% between builds, which limits attribution of the TCP results to SET argument ownership.
 
 A separate in-process test decoded 16 SET frames at a time, executed the database change and encoded the reply. It compared overwrites of 1,024 prefilled keys with distinct insertions using values of 0, 32, 4,096 and 65,536 bytes. Four observations per build and case were taken in each of two orderings on logical processor 6. The adjacent-pair run found RESP2 4,096-byte overwrite and insertion times fell 16.3% and 12.1%. At 32 bytes, RESP2 overwrites rose 53.6% and RVT/1 overwrites fell 24.9%. Several comparisons changed direction across the two runs. Unit tests covered binary and empty SLOWLOG arguments, incomplete input and restricted sessions in both protocols. Live-server suites covered tracking, eviction, transactions and SSD recovery. [Raw TCP and buffered samples, binary hashes and verification](results/owned-set-6b687e0.json)
+
+## Page directory experiments
+
+The key index at `37095e3` uses a persistent vector of reference-counted hash pages. The first Windows profile at 1,024 keys (128 pages) measured 7.0–8.1 ns to locate a page by an already computed index, compared with 0.95–1.09 ns through a temporary flat array referencing the same pages. Computing the page index from a hash took 1.4–1.6 ns. Those isolated operations include loop, input and measurement overhead.
+
+Three prototypes kept the keyed hash, linear page splitting and row layout. One held chunks of 32 page handles in the vector. Two others gave databases with up to 256 pages a dedicated directory before promoting to the original vector. One shared a 16-by-16 directory. The other held up to eight 32-page leaf handles inline.
+
+| 1,024 keys, median ns | Windows baseline / inline handles | Linux baseline / inline handles |
+| --- | ---: | ---: |
+| Read page by index | 10 / 4 | 20 / 8 |
+| Read existing row by precomputed hash | 44 / 42 | 45 / 29 |
+| Update existing string, including hashing and access accounting | 74 / 65 | 89 / 62 |
+| Clone and drop a snapshot | 42 / 43 | 158 / 176 |
+| First update after a fresh snapshot | 1,767 / 1,697 | 5,029 / 3,946 |
+| Scattered updates with a snapshot retained | 421 / 434 | 476 / 437 |
+| Full traversal, per row | 4 / 4 | 5 / 3 |
+
+The original production directory was retained. The chunked variant increased the Linux 65,536-key string update median from 931 to 1,370 ns. At 262,144 keys the inline-handle variant increased the Windows median cost of scattered snapshot writes from 6,213 to 7,672 ns and of traversal from 67 to 78 ns per row. Linux existing-row lookup rose from 1,262 to 1,604 ns at that size. The two bounded prototypes had already promoted to the original vector there. Differences in large-keyspace timing therefore include machine load and code or data placement. The measurements establish a small-keyspace directory cost, with mixed changes across the complete workloads.
+
+Each candidate was compared with a newly run baseline on Windows MSVC and Linux GNU under WSL2 on the same i9-10900KF. Each comparison used four separate processes per build and key count, logical processor 6, in ABBA/BAAB order. Each process seeded its keyed hash independently and exercised 1, 1,024, 65,536 or 262,144 keys. The probe measured lookup, updates, clone/drop, 512 first writes after a fresh snapshot, up to 4,096 writes under one retained snapshot, and complete table iteration. It verified different revisions in the current table and snapshot. These local index operations exclude the network and the revision ring. The single-write timing includes reading the clock. Host activity was not isolated. [Raw samples and binary hashes](results/page-directory-37095e3.json) · [Exact test sources and reproduction instructions](results/page-directory-37095e3-source.tar.gz)
