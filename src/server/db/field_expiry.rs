@@ -2,7 +2,7 @@ use super::*;
 use imbl::OrdSet;
 use serde::{Deserializer, de::Error};
 
-const MAX_FIELD_TIME: i64 = (1_i64 << 46) - 1;
+pub(super) const MAX_FIELD_TIME: i64 = (1_i64 << 46) - 1;
 
 #[derive(Clone, Default, Serialize)]
 pub(in crate::server) struct FieldHash {

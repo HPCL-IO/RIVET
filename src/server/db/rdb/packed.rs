@@ -120,7 +120,11 @@ impl Packed {
 }
 
 impl<R: Read> Reader<R> {
-    fn elements(&mut self, raw: Bytes, listpack: bool) -> io::Result<Vec<Bytes>> {
+    pub(in crate::server::db) fn elements(
+        &mut self,
+        raw: Bytes,
+        listpack: bool,
+    ) -> io::Result<Vec<Bytes>> {
         let len = raw.len();
         let mut p = Packed { bytes: raw, pos: 0 };
         if p.le(4)? as usize != len {

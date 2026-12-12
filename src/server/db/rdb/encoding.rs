@@ -57,7 +57,11 @@ impl<T: Write> Write for CheckedIo<T> {
     }
 }
 
-pub(super) fn write_len(w: &mut impl Write, len: usize) -> io::Result<()> {
+pub(in crate::server::db) fn write_len(w: &mut impl Write, len: usize) -> io::Result<()> {
+    write_number(w, len as u64)
+}
+
+pub(in crate::server::db) fn write_number(w: &mut impl Write, len: u64) -> io::Result<()> {
     match len {
         0..64 => w.write_all(&[len as u8]),
         64..16384 => w.write_all(&((len as u16) | 0x4000).to_be_bytes()),
@@ -67,17 +71,17 @@ pub(super) fn write_len(w: &mut impl Write, len: usize) -> io::Result<()> {
         }
         _ => {
             w.write_all(&[0x81])?;
-            w.write_all(&(len as u64).to_be_bytes())
+            w.write_all(&len.to_be_bytes())
         }
     }
 }
 
-pub(super) fn write_string(w: &mut impl Write, value: &[u8]) -> io::Result<()> {
+pub(in crate::server::db) fn write_string(w: &mut impl Write, value: &[u8]) -> io::Result<()> {
     write_len(w, value.len())?;
     w.write_all(value)
 }
 
-pub(super) struct Reader<R> {
+pub(in crate::server::db) struct Reader<R> {
     pub io: R,
     pub budget: usize,
 }
@@ -101,20 +105,21 @@ impl<R: Read> Reader<R> {
     pub fn byte(&mut self) -> io::Result<u8> {
         Ok(self.fixed::<1>()?[0])
     }
-    fn length(&mut self, first: u8) -> io::Result<usize> {
+    fn number_from(&mut self, first: u8) -> io::Result<u64> {
         match first {
-            0..64 => Ok(usize::from(first)),
-            64..128 => Ok((usize::from(first & 63) << 8) | usize::from(self.byte()?)),
-            128 => Ok(u32::from_be_bytes(self.fixed()?) as usize),
-            129 => u64::from_be_bytes(self.fixed()?)
-                .try_into()
-                .map_err(invalid),
+            0..64 => Ok(u64::from(first)),
+            64..128 => Ok((u64::from(first & 63) << 8) | u64::from(self.byte()?)),
+            128 => Ok(u64::from(u32::from_be_bytes(self.fixed()?))),
+            129 => Ok(u64::from_be_bytes(self.fixed()?)),
             _ => Err(invalid("invalid RDB length")),
         }
     }
-    pub fn len(&mut self) -> io::Result<usize> {
+    pub fn number(&mut self) -> io::Result<u64> {
         let first = self.byte()?;
-        self.length(first)
+        self.number_from(first)
+    }
+    pub fn len(&mut self) -> io::Result<usize> {
+        self.number()?.try_into().map_err(invalid)
     }
     pub fn count(&mut self, overhead: usize) -> io::Result<usize> {
         let n = self.len()?;
@@ -147,7 +152,7 @@ impl<R: Read> Reader<R> {
                 decompress(&input, size)
             }
             _ => {
-                let n = self.length(prefix)?;
+                let n = self.number_from(prefix)?.try_into().map_err(invalid)?;
                 self.bytes(n)
             }
         }

@@ -17,14 +17,15 @@ def reference(runtime, image, rdb=None):
     name = "rivet-rdb-" + secrets.token_hex(6)
     def cli(*args):
         return subprocess.check_output([runtime, *map(str, args)], text=True).strip()
-    cli("create", "--name", name, "-p", "127.0.0.1::6379", "-v", "/data", image,
+    listen = port()
+    cli("create", "--name", name, "-p", f"127.0.0.1:{listen}:6379", "-v", "/data", image,
         "redis-server", "--save", "", "--appendonly", "no", "--protected-mode", "no")
     try:
         if rdb:
             cli("cp", rdb, f"{name}:/data/dump.rdb")
         cli("start", name)
         host_port = int(cli("port", name, "6379/tcp").split(":")[-1])
-        with redis.Redis(port=host_port, protocol=2) as client:
+        with redis.Redis(port=host_port, protocol=2, socket_connect_timeout=1, socket_timeout=5) as client:
             wait_for(client.ping)
             yield client, lambda path: cli("cp", f"{name}:/data/dump.rdb", path)
     except Exception:
@@ -34,7 +35,7 @@ def reference(runtime, image, rdb=None):
         cli("rm", "-fv", name)
 
 
-def read(c, key):
+def read(c, key, version):
     kind = c.type(key)
     if kind == b"string":
         return c.get(key)
@@ -46,6 +47,33 @@ def read(c, key):
         return c.smembers(key)
     if kind == b"zset":
         return c.zrange(key, 0, -1, withscores=True)
+    if kind == b"stream":
+        c.set_response_callback("XINFO STREAM", lambda value: value)
+        def mapping(pairs):
+            return dict(zip(pairs[::2], pairs[1::2]))
+        stream = mapping(c.execute_command("XINFO STREAM", key, "FULL", "COUNT", 0))
+        info = {k: stream[k] for k in (b"length",b"last-generated-id",b"entries")}
+        if version >= (7,0):
+            for k in (b"entries-added",b"max-deleted-entry-id",b"recorded-first-entry-id"):
+                info[k] = stream[k]
+        groups = {}
+        for data in stream[b"groups"]:
+            group = mapping(data)
+            details = {k: group[k] for k in (b"last-delivered-id",b"pel-count")}
+            if version >= (7,0):
+                details[b"entries-read"] = group[b"entries-read"]
+            details[b"pending"] = sorted(group[b"pending"])
+            owners = {}
+            for raw in group[b"consumers"]:
+                consumer = mapping(raw)
+                delivery = [consumer[b"seen-time"], sorted(consumer[b"pending"])]
+                if version >= (7,2):
+                    delivery.append(consumer[b"active-time"])
+                owners[consumer[b"name"]] = delivery
+            details[b"consumers"] = owners
+            groups[group[b"name"]] = details
+        info[b"groups"] = groups
+        return info
     raise AssertionError(f"unexpected type {kind!r}")
 
 
@@ -77,10 +105,34 @@ def verify(runtime, image, server, root):
             r.hset(f"h{count}", mapping=fields)
             r.sadd(f"s{count}", *fields)
             r.zadd(f"z{count}", {field: i + 0.125 for i, field in enumerate(fields)})
+        stream = b"events"
+        r.execute_command("XADD",stream,"1-8","f","v","f","duplicate")
+        r.execute_command("XADD",stream,"2-0","f",b"\xff","f","")
+        r.execute_command("XADD",stream,"3-7","other","42")
+        r.execute_command("XADD",stream,"4-8","other","text")
+        r.xgroup_create(stream,"workers","0")
+        r.xreadgroup("workers","left",{stream:">"},count=2)
+        r.xreadgroup("workers","right",{stream:">"},count=1)
+        r.xgroup_createconsumer(stream,"workers","idle")
+        r.xclaim(stream,"workers","right",0,["1-8"],time=1234567,retrycount=4)
+        r.xdel(stream,"1-8")
+        r.xgroup_create(b"empty-stream","empty-group","0",mkstream=True)
+        r.xadd(b"wide-ids",{"x":b"data"},id="18446744073709551614-18446744073709551615")
         deadline = int(time.time()*1000) + 300000
         r.pexpireat("list", deadline)
+        expiring_hashes = {}
+        if version >= (7, 4):
+            for key in (b"h2",b"h8"):
+                fields = sorted(r.hkeys(key))
+                r.execute_command("HPEXPIREAT", key, deadline+12345, "FIELDS", 1, fields[0])
+                if key == b"h8":
+                    r.execute_command("HPEXPIREAT", key, deadline+98765, "FIELDS", 1, fields[-1])
+                expiring_hashes[key] = (fields,r.execute_command("HPEXPIRETIME",key,"FIELDS",len(fields),*fields))
+        library = "#!lua name=rdbfixture\nredis.register_function('rdb_key',function(k,a) return redis.call('GET',k[1]) end)"
+        if version >= (7, 0):
+            r.function_load(library)
         keys = sorted(r.keys())
-        expected = {k: read(r, k) for k in keys}
+        expected = {k: read(r, k, version) for k in keys}
         payloads = {k: r.dump(k) for k in keys}
         r.select(7)
         r.set("elsewhere", b"in database seven")
@@ -93,11 +145,27 @@ def verify(runtime, image, server, root):
             assert c.pexpiretime("list") == deadline
             assert sorted(c.keys()) == keys
             for key, payload in payloads.items():
-                assert read(c, key) == expected[key]
+                assert read(c, key, version) == expected[key]
                 c.restore(b"from-redis", 0, payload, replace=True)
-                assert read(c, b"from-redis") == expected[key]
+                assert read(c, b"from-redis", version) == expected[key]
                 r.restore(b"from-rivet", 0, c.dump(key), replace=True)
-                assert read(r, b"from-rivet") == expected[key]
+                assert read(r, b"from-rivet", version) == expected[key]
+                if key in expiring_hashes:
+                    fields, times = expiring_hashes[key]
+                    for target, name in ((c,key),(c,b"from-redis"),(r,b"from-rivet")):
+                        assert target.execute_command("HPEXPIRETIME",name,"FIELDS",len(fields),*fields) == times
+            if version >= (7, 0):
+                assert c.fcall("rdb_key", 1, "int") == b"-128"
+            if version >= (8,10):
+                assert r.execute_command("XNACK",stream,"workers","SILENT","IDS",1,"3-7") == 1
+                c.set("unchanged", "before")
+                try:
+                    c.restore("unchanged",0,r.dump(stream),replace=True)
+                except redis.ResponseError:
+                    assert c.get("unchanged") == b"before"
+                else:
+                    raise AssertionError("unowned delivery was accepted")
+                c.delete("unchanged")
             c.set("busy", "old")
             try:
                 c.restore("busy", 0, b"damaged", replace=True)
@@ -110,10 +178,8 @@ def verify(runtime, image, server, root):
             c.delete(b"from-redis")
             assert c.save()
         encode("--export-rdb", snapshot, output)
-        r.xadd("stream", {b"field": b"value"})
-        r.save()
         incompatible = root / "unsupported.rdb"
-        download(incompatible)
+        incompatible.write_bytes(b"REDIS0009" + bytes((8,1,107,255)) + bytes(8))
         rejected = root / "unsupported.rvt"
         result = subprocess.run([server, "--import-rdb", incompatible, rejected], capture_output=True)
         assert result.returncode and not rejected.exists()
@@ -124,7 +190,11 @@ def verify(runtime, image, server, root):
         else:
             assert abs(r.pttl("list") + int(time.time()*1000) - deadline) < 1000
         for key in keys:
-            assert read(r, key) == expected[key]
+            assert read(r, key, version) == expected[key]
+        if version >= (7, 0):
+            assert r.fcall("rdb_key", 1, "int") == b"-128"
+        for key,(fields,times) in expiring_hashes.items():
+            assert r.execute_command("HPEXPIRETIME",key,"FIELDS",len(fields),*fields) == times
         r.select(7)
         assert r.get("elsewhere") == b"in database seven"
     print(f"{image}: {len(keys)} values, compact and expanded encodings, multi-DB TTL, DUMP/RESTORE and bidirectional RDB passed")
