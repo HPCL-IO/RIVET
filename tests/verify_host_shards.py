@@ -270,6 +270,47 @@ def verify(server, runtime, image, root, stack, encrypted):
         c.execute_command("CLUSTER", "COUNTKEYSINSLOT", number) for c in clients
     ] == [0, 2, 0]
     assert len(cluster.get_primaries()) == 3
+    extra = {(keys[2] + str(i).encode()): f"item-{i}".encode() for i in range(72)}
+    pairs = list(extra.items())
+    assert clients[2].mset(dict(pairs[:50]))
+    assert clients[2].mset(dict(pairs[50:]))
+    epoch, rev, stamp, now = clients[0].execute_command("RVCLUSTER", "SNAPSHOTCUT")
+    snap = clients[1].execute_command("RVCLUSTER", "SNAPSHOT")
+    values = dict(zip(snap[2][::2], snap[2][1::2], strict=True))
+    assert (
+        snap[:2] == [epoch, rev]
+        and all(values[k] == v for k, v in pairs)
+        and values[keys[0]] == b"on-second"
+    )
+    cursor = b"0"
+    pages = []
+    while cursor is not None:
+        cursor, batch = clients[2].execute_command(
+            "RVCLUSTER", "SNAPSHOTPART", stamp, now, cursor
+        )
+        pages.append(batch)
+    assert len(pages) > 1 and {k for batch in pages for k, _ in batch} == {
+        *extra,
+        keys[2],
+    }
+    expiring = keys[2] + b":expires"
+    assert cluster.set(expiring, "soon", px=400)
+    try:
+        clients[1].execute_command("RVCLUSTER", "SNAPSHOTPART", stamp, now, "0")
+    except redis.exceptions.TryAgainError:
+        pass
+    else:
+        raise AssertionError("a changed cut returned a partial snapshot")
+    wait_for(
+        lambda: (
+            len(clients[0].execute_command("RVCLUSTER", "CHANGES", epoch, rev, 10)) == 2
+        ),
+        seconds=12,
+    )
+    assert clients[1].execute_command("RVCLUSTER", "CHANGES", epoch, rev, 10) == [
+        [rev + 1, [expiring, b"soon"]],
+        [rev + 2, [expiring, None]],
+    ]
     if encrypted:
         prefix = f"/rivet/shards/{tag}/".encode()
         req = urllib.request.Request(

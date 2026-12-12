@@ -206,6 +206,14 @@ class Volume:
                     "CREATE TABLE IF NOT EXISTS objects(k BLOB PRIMARY KEY, slot INTEGER NOT NULL, image BLOB NOT NULL) WITHOUT ROWID"
                 )
                 self.db.execute("CREATE INDEX IF NOT EXISTS byslot ON objects(slot,k)")
+                columns = {
+                    row[1] for row in self.db.execute("PRAGMA table_info(objects)")
+                }
+                if "deadline" not in columns:
+                    self.db.execute("ALTER TABLE objects ADD COLUMN deadline INTEGER")
+                self.db.execute(
+                    "CREATE INDEX IF NOT EXISTS deadlines ON objects(deadline) WHERE deadline IS NOT NULL"
+                )
                 self.db.execute(
                     "CREATE TABLE IF NOT EXISTS metadata(k TEXT PRIMARY KEY, value BLOB NOT NULL) WITHOUT ROWID"
                 )
@@ -239,7 +247,7 @@ class Volume:
     def advance(self):
         self.set("generation", str(self.generation() + 1).encode())
 
-    def apply(self, rows):
+    def apply(self, rows, deadline):
         for key, image in rows:
             if image is None:
                 self.db.execute(
@@ -248,11 +256,11 @@ class Volume:
             else:
                 ident, sealed = self.storage.encode_object(key, image)
                 self.db.execute(
-                    "INSERT OR REPLACE INTO objects VALUES(?,?,?)",
-                    (ident, slot(key), sealed),
+                    "INSERT OR REPLACE INTO objects(k,slot,image,deadline) VALUES(?,?,?,?)",
+                    (ident, slot(key), sealed, deadline(image)),
                 )
 
-    def inbox(self, store, member, version):
+    def inbox(self, store, member, version, deadline):
         start = store.inbox(member)
         for ident, record in store.scan(start, upper(start), version, limit=4):
             seq = int(ident[len(start) :])
@@ -260,7 +268,7 @@ class Volume:
             rows = [(raw(k), None if v is None else raw(v)) for k, v in encoded]
             if seq > int(self.get("sequence") or 0):
                 with self.db:
-                    self.apply(rows)
+                    self.apply(rows, deadline)
                     self.set("sequence", str(seq).encode())
                     self.advance()
                 yield rows
@@ -276,3 +284,38 @@ class Volume:
             )
         for ident, image in rows:
             yield self.storage.decode_object(ident, image)
+
+    def initialize_deadlines(self, inspect):
+        if self.get("deadlines-ready") is not None:
+            return
+        with self.db:
+            for key, image in self.rows():
+                at = inspect(image)
+                if at is not None:
+                    self.db.execute(
+                        "UPDATE objects SET deadline=? WHERE k=?",
+                        (at, self.storage.identifier(key)),
+                    )
+            self.set("deadlines-ready", b"1")
+
+    def expired(self, now):
+        rows = self.db.execute(
+            "SELECT k,image FROM objects WHERE deadline<=? ORDER BY deadline LIMIT 64",
+            (now,),
+        )
+        return [self.storage.decode_object(k, blob)[0] for k, blob in rows]
+
+    def page(self, now, after, limit):
+        if after is None:
+            rows = self.db.execute(
+                "SELECT k,image FROM objects WHERE deadline IS NULL OR deadline>? ORDER BY k LIMIT ?",
+                (now, limit),
+            )
+        else:
+            rows = self.db.execute(
+                "SELECT k,image FROM objects WHERE k>? AND (deadline IS NULL OR deadline>?) ORDER BY k LIMIT ?",
+                (after, now, limit),
+            )
+        for ident, data in rows:
+            key, image = self.storage.decode_object(ident, data)
+            yield ident, key, image

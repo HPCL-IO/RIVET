@@ -16,6 +16,7 @@ from pathlib import Path
 
 from etcd import RETENTION, Unavailable, b64, raw, upper
 from quorum import Listener, Request, ServerError, Worker, bulk, read_args
+from shard_peer import Peers, Snapshot
 from shard_store import Catalogue, Storage, Volume, owner, slot
 
 
@@ -45,7 +46,7 @@ def index_id(name):
     return hashlib.sha1(name.encode(), usedforsecurity=False).hexdigest()
 
 
-class Shards:
+class Shards(Snapshot):
     def __init__(self, args):
         members = json.loads(args.members.read_text(encoding="utf-8"))
         if not isinstance(members, list) or not 1 <= len(members) <= 256:
@@ -74,6 +75,7 @@ class Shards:
         self.volume = Volume(args.volume, self.storage)
         self.store = Catalogue(args, self.members, self.storage)
         self.worker = Worker(args)
+        self.peers = Peers(args, self.members)
         self.verified = False
         self.seen = None
         self.move_timeout = args.move_timeout
@@ -82,10 +84,15 @@ class Shards:
     def close(self):
         self.worker.close()
         self.volume.db.close()
+        self.peers.close()
+
+    def deadline(self, image):
+        return self.worker.client.call("RVREPL", "VIEW", image, "DEADLINE")
 
     def hydrate(self):
         self.worker.attach()
         self.worker.client.call("RVREPL", "RESET")
+        self.volume.initialize_deadlines(self.deadline)
         for key, image in self.volume.rows():
             self.worker.patch(0, key, image)
 
@@ -101,7 +108,9 @@ class Shards:
                 self.hydrate()
                 self.seen = None
             if self.seen != state["seq"]:
-                for rows in self.volume.inbox(self.store, self.member, version):
+                for rows in self.volume.inbox(
+                    self.store, self.member, version, self.deadline
+                ):
                     for key, image in rows:
                         self.worker.patch(0, key, image)
                 self.seen = state["seq"]
@@ -151,7 +160,7 @@ class Shards:
                         if slot(key) != number:
                             raise Unavailable("slot transfer contains a mismatched key")
                         update_digest(digest, key, image)
-                        self.volume.apply([(key, image)])
+                        self.volume.apply([(key, image)], self.deadline)
                         count += 1
                     if count != m["count"] or digest.hexdigest() != m["digest"]:
                         raise Unavailable("incomplete slot transfer")
@@ -191,7 +200,19 @@ class Shards:
         while not self.stop.wait(0.25):
             try:
                 with self.lock:
-                    self.migrate(*self.cut())
+                    state, previous, version = self.cut()
+                    self.migrate(state, previous, version)
+                    moving = state["move"]
+                    expired = [
+                        (k, None)
+                        for k in self.volume.expired(time.time_ns() // 1_000_000)
+                        if owner(state, slot(k)) == self.member
+                        and not (moving and moving["slot"] == slot(k))
+                    ]
+                    if expired:
+                        self.store.store_event(
+                            previous, state, self.member, expired, secrets.token_hex(16)
+                        )
             except (Unavailable, OSError, EOFError, ServerError, sqlite3.Error):
                 continue
 
@@ -433,6 +454,12 @@ class Session(Request):
             if op == b"CLUSTER":
                 return self.server.node.cluster(args[1:])
             if op == b"RVCLUSTER":
+                if len(args) == 2 and args[1].upper() == b"SNAPSHOT":
+                    return resp(self.server.node.snapshot())
+                if len(args) == 2 and args[1].upper() == b"SNAPSHOTCUT":
+                    return resp(self.server.node.cut_info())
+                if len(args) == 5 and args[1].upper() == b"SNAPSHOTPART":
+                    return resp(self.server.node.part(args[2], int(args[3]), args[4]))
                 if len(args) == 4 and args[1].upper() == b"MOVE":
                     if self.server.admin is not None and not getattr(
                         self, "admin", False
@@ -478,6 +505,7 @@ def main():
     p.add_argument("--password-file", type=Path)
     p.add_argument("--admin-password-file", type=Path)
     p.add_argument("--move-timeout", type=float, default=15)
+    p.add_argument("--peer-ca", type=Path)
     p.add_argument("--tls-cert", type=Path)
     p.add_argument("--tls-key", type=Path)
     args = p.parse_args()

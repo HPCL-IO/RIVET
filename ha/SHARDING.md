@@ -4,7 +4,7 @@ Each shard runs a Redis Cluster frontend, a private RIVET worker and a persisten
 
 ## Deploy
 
-Build the server with the `server` feature and install Python 3.11 or newer. All machines use an identical JSON membership file, an independent volume for each member and the same etcd group name. The member order determines the initial assignment of 16,384 slots. Names and addresses must be unique and stable.
+Build the server with the `server` feature and install Python 3.11 or newer with the `redis` package. All machines use an identical JSON membership file, an independent volume for each member and the same etcd group name. The member order determines the initial assignment of 16,384 slots. Names and addresses must be unique and stable.
 
 ```json
 [
@@ -20,7 +20,7 @@ On each host start one dedicated local worker. Supply the worker password throug
 RIVET_QUORUM_WORKER=1 RIVET_NATIVE_BIND=127.0.0.1:6380 RIVET_REDIS_BIND=127.0.0.1:6379 rivet-server
 ```
 
-The following frontend runs on east. On each other host change the member name, listener port and volume path. Give the SQLite directory durable local storage, including its WAL. The advertised names must resolve from clients.
+The following frontend runs on east. On each other host change the member name, listener port and volume path. Give the SQLite directory durable local storage, including its WAL. The advertised names must resolve from clients and peer frontends. With a private TLS authority, supply `--peer-ca` to verify peer frontend certificates.
 
 ```sh
 python ha/shards.py --members members.json --node east --host 0.0.0.0 --port 7001 \
@@ -41,7 +41,7 @@ RESP2 cluster clients discover the cluster with `CLUSTER SLOTS`, `SHARDS` or `NO
 
 A write plans its result against the owner's state, then conditionally commits against a linearizable etcd cut. A confirmed write survives frontend and worker termination. A disconnected shard refuses reads and writes until it can verify the current cut. Other connected owners continue serving their slots. Each shard reloads its own volume and drains its addressed decisions on startup. A different volume ID or an older acknowledged volume generation fails closed. Back up the etcd group and the corresponding data volumes together. Recovery of a lost volume requires its backup. Run one frontend for each designated volume.
 
-Transactions support up to 64 changed keys. A proposed batch must fit the 1 MiB native image budget and the encoded 1,450,000-byte etcd request budget. The gateway reports an error before committing oversized requests. `RVCLUSTER CURSOR` returns the group epoch and global revision. `RVCLUSTER CHANGES epoch revision count` returns complete ordered revision batches containing typed postimages or a null deletion. A page scans up to 4,096 batches and is bounded at 16 MiB. History survives data process restarts. A cursor outside the retained interval receives `LAGGED`.
+Transactions support up to 64 changed keys. A proposed batch must fit the 1 MiB native image budget and the encoded 1,450,000-byte etcd request budget. The gateway reports an error before committing oversized requests. `RVCLUSTER CURSOR` returns the group epoch and global revision. `RVCLUSTER CHANGES epoch revision count` returns complete ordered revision batches containing typed postimages or a null deletion. A page scans up to 4,096 batches and is bounded at 16 MiB. History survives data process restarts. A cursor outside the retained interval receives `LAGGED`. `RVCLUSTER SNAPSHOT` collects all owners at a single verified consensus cut and returns the epoch, revision and values. Under sustained writes it may return `TRYAGAIN`. Large consumers can call `RVCLUSTER SNAPSHOTCUT` for the epoch, revision, cut token and time, then page each advertised shard with `RVCLUSTER SNAPSHOTPART token time cursor`, starting with `0`. Each reply contains the next opaque cursor or null and key/value pairs. A changed cut requires restarting collection. Expiry deadlines are indexed on the owning volume. The owner commits expired keys to the global change stream.
 
 ## Move a slot
 
