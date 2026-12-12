@@ -146,16 +146,16 @@ p99 batch latencies and the method to reproduce these numbers are in the [server
 
 | Workload | Entry point |
 | --- | --- |
-| Redis clients, functions, field expiration, vectors, revision checks and rollback | [Server command guide](SERVER.md#redis-compatibility) |
+| Redis clients, functions, field expiration, vector sets, indexed search and revision guards | [Server command guide](SERVER.md#redis-compatibility) |
 | Journal, revision-based recovery, encrypted storage and incremental backups | [Persistence and server settings](SERVER.md) |
-| Multi-core workers, local cross-shard Lua and atomic slot transfers | [Local worker cluster](SERVER.md#local-worker-cluster) |
+| Multi-core workers, cross-shard Lua, slot transfers and independent network shards | [Local workers](SERVER.md#local-worker-cluster) / [Network shards](ha/SHARDING.md) |
 | Replication and Sentinel, majority-committed writes, or regional CRDT data | [Server replication](SERVER.md#asynchronous-replication) · [Quorum endpoint](ha/README.md) · [Regional replication](ha/REGIONS.md) |
 | HTTP, WebSocket, gRPC, browser console and memcached | [Network gateways](gateway/README.md) |
 | Python, Go, Node.js, Java and embedded C applications | [Client and C bindings](bindings/README.md) |
 | Kubernetes reconciliation, Windows service lifecycle and Unix upgrades | [Kubernetes](SERVER.md#kubernetes-operator) · [Operation and upgrades](SERVER.md#unix-process-upgrades) |
 | Compatibility results, workload comparisons and reproduction | [Verification](VERIFICATION.md) |
 
-The downloadable v0.2.0 release predates these additions. The source build commands below use the features present in this checkout.
+The source tree and local 0.3.0-rc.1 packages include these features. The downloadable v0.2.0 release predates them. See the [local release guide](RELEASING.md) to build, package and verify this version.
 
 ## Quick start
 
