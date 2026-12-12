@@ -238,3 +238,101 @@ Each server kept an idle TCP connection open for three seconds after activity an
 ## Redis I/O threads on one server core
 
 The Redis 8.10.5 configuration recommends threaded I/O when at least four cores are available. A separate two-round comparison kept the server affined to its original single core and tried one, two and four I/O threads. The default single-thread setting had the highest median for both operations across all three workloads. [P1](results/ryzen-7945hx/redis-io-single-p1.json) · [P16](results/ryzen-7945hx/redis-io-single-p16.json) · [P64](results/ryzen-7945hx/redis-io-single-p64.json)
+
+## Network and compiler experiments
+
+### Reusable shutdown watches
+
+Three rotating rounds compared 2df49544 with its 2fd81a64 predecessor using the 300 µs active-poll window. The reference server varied by workload. [P1](results/ryzen-7945hx/trial-2df49544-p1.json) · [P16](results/ryzen-7945hx/trial-2df49544-p16.json) · [P64](results/ryzen-7945hx/trial-2df49544-p64.json)
+
+| Depth | Configuration | SET/s | GET/s | SET/GET p99 (ms) |
+|---:|---|---:|---:|---:|
+| 1 | Previous | 42,735 | 43,197 | 0.287 / 0.279 |
+| 1 | Current | 42,872 | 43,057 | 0.287 / 0.279 |
+| 16 | Previous | 536,746 | 673,575 | 0.343 / 0.287 |
+| 16 | Current | 528,026 | 657,230 | 0.343 / 0.295 |
+| 64 | Previous | 1,467,323 | 1,593,196 | 0.479 / 0.455 |
+| 64 | Current | 1,388,992 | 1,570,106 | 0.487 / 0.455 |
+
+### Thin link-time optimization
+
+Two paired rounds compared builds of 2fd81a64, including a ThinLTO build that reused the existing compiler profile. Both ran with a 300 µs polling window. [P1](results/ryzen-7945hx/thinlto-2fd81a64-p1.json) · [P16](results/ryzen-7945hx/thinlto-2fd81a64-p16.json) · [P64](results/ryzen-7945hx/thinlto-2fd81a64-p64.json)
+
+| Depth | Configuration | SET/s | GET/s | SET/GET p99 (ms) |
+|---:|---|---:|---:|---:|
+| 1 | Standard | 41,701 | 42,423 | 0.291 / 0.283 |
+| 1 | ThinLTO | 44,981 | 43,185 | 0.263 / 0.283 |
+| 16 | Standard | 541,462 | 677,677 | 0.347 / 0.291 |
+| 16 | ThinLTO | 501,462 | 650,294 | 0.355 / 0.303 |
+| 64 | Standard | 1,432,816 | 1,571,634 | 0.483 / 0.467 |
+| 64 | ThinLTO | 1,427,066 | 1,683,977 | 0.491 / 0.419 |
+
+### Grouped socket writes and polling cadence
+
+Three rounds used one executable from experimental revision 0f6c7731 and the same 300 µs maximum poll. Grouped enabled per-batch socket writes. Gap800 inserted an 800 ns pause between network reactor polls. [P1](results/ryzen-7945hx/writes-0f6c7731-p1.json) · [P16](results/ryzen-7945hx/writes-0f6c7731-p16.json) · [P64](results/ryzen-7945hx/writes-0f6c7731-p64.json)
+
+| Depth | Configuration | SET/s | GET/s | SET/GET p99 (ms) |
+|---:|---|---:|---:|---:|
+| 1 | Control | 42,180 | 42,511 | 0.279 / 0.287 |
+| 1 | Grouped | 42,071 | 41,126 | 0.287 / 0.303 |
+| 1 | Gap800 | 42,249 | 42,947 | 0.287 / 0.271 |
+| 16 | Control | 538,302 | 663,265 | 0.343 / 0.287 |
+| 16 | Grouped | 531,154 | 645,963 | 0.335 / 0.335 |
+| 16 | Gap800 | 520,520 | 682,415 | 0.375 / 0.279 |
+| 64 | Control | 1,485,714 | 1,556,886 | 0.447 / 0.487 |
+| 64 | Grouped | 1,394,102 | 1,502,890 | 0.487 / 0.519 |
+| 64 | Gap800 | 1,460,674 | 1,590,214 | 0.455 / 0.447 |
+
+### Grouped writes with an 800 ns polling gap
+
+Two paired rounds compared the combined settings with the experimental binary at both settings zero. [P1](results/ryzen-7945hx/writes-combined-0f6c7731-p1.json) · [P16](results/ryzen-7945hx/writes-combined-0f6c7731-p16.json) · [P64](results/ryzen-7945hx/writes-combined-0f6c7731-p64.json)
+
+| Depth | Configuration | SET/s | GET/s | SET/GET p99 (ms) |
+|---:|---|---:|---:|---:|
+| 1 | Control | 41,456 | 41,733 | 0.291 / 0.291 |
+| 1 | Both | 42,261 | 43,364 | 0.291 / 0.287 |
+| 16 | Control | 534,179 | 673,315 | 0.343 / 0.279 |
+| 16 | Both | 545,270 | 663,892 | 0.335 / 0.287 |
+| 64 | Control | 1,415,890 | 1,528,286 | 0.483 / 0.479 |
+| 64 | Both | 1,319,579 | 1,488,449 | 0.527 / 0.527 |
+
+### Activate polling on neighboring reads
+
+Three rounds compared 2fd81a64 (Prior), 2df49544 (Watch) and a8904336 (Burst). All used the same 300 µs maximum. The burst detector requires a second socket read within the activation window after quiet periods. [P1](results/ryzen-7945hx/burst-a8904336-p1.json) · [P16](results/ryzen-7945hx/burst-a8904336-p16.json) · [P64](results/ryzen-7945hx/burst-a8904336-p64.json)
+
+| Depth | Configuration | SET/s | GET/s | SET/GET p99 (ms) |
+|---:|---|---:|---:|---:|
+| 1 | Prior | 42,180 | 42,735 | 0.279 / 0.279 |
+| 1 | Watch | 43,536 | 44,248 | 0.279 / 0.271 |
+| 1 | Burst | 42,975 | 41,963 | 0.279 / 0.279 |
+| 16 | Prior | 543,478 | 683,994 | 0.343 / 0.271 |
+| 16 | Watch | 520,291 | 625,000 | 0.359 / 0.311 |
+| 16 | Burst | 536,481 | 663,130 | 0.335 / 0.295 |
+| 64 | Prior | 1,466,346 | 1,567,408 | 0.447 / 0.463 |
+| 64 | Watch | 1,457,819 | 1,515,248 | 0.487 / 0.511 |
+| 64 | Burst | 1,453,581 | 1,562,525 | 0.471 / 0.479 |
+
+### Sparse connections with the burst detector
+
+Two runs per server measured 256 single GETs for each interval. The p99 uses the nearest rank across the measured responses for that interval. Prior, Watch and Burst refer to the same builds above. Sleep is the prior server with polling disabled. The burst detector brought response latency at the two longest idle gaps close to Sleep. All four intervals use measured time between the preceding reply and the next request send. [Raw gaps and response samples](results/ryzen-7945hx/idle-a8904336.json)
+
+| Configuration | Actual median gap (µs) | Median RTT (µs) | p99 RTT (µs) |
+|---|---:|---:|---:|
+| Prior | 317 | 286 | 558 |
+| Prior | 668 | 311 | 557 |
+| Prior | 2,081 | 424 | 716 |
+| Prior | 10,089 | 435 | 838 |
+| Watch | 317 | 283 | 612 |
+| Watch | 668 | 279 | 602 |
+| Watch | 2,082 | 363 | 722 |
+| Watch | 10,088 | 403 | 797 |
+| Burst | 317 | 189 | 404 |
+| Burst | 669 | 212 | 386 |
+| Burst | 2,079 | 298 | 456 |
+| Burst | 10,086 | 359 | 533 |
+| Sleep | 316 | 183 | 339 |
+| Sleep | 669 | 209 | 389 |
+| Sleep | 2,080 | 309 | 444 |
+| Sleep | 10,087 | 343 | 505 |
+
+The six seconds of quiet observation yielded either zero or one 10 ms process CPU tick for each build. The continuous eight-client P1 burst used approximately one full server core in all three 300 µs configurations.

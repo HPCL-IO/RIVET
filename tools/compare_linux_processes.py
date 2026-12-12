@@ -63,6 +63,19 @@ def capture_affinity(pid):
     return sorted(result)
 
 
+def network_fds(pid):
+    counts = {"io_uring": 0, "eventpoll": 0}
+    for descriptor in Path(f"/proc/{pid}/fd").iterdir():
+        try:
+            target = os.readlink(descriptor)
+        except FileNotFoundError:
+            continue
+        for kind in counts:
+            if target == f"anon_inode:[{kind}]":
+                counts[kind] += 1
+    return counts
+
+
 def commands(bin_root, package, name):
     folder = bin_root / package
     binary = folder / "bin" / name
@@ -342,6 +355,7 @@ def measure_one(args, label, base, command, reports):
                 )
                 sample[op] = record
             sample["server_affinity"] = capture_affinity(proc.pid)
+            sample["network_fds"] = network_fds(proc.pid)
             if args.verify_values:
                 verify_values(port, args.value_bytes)
                 sample["verified_value_reads"] = 8
@@ -389,6 +403,9 @@ def main():
     ap.add_argument("--warmup-pipeline", type=int)
     ap.add_argument("--full-warmup", action="store_true")
     ap.add_argument("--rivet-poll-us", action="append", default=[], metavar="LABEL=US")
+    ap.add_argument(
+        "--rivet-setting", action="append", default=[], metavar="LABEL=NAME=VALUE"
+    )
     ap.add_argument(
         "--dragonfly-network",
         action="append",
@@ -439,6 +456,16 @@ def main():
                 "poll settings require a configured RIVET label and nonnegative microseconds"
             )
         server_env[label] = {"RIVET_NETWORK_POLL_US": str(int(value))}
+    bounds = {"RIVET_GROUP_WRITES": 1, "RIVET_POLL_GAP_NS": 4000}
+    for spec in args.rivet_setting:
+        label, name, value = spec.split("=", 2)
+        if (
+            label not in config
+            or name not in bounds
+            or not 0 <= int(value) <= bounds[name]
+        ):
+            ap.error("invalid RIVET server networking setting")
+        server_env.setdefault(label, {})[name] = str(int(value))
     peers = {
         "Redis": ("redis", "redis-server"),
         "Valkey": (args.valkey_package, "valkey-server"),
