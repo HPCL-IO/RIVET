@@ -38,6 +38,7 @@ pub(super) struct Call<'a> {
     pub nkeys: usize,
     pub now: i64,
     pub readonly: bool,
+    pub declared_only: bool,
 }
 
 fn time_limit(lua: &Lua, state: Option<Arc<AtomicU8>>) -> mlua::Result<()> {
@@ -54,6 +55,23 @@ fn time_limit(lua: &Lua, state: Option<Arc<AtomicU8>>) -> mlua::Result<()> {
             }
         },
     )
+}
+
+pub(super) fn check_scope(op: Op, args: &[Bytes], keys: &[Bytes]) -> Result<(), &'static str> {
+    if matches!(op, Op::Ping | Op::Echo | Op::Time) {
+        return Ok(());
+    }
+    let targets = super::acl::keys::targets(op, &super::acl::name(op, args), args)
+        .map_err(|_| "ERR cannot determine declared keys")?;
+    if targets.all_read
+        || targets.all_write
+        || targets.keys.is_empty()
+        || matches!(op, Op::Sort | Op::SortRo)
+        || targets.keys.iter().any(|(key, _)| !keys.contains(key))
+    {
+        return Err("ERR operation accesses keys outside the declared key set");
+    }
+    Ok(())
 }
 
 impl Vm {
@@ -235,6 +253,11 @@ impl Vm {
             api.set(
                 "set_repl",
                 scope.create_function(|_, v: i32| {
+                    if call.declared_only && v != 3 {
+                        return Err(mlua::Error::runtime(
+                            "distributed scripts require full effect propagation",
+                        ));
+                    }
                     if !(0..=3).contains(&v) {
                         return Err(mlua::Error::runtime("invalid replication flags"));
                     }
@@ -268,6 +291,15 @@ impl Vm {
                         }
                         if let Some(rate) = rate
                             && let Err(e) = rate.take()
+                        {
+                            return if raise {
+                                Err(mlua::Error::runtime(e))
+                            } else {
+                                to_lua(lua, Reply::error(e), resp3.get())
+                            };
+                        }
+                        if call.declared_only
+                            && let Err(e) = check_scope(op, &args, &call.argv[2..2 + call.nkeys])
                         {
                             return if raise {
                                 Err(mlua::Error::runtime(e))

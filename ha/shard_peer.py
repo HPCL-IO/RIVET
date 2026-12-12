@@ -16,16 +16,14 @@ class CutChanged(Unavailable):
 
 class Peers:
     def __init__(self, args, members):
-        password = (
-            args.password_file.read_bytes().rstrip(b"\r\n")
-            if args.password_file
-            else None
-        )
+        credential = args.admin_password_file or args.password_file
+        password = credential.read_bytes().rstrip(b"\r\n") if credential else None
         tls = {"ssl": True, "ssl_ca_certs": args.peer_ca} if args.tls_cert else {}
         self.clients = [
             redis.Redis(
                 host=host,
                 port=port,
+                username="admin" if password else None,
                 password=password,
                 protocol=2,
                 socket_timeout=5,

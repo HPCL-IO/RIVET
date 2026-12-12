@@ -1,9 +1,9 @@
 use super::{Engine, Reply, integer};
 use crate::server::{
     arity,
-    db::Object,
+    db::{Db, Object},
     functions::CATALOG_DB,
-    persist, transactions,
+    persist, scripts, transactions,
     wire::{self, Format, Op},
 };
 use bincode::Options;
@@ -73,7 +73,38 @@ impl Engine {
                 Ok(value.reply())
             }
             [cmd, db, mode, frame] if cmd.eq_ignore_ascii_case(b"PLAN") => {
-                self.prepare(database(db)?, mode, frame)
+                self.prepare(database(db)?, mode, frame, None)
+            }
+            [cmd, mode, frame, pairs @ ..] if cmd.eq_ignore_ascii_case(b"STAGE") => {
+                if pairs.is_empty()
+                    || pairs.len() > 128
+                    || pairs.len() % 2 != 0
+                    || pairs.iter().map(Bytes::len).sum::<usize>() > IMAGE_LIMIT as usize
+                {
+                    return Err(io::Error::other(
+                        "distributed plan exceeds its key or image budget",
+                    ));
+                }
+                let mut scratch = Db::new(64, Bytes::new());
+                let mut scope = Vec::new();
+                for pair in pairs.chunks_exact(2) {
+                    let key = &pair[0];
+                    if scope.contains(key) {
+                        return Err(io::Error::other("duplicate staged key"));
+                    }
+                    scope.push(key.clone());
+                    if !pair[1].is_empty() {
+                        let (value, ttl): (Object, Option<i64>) = persist::codec()
+                            .with_limit(IMAGE_LIMIT)
+                            .deserialize(&pair[1])
+                            .map_err(io::Error::other)?;
+                        scratch.store(key, value, ttl);
+                    }
+                }
+                let previous = std::mem::replace(&mut self.dbs[1], scratch);
+                let result = self.prepare(1, mode, frame, Some(&scope));
+                self.dbs[1] = previous;
+                result
             }
             [cmd, db, key, image @ ..] if cmd.eq_ignore_ascii_case(b"PATCH") => {
                 let db = &mut self.dbs[database(db)?];
@@ -96,7 +127,13 @@ impl Engine {
         }
     }
 
-    fn prepare(&mut self, index: usize, mode: &Bytes, frame: &Bytes) -> io::Result<Reply> {
+    fn prepare(
+        &mut self,
+        index: usize,
+        mode: &Bytes,
+        frame: &Bytes,
+        scope: Option<&[Bytes]>,
+    ) -> io::Result<Reply> {
         let single = mode.as_ref() == b"ONE";
         let rollback = mode.as_ref() == b"ROLLBACK";
         if !single && !rollback && mode.as_ref() != b"MULTI" {
@@ -110,7 +147,8 @@ impl Engine {
                 .ok_or_else(|| io::Error::other("incomplete quorum command"))?;
             if commands.len() >= 1024
                 || !arity(req.op, req.args.len())
-                || !transactions::data_command(req.op)
+                || !(transactions::data_command(req.op)
+                    || scope.is_some() && matches!(req.op, Op::Eval | Op::EvalRo))
                 || matches!(
                     req.op,
                     Op::Rvcas
@@ -135,6 +173,9 @@ impl Engine {
             {
                 return Err(io::Error::other("command unavailable in quorum mode"));
             }
+            if let Some(keys) = scope {
+                scripts::check_scope(req.op, &req.args, keys).map_err(io::Error::other)?;
+            }
             commands.push(req);
         }
         if single && commands.len() != 1 {
@@ -146,13 +187,47 @@ impl Engine {
         let mut replies = Vec::with_capacity(commands.len());
         let result = (|| {
             for cmd in commands {
-                let reply = db.run(cmd.op, &cmd.args, now).unwrap_or_else(Reply::error);
+                let script = scope.is_some() && matches!(cmd.op, Op::Eval | Op::EvalRo);
+                let reply = if script {
+                    let n = usize::try_from(integer(&cmd.args[1]).map_err(io::Error::other)?)
+                        .map_err(io::Error::other)?;
+                    if n > cmd.args.len() - 2 {
+                        return Err(io::Error::other("invalid number of declared keys"));
+                    }
+                    let call = scripts::Call {
+                        db,
+                        running: &self.running,
+                        acl: self.acl.clone(),
+                        rate: None,
+                        free: None,
+                        user: Bytes::from_static(b"default"),
+                        addr: ([127, 0, 0, 1], 0).into(),
+                        op: cmd.op,
+                        argv: &cmd.args,
+                        nkeys: n,
+                        now,
+                        readonly: cmd.op == Op::EvalRo,
+                        declared_only: true,
+                    };
+                    scripts::run(call, &cmd.args[0])
+                        .unwrap_or_else(|e| Reply::Error(format!("ERR script: {e}")))
+                } else {
+                    db.run(cmd.op, &cmd.args, now).unwrap_or_else(Reply::error)
+                };
+                if script && reply.error_message().is_some() && single {
+                    return Ok((reply, vec![]));
+                }
                 if rollback && reply.error_message().is_some() {
                     return Ok((reply, vec![]));
                 }
                 replies.push(reply);
             }
             let dirty = db.replica_keys.as_ref().unwrap();
+            if scope.is_some_and(|keys| dirty.keys().any(|k| !keys.contains(k))) {
+                return Err(io::Error::other(
+                    "distributed plan modified an undeclared key",
+                ));
+            }
             if dirty.len() > 64 {
                 return Err(io::Error::other(
                     "quorum transaction exceeds 64 changed keys",

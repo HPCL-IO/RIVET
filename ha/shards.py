@@ -18,6 +18,7 @@ from etcd import RETENTION, Unavailable, b64, raw, upper
 from quorum import Listener, Request, ServerError, Worker, bulk, read_args
 from shard_peer import Peers, Snapshot
 from shard_store import Catalogue, Storage, Volume, owner, slot
+from shard_transaction import Transactions
 
 
 def resp(value):
@@ -46,7 +47,7 @@ def index_id(name):
     return hashlib.sha1(name.encode(), usedforsecurity=False).hexdigest()
 
 
-class Shards(Snapshot):
+class Shards(Snapshot, Transactions):
     def __init__(self, args):
         members = json.loads(args.members.read_text(encoding="utf-8"))
         if not isinstance(members, list) or not 1 <= len(members) <= 256:
@@ -130,7 +131,9 @@ class Shards(Snapshot):
         if phase == "copy" and self.member == source:
             digest = hashlib.sha256()
             count = 0
-            for key, image in self.volume.rows(number):
+            for key, image, revision in self.volume.rows(number, versions=True):
+                if m.get("version") == 2:
+                    image = revision.to_bytes(8, "big") + image
                 ident, sealed = self.storage.encode_object(key, image)
                 self.store.call(
                     "put", {"key": b64(staged + ident), "value": b64(sealed)}
@@ -160,7 +163,13 @@ class Shards(Snapshot):
                         if slot(key) != number:
                             raise Unavailable("slot transfer contains a mismatched key")
                         update_digest(digest, key, image)
-                        self.volume.apply([(key, image)], self.deadline)
+                        revision = state["seq"]
+                        if m.get("version") == 2:
+                            if len(image) < 8:
+                                raise Unavailable("incomplete slot key revision")
+                            revision = int.from_bytes(image[:8], "big")
+                            image = image[8:]
+                        self.volume.apply([(key, image)], self.deadline, revision)
                         count += 1
                     if count != m["count"] or digest.hexdigest() != m["digest"]:
                         raise Unavailable("incomplete slot transfer")
@@ -246,6 +255,7 @@ class Shards(Snapshot):
                             "source": source,
                             "target": target,
                             "phase": "copy",
+                            "version": 2,
                         },
                     )
                 else:
@@ -396,6 +406,12 @@ class Shards(Snapshot):
             commands.append(command)
         if not commands:
             return resp([])
+        if mode in ("MULTI", "ROLLBACK") or commands[0][0].upper() in (
+            b"EVAL",
+            b"EVAL_RO",
+            b"RVCAS",
+        ):
+            return self.joint(commands, mode)
         with self.lock:
             nonce = secrets.token_hex(16)
             for _ in range(32):
@@ -454,6 +470,14 @@ class Session(Request):
             if op == b"CLUSTER":
                 return self.server.node.cluster(args[1:])
             if op == b"RVCLUSTER":
+                if len(args) >= 5 and args[1].upper() == b"FETCH":
+                    if self.server.admin is not None and not getattr(
+                        self, "admin", False
+                    ):
+                        return b"-NOPERM shard peer credentials required\r\n"
+                    return resp(self.server.node.fetch(args[2], int(args[3]), args[4:]))
+                if len(args) == 3 and args[1].upper() == b"GET":
+                    return resp(self.server.node.get_key(args[2]))
                 if len(args) == 2 and args[1].upper() == b"SNAPSHOT":
                     return resp(self.server.node.snapshot())
                 if len(args) == 2 and args[1].upper() == b"SNAPSHOTCUT":

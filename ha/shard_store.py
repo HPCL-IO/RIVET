@@ -151,20 +151,34 @@ class Catalogue(Etcd):
         return self.prefix + b"staged/" + move["id"].encode() + b"/"
 
     def store_event(self, previous, state, member, images, nonce):
+        return self.store_joint(previous, state, {member: images}, nonce)
+
+    def store_joint(self, previous, state, deliveries, nonce):
         seq = state["seq"] + 1
-        state = dict(state, seq=seq)
-        record = pack(
-            [
-                nonce,
-                [[b64(k), None if v is None else b64(v)] for k, v in sorted(images)],
-            ]
-        )
-        record = self.storage.seal(self.event(seq), record)
+
+        def record_for(images):
+            return self.storage.seal(
+                self.event(seq),
+                pack(
+                    [
+                        nonce,
+                        [
+                            [b64(k), None if image is None else b64(image)]
+                            for k, image in sorted(images)
+                        ],
+                    ]
+                ),
+            )
+
+        all_images = [row for rows in deliveries.values() for row in rows]
+        record = record_for(all_images)
         ops = [
-            self.put(self.key, pack(state)),
+            self.put(self.key, pack(dict(state, seq=seq))),
             self.put(self.event(seq), record),
-            self.put(self.inbox(member) + f"{seq:020}".encode(), record),
         ]
+        for member, rows in deliveries.items():
+            blob = record if len(deliveries) == 1 else record_for(rows)
+            ops.append(self.put(self.inbox(member) + f"{seq:020}".encode(), blob))
         if seq > RETENTION:
             ops.append(self.remove(self.event(seq - RETENTION)))
         if self.cas(self.key, previous, ops):
@@ -209,6 +223,10 @@ class Volume:
                 columns = {
                     row[1] for row in self.db.execute("PRAGMA table_info(objects)")
                 }
+                if "revision" not in columns:
+                    self.db.execute(
+                        "ALTER TABLE objects ADD COLUMN revision INTEGER NOT NULL DEFAULT 0"
+                    )
                 if "deadline" not in columns:
                     self.db.execute("ALTER TABLE objects ADD COLUMN deadline INTEGER")
                 self.db.execute(
@@ -240,6 +258,12 @@ class Volume:
                 self.set("epoch", epoch)
         elif current != epoch:
             raise Unavailable("shard volume belongs to a different cluster epoch")
+        if self.get("versions-ready") is None:
+            with self.db:
+                self.db.execute(
+                    "UPDATE objects SET revision=? WHERE revision=0", (state["seq"],)
+                )
+                self.set("versions-ready", b"1")
 
     def generation(self):
         return int(self.get("generation") or 0)
@@ -247,7 +271,7 @@ class Volume:
     def advance(self):
         self.set("generation", str(self.generation() + 1).encode())
 
-    def apply(self, rows, deadline):
+    def apply(self, rows, deadline, revision):
         for key, image in rows:
             if image is None:
                 self.db.execute(
@@ -256,8 +280,8 @@ class Volume:
             else:
                 ident, sealed = self.storage.encode_object(key, image)
                 self.db.execute(
-                    "INSERT OR REPLACE INTO objects(k,slot,image,deadline) VALUES(?,?,?,?)",
-                    (ident, slot(key), sealed, deadline(image)),
+                    "INSERT OR REPLACE INTO objects(k,slot,image,deadline,revision) VALUES(?,?,?,?,?)",
+                    (ident, slot(key), sealed, deadline(image), revision),
                 )
 
     def inbox(self, store, member, version, deadline):
@@ -268,22 +292,23 @@ class Volume:
             rows = [(raw(k), None if v is None else raw(v)) for k, v in encoded]
             if seq > int(self.get("sequence") or 0):
                 with self.db:
-                    self.apply(rows, deadline)
+                    self.apply(rows, deadline, seq)
                     self.set("sequence", str(seq).encode())
                     self.advance()
                 yield rows
             store.acknowledge(member, self.generation(), ident)
 
-    def rows(self, number=None, limit=-1):
+    def rows(self, number=None, limit=-1, versions=False):
         if number is None:
-            rows = self.db.execute("SELECT k,image FROM objects ORDER BY k")
+            rows = self.db.execute("SELECT k,image,revision FROM objects ORDER BY k")
         else:
             rows = self.db.execute(
-                "SELECT k,image FROM objects WHERE slot=? ORDER BY k LIMIT ?",
+                "SELECT k,image,revision FROM objects WHERE slot=? ORDER BY k LIMIT ?",
                 (number, limit),
             )
-        for ident, image in rows:
-            yield self.storage.decode_object(ident, image)
+        for ident, image, rev in rows:
+            key, image = self.storage.decode_object(ident, image)
+            yield (key, image, rev) if versions else (key, image)
 
     def initialize_deadlines(self, inspect):
         if self.get("deadlines-ready") is not None:
@@ -319,3 +344,12 @@ class Volume:
         for ident, data in rows:
             key, image = self.storage.decode_object(ident, data)
             yield ident, key, image
+
+    def lookup(self, key, now):
+        ident = self.storage.identifier(key)
+        row = self.db.execute(
+            "SELECT image,deadline,revision FROM objects WHERE k=?", (ident,)
+        ).fetchone()
+        if row is None or row[1] is not None and row[1] <= now:
+            return [key, None, 0, None]
+        return [key, self.storage.decode_object(ident, row[0])[1], row[2], row[1]]

@@ -576,6 +576,7 @@ impl Engine {
                 }
                 let free = self.tenant_remaining();
                 let make_call = |db| scripts::Call {
+                    declared_only: false,
                     free,
                     db,
                     running: &self.running,
@@ -610,6 +611,7 @@ impl Engine {
                 };
                 let free = self.tenant_remaining();
                 let call = scripts::Call {
+                    declared_only: false,
                     free,
                     db: &mut self.dbs[s.db],
                     running: &self.running,
@@ -1076,7 +1078,7 @@ fn bounds(op: Op) -> (usize, usize) {
         Role | Rvreplrev => (0, 0),
         Wait | Replicaof => (2, 2),
         Rvwaitrev => (3, 3),
-        Rvrepl => (1, 6),
+        Rvrepl => (1, 131),
         Get | Getdel | Ttl | Pttl | Persist | Type | Hgetall | Hkeys | Hvals | Hlen | Smembers
         | Scard | Incr | Decr | Select | Echo | Strlen | Keys | Expiretime | Pexpiretime => (1, 1),
         Set => (2, any),
