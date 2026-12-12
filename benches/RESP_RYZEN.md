@@ -540,3 +540,32 @@ Throughput and p99 are medians. Process CPU is the median share of a single core
 | 64 | System | 1,468,765 | 1,572,638 | 0.475 / 0.463 | 99% / 99% | 9.19 |
 
 [P1 samples](results/ryzen-7945hx/jemalloc-b82b3214-p1.json) · [P16 samples](results/ryzen-7945hx/jemalloc-b82b3214-p16.json) · [P64 samples](results/ryzen-7945hx/jemalloc-b82b3214-p64.json)
+
+## Processor counters after compacting keys
+
+Each of two opposite-order rounds attached six Linux userspace hardware counters to the existing threads of every measured server. The canonical key spaces, 8 connections and bounded 300 µs poll budget for both RIVET revisions were preserved. P1 used 90,000 timed requests per operation, P16 used 300,000 and P64 used 400,000. Default Dragonfly served as the P1 control and Redis as the P16/P64 control. Counter runs measure the entire command interval, including userspace polling between requests. Their throughput includes instrumentation overhead.
+
+| Depth | Server | Operation | Instructions/req | Cycles/req | Cache misses/req | Branch misses/req |
+|---:|---|---|---:|---:|---:|---:|
+| 1 | 2efcd96a | SET | 85,296 | 56,965 | 114.57 | 421.72 |
+| 1 | 2efcd96a | GET | 89,035 | 57,628 | 90.08 | 442.06 |
+| 1 | a2605d8f | SET | 90,981 | 58,086 | 94.58 | 448.38 |
+| 1 | a2605d8f | GET | 87,965 | 56,535 | 80.49 | 435.88 |
+| 1 | Dragonfly | SET | 12,087 | 16,449 | 680.73 | 74.49 |
+| 1 | Dragonfly | GET | 10,301 | 15,539 | 622.43 | 70.47 |
+| 16 | 2efcd96a | SET | 7,372 | 4,661 | 15.53 | 30.18 |
+| 16 | 2efcd96a | GET | 6,034 | 3,777 | 10.85 | 26.49 |
+| 16 | a2605d8f | SET | 7,030 | 4,615 | 16.82 | 28.61 |
+| 16 | a2605d8f | GET | 6,644 | 3,934 | 8.91 | 29.47 |
+| 16 | Redis | SET | 5,223 | 2,315 | 35.17 | 9.45 |
+| 16 | Redis | GET | 4,039 | 1,753 | 31.05 | 8.13 |
+| 64 | 2efcd96a | SET | 3,295 | 1,845 | 5.62 | 9.33 |
+| 64 | 2efcd96a | GET | 2,606 | 1,656 | 7.90 | 9.30 |
+| 64 | a2605d8f | SET | 3,070 | 1,771 | 7.54 | 8.30 |
+| 64 | a2605d8f | GET | 2,666 | 1,716 | 8.41 | 9.60 |
+| 64 | Redis | SET | 5,119 | 1,875 | 10.80 | 4.97 |
+| 64 | Redis | GET | 3,963 | 1,416 | 10.50 | 4.77 |
+
+The running-to-enabled time ratio was at least 99.9% for every hardware event in every measured interval. Linux generic cache misses describe the events exposed by this guest PMU. The raw samples also contain cache references, total branches, software context switches and CPU time.
+
+[P1 samples](results/ryzen-7945hx/counters-2efcd96a-p1.json) · [P16 samples](results/ryzen-7945hx/counters-2efcd96a-p16.json) · [P64 samples](results/ryzen-7945hx/counters-2efcd96a-p64.json)
