@@ -178,6 +178,32 @@ pub(super) fn data_command(op: Op) -> bool {
         )
 }
 
+pub(super) fn guarded_request(a: &[Bytes]) -> Result<(&[Bytes], Request), &'static str> {
+    if a.len() < 5 {
+        return Err(ARITY);
+    }
+    let n = usize::try_from(integer(&a[1])?)
+        .ok()
+        .filter(|n| *n > 0 && *n <= (a.len() - 3) / 2)
+        .ok_or(SYNTAX)?;
+    let end = 2 + 2 * n;
+    let nested = &a[end..];
+    let op = Op::parse(&nested[0]);
+    if op == Op::Rvcas || !data_command(op) {
+        return Err("ERR command unavailable in RVCAS");
+    }
+    if !arity(op, nested.len() - 1) {
+        return Err(ARITY);
+    }
+    Ok((
+        &a[2..end],
+        Request {
+            op,
+            args: nested[1..].iter().cloned().collect(),
+        },
+    ))
+}
+
 impl Engine {
     pub(super) fn guarded(
         &mut self,
@@ -185,21 +211,10 @@ impl Engine {
         a: &[Bytes],
         now: i64,
     ) -> Result<Reply, &'static str> {
-        let n = usize::try_from(integer(&a[1])?)
-            .ok()
-            .filter(|n| *n > 0 && *n <= (a.len() - 3) / 2)
-            .ok_or(SYNTAX)?;
+        let (guards, r) = guarded_request(a)?;
         let db = &mut self.dbs[s.db];
         let mut matches = db.epoch() == &a[0];
-        let args = &a[2 + 2 * n..];
-        let op = Op::parse(&args[0]);
-        if op == Op::Rvcas || !data_command(op) {
-            return Err("ERR command unavailable in RVCAS");
-        }
-        if !arity(op, args.len() - 1) {
-            return Err(ARITY);
-        }
-        for guard in a[2..2 + 2 * n].chunks_exact(2) {
+        for guard in guards.chunks_exact(2) {
             let revision = u64::try_from(integer(&guard[1])?).map_err(|_| SYNTAX)?;
             db.expire_key(&guard[0], now);
             matches &= db.key_revision(&guard[0]) == revision;
@@ -207,10 +222,6 @@ impl Engine {
         if !matches {
             return Ok(Reply::error("STALE revision or epoch changed"));
         }
-        let r = Request {
-            op,
-            args: args[1..].iter().cloned().collect(),
-        };
         Ok(self.command(s, &r, now))
     }
     pub(super) fn atomic(&mut self, s: &mut Session, commands: &[Request], now: i64) -> Reply {

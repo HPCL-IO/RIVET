@@ -712,6 +712,7 @@ pub(super) const NAMES: &[&str] = &[
     "rvcluster",
     "rvcluster|changes",
     "rvcluster|cursor",
+    "rvcluster|get",
     "rvcluster|move",
     "rvcluster|snapshot",
     "rvcrdt",

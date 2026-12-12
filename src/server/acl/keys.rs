@@ -97,6 +97,9 @@ pub(in crate::server) fn targets<'a>(
             out.all_write = true;
             out.all_read = true;
         }
+        Op::Rvcluster if args.len() == 2 && args[0].eq_ignore_ascii_case(b"GET") => {
+            out.keys.push((&args[1], Access::Read));
+        }
         Op::Rvcluster => out.all_read = true,
         Op::Cluster
             if args

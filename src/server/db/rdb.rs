@@ -411,7 +411,10 @@ pub fn export_file(source: &Path, output: &Path, cfg: Config) -> io::Result<()> 
     }
     for (index, db) in engine.dbs.iter_mut().enumerate() {
         db.expire_due(now, usize::MAX);
-        if index == private || db.data.entries.is_empty() {
+        if index == private
+            || index == crate::server::cluster::RECEIPT_DB
+            || db.data.entries.is_empty()
+        {
             continue;
         }
         if index >= 16 {
