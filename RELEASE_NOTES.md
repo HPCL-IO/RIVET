@@ -1,5 +1,7 @@
 # RIVET 0.3.0-rc.4
 
+The dedicated Linux server led Redis, Valkey and Dragonfly in the 12 single-client comparisons on two Ryzen hosts. The largest margin was in pipelined reads on the Max+ 395 at depth 64, with 5,236,081 GET/s against the fastest peer's 2,469,309. Seven of 12 margins reached 20%. A separate depth-one test with four independent clients favored Redis. [Results, conditions and verification](VERIFICATION.md#workload-comparisons)
+
 The native Rust client decodes replies straight into the destination buffers. Short RESP requests use checked word comparisons for case-insensitive command names and inline parsing for common field lengths. With bounded polling enabled, the server can read an immediately available continuation of an incomplete request before flushing a partial pipeline. It sends all completed replies even if the client waits before sending the rest. The default polling budget remains zero.
 
 [Native reply measurements](benches/NATIVE_CLIENT.md) · [Frame decoding](benches/PROFILING.md#short-resp-headers) · [TCP measurements on two routes](benches/RYZEN_RESPONSE_FRAMES.md) · [Fragmented request checks](tests/verify_fragmented.py)

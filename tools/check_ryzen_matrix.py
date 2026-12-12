@@ -93,22 +93,65 @@ def compare(documents, release_sha):
     return rows
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--prefix", type=Path,
-                        default=ROOT / "benches/results/ryzen-7945hx/rc3-deee0a3e")
-    parser.add_argument("--release", type=Path, default=ROOT / "tests/results/release-deee0a3e.json")
-    parser.add_argument("--require-target", action="store_true")
-    args = parser.parse_args()
-    docs = [json.loads(Path(f"{args.prefix}-p{depth}.json").read_bytes()) for depth in WORKLOADS]
-    digest = json.loads(args.release.read_bytes())["linux"]["server_sha256"]
-    rows = compare(docs, digest)
+def read_samples(prefix):
+    return [json.loads(Path(f"{prefix}-p{depth}.json").read_bytes()) for depth in WORKLOADS]
+
+
+def compare_hosts(primary, secondary, digest):
+    left, right = compare(primary, digest), compare(secondary, digest)
+    require(primary[0]["cpu_model"] != secondary[0]["cpu_model"], "identical CPU models")
+    for first, second in zip(primary, secondary):
+        require(first["client_sha256"] == second["client_sha256"], "different benchmark clients")
+        for name, server in first["servers"].items():
+            other = second["servers"][name]
+            require(server["sha256"] == other["sha256"], "different executable for " + name)
+            require(server["environment"] == other["environment"], "different settings for " + name)
+    return left, right
+
+
+def report_latency(documents):
+    print("Depth Command Candidate_p99_ms Lowest_peer_p99_ms Peer Reduction")
+    for depth, document in zip(WORKLOADS, documents):
+        for op in ("SET", "GET"):
+            latencies = {n: median(r[op]["p99_latency_ms"] for r in s["runs"])
+                         for n, s in document["servers"].items()}
+            name = min(latencies.keys() - {"Candidate", "RC2"}, key=lambda n: (latencies[n], n))
+            candidate, best = latencies["Candidate"], latencies[name]
+            print(f"{depth} {op} {candidate:.3f} {best:.3f} {name} {1 - candidate/best:+.1%}")
+
+
+def report_rates(rows):
     print("Depth Command Candidate/s Peer Peer/s Lead p99_ms Paired_at_target")
     for depth, cmd, rate, name, ref, ratio, p99, pairs in rows:
         print(f"{depth} {cmd} {rate:,.0f} {name} {ref:,.0f} {ratio - 1:+.1%} {p99:.3f} {pairs}/6")
     passed = sum(row[5] >= TARGET for row in rows)
     print(f"{passed}/{len(rows)} medians reached the {TARGET - 1:.0%} target")
-    if args.require_target and passed != len(rows):
+    return passed == len(rows)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--prefix", type=Path,
+                        default=ROOT / "benches/results/ryzen-7945hx/rc3-deee0a3e")
+    parser.add_argument("--release", type=Path, default=ROOT / "tests/results/release-deee0a3e.json")
+    parser.add_argument("--second-prefix", type=Path, help="require matching binaries on a second CPU model")
+    parser.add_argument("--latency", action="store_true", help="compare p99 independently of throughput")
+    parser.add_argument("--require-target", action="store_true")
+    args = parser.parse_args()
+    docs = read_samples(args.prefix)
+    digest = json.loads(args.release.read_bytes())["linux"]["server_sha256"]
+    if args.second_prefix:
+        second = read_samples(args.second_prefix)
+        reports = zip((docs, second), compare_hosts(docs, second, digest))
+    else:
+        reports = [(docs, compare(docs, digest))]
+    reached = True
+    for data, rows in reports:
+        print(data[0]["cpu_model"])
+        reached &= report_rates(rows)
+        if args.latency:
+            report_latency(data)
+    if args.require_target and not reached:
         raise SystemExit(1)
 
 

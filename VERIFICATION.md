@@ -29,6 +29,18 @@ python tests/upstream_matrix.py --server /path/to/rivet-server \
 
 ## Workload comparisons
 
+The same RC4 Linux executable ran on two physical computers with identical peer executables and load generator. The one-client comparison covered 244,800,000 timed commands in 216 fresh server processes. The six workloads on each host used a dedicated server CPU, a separate client CPU, eight connections and six balanced rounds. A 300 µs polling budget was enabled explicitly for RIVET. The 7945HX used the inherited WSL2 network route. The Max+ 395 used an isolated Podman loopback network. Each comparison uses peers on the same host.
+
+RC4 had the highest median throughput in all 12 cases. The 20% throughput threshold was met in three of six cases on the 7945HX and four of six on the Max+ 395. For each case, the median of RC4's six p99 measurements was 23.3% to 61.5% lower than the **lowest** peer median p99, selected independently of throughput. With pipelines, the client measures time to the first readable response. [7945HX data](benches/RYZEN_RC4.md) · [Max+ 395 data](benches/RYZEN_395.md)
+
+```sh
+python tools/check_ryzen_matrix.py --release tests/results/release-9f918891.json \
+  --prefix benches/results/ryzen-7945hx/rc4-9f918891 \
+  --second-prefix benches/results/ryzen-395/rc4-9f918891 --latency
+```
+
+Add `--require-target` to make a result below 20% in any workload exit with status 1. The [four-process control](benches/completion/RYZEN_INDEPENDENT_CLIENTS.md) used a different load shape on private loopback. At depth one on the 7945HX, RC4 delivered 92,399 SET/s and 97,332 GET/s, respectively 6.0% and 2.7% below Redis. The extra load processes changed the distribution of work between server and clients.
+
 The RC3 comparison on a second physical host used 122.4 million timed requests, six balanced rounds and eight connections per server. The dedicated RC3 configuration ranked first in each command and pipeline combination. Relative to the fastest peer median, the SET/GET margins were 18.3%/22.2% at depth one, 16.1%/34.9% at depth 16 and 19.4%/17.4% at depth 64. Two of the six margins exceeded the 20% target. During these runs RC3 consumed 98–100% of a CPU. A separate comparison covered the default zero polling budget and sparse traffic. [RC3 rates, latency, CPU, RSS and raw samples](benches/RYZEN_RC3.md)
 
 The [independent depth-one check](benches/completion/RYZEN_CEILING.md) verified the entire data set after each sample. A minimal epoll implementation on the embedded C API was 0.9% faster for SET and 1.8% faster for GET than the full server in that check. The [changing-payload test](benches/results/profile-deee0a3e/verified-rc3.json) verified all 65,536 keys in the shipping server after each of four writes per key. Peak RSS reached 51.72 MiB.

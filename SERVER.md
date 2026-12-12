@@ -384,9 +384,9 @@ When the process is pinned to a single CPU or has `TOKIO_WORKER_THREADS=1`, the 
 
 ### Dedicated and default Linux workers
 
-The RC3 Linux release ran on a Ryzen 9 7945HX with one guest CPU per server and a separate CPU for the stock client. In six balanced rounds the dedicated worker led the strongest tested peer by 16.1–34.9% across the six command and pipeline combinations. At depth 16 it served 547,345 SET/s and 662,971 GET/s. Median p99 was 0.339 ms for SET and 0.287 ms for GET. Pipeline latency here measures time to the first readable response.
+RC4 ran with `TOKIO_WORKER_THREADS=1` and `RIVET_NETWORK_POLL_US=300` on both Ryzen hosts. The stock client used eight connections on a separate core. At depth 16 the 7945HX served 563,406 SET/s and 679,900 GET/s. The Max+ 395 served 1,705,180 SET/s and 1,719,722 GET/s. The loopback routes and guest kernels differed between hosts. The median p99 on the first host was 0.343 ms for SET and 0.287 ms for GET. On the second host it was 0.095 ms for both. With pipelining the client measures time to the first readable response. [Ryzen 9 data](benches/RYZEN_RC4.md) · [Ryzen AI data](benches/RYZEN_395.md) · [Network controls](benches/RYZEN_LOOPBACK.md)
 
-A separate two-round comparison at depth 16 measured 507,644 SET/s and 570,353 GET/s with default settings. The dedicated profile consumed a full CPU under sustained load. Across six quiet intervals it used 0.03 CPU seconds during 18.02 seconds of wall time. [Dedicated and default measurements](benches/RYZEN_RC3.md) · [Storage, compiler and network trials](benches/RESP_RYZEN.md)
+RC3 used the same dedicated settings on the 7945HX. A separate two-round comparison at depth 16 measured 507,644 SET/s and 570,353 GET/s with default settings. The dedicated profile consumed a full CPU under sustained load. Across six quiet intervals it used 0.03 CPU seconds during 18.02 seconds of wall time. [Dedicated and default measurements](benches/RYZEN_RC3.md) · [Storage, compiler and network trials](benches/RESP_RYZEN.md)
 
 ### Windows wire protocols
 

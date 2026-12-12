@@ -131,15 +131,20 @@ The same table is available in-process through the [embedded library](LIBRARY.md
 
 ## Performance
 
-The RC3 Linux server led all six measured workloads on a Ryzen 9 7945HX under WSL2. Each server used one CPU and the stock Redis Benchmark client used a separate CPU. The test used eight RESP connections and six balanced rounds. Each cell compares the median rate with the fastest tested Redis 8.10.5, Valkey 9.0.1 or Dragonfly 1.34.1 configuration for that operation.
+The same RC4 Linux executable led all 12 combinations of host, command and pipeline depth in two six-round comparisons. The tests used eight RESP connections, one CPU for the server and a separate CPU for a single stock Redis Benchmark process. Each lead compares the median with the fastest measured Redis 8.10.5, Valkey 9.0.1 or Dragonfly 1.34.1 configuration in that cell.
 
-| Pipeline depth | SET/s | Lead | GET/s | Lead |
-| ---: | ---: | ---: | ---: | ---: |
-| 1 | 44,214 | +18.3% | 44,307 | +22.2% |
-| 16 | 547,345 | +16.1% | 662,971 | +34.9% |
-| 64 | 1,490,423 | +19.4% | 1,579,873 | +17.4% |
+| CPU | Pipeline depth | SET/s | Lead | GET/s | Lead |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Ryzen 9 7945HX | 1 | 43,145 | +18.7% | 42,938 | +19.4% |
+| Ryzen 9 7945HX | 16 | 563,406 | +17.5% | 679,900 | +31.8% |
+| Ryzen 9 7945HX | 64 | 1,531,508 | +26.2% | 1,595,327 | +20.5% |
+| Ryzen AI Max+ 395 | 1 | 114,221 | +11.0% | 117,754 | +16.3% |
+| Ryzen AI Max+ 395 | 16 | 1,705,180 | +39.2% | 1,719,722 | +20.4% |
+| Ryzen AI Max+ 395 | 64 | 3,278,934 | +51.8% | 5,236,081 | +112.0% |
 
-RC3 used a dedicated worker with a bounded 300 µs poll interval. It consumed 98–100% of one core during these runs. Polling defaults to zero. Depth one used 65,536 keys and 256-byte values. Deeper pipelines used 1,024 keys and 64-byte values. [All rates, p99, defaults and raw runs](benches/RYZEN_RC3.md) · [CPU profiles](benches/PROFILING.md) · [Earlier Intel results](benches/RESP_PERFORMANCE.md) · [Windows protocols](SERVER.md#benchmarks)
+RC4 used one dedicated worker and a bounded 300 µs poll interval. Under load this can use a full core. Polling defaults to zero. Depth one used 65,536 keys and 256-byte values. Deeper pipelines used 1,024 keys and 64-byte values. The hosts used different WSL2 network routes. Compare servers within the same host and workload. [Ryzen 9 results](benches/RYZEN_RC4.md) · [Ryzen AI results](benches/RYZEN_395.md) · [Recalculate both](VERIFICATION.md#workload-comparisons)
+
+The 20% throughput target was reached in seven of the 12 cases. A separate test on the 7945HX used four independent load processes on private loopback. At depth one, RC4 trailed Redis by 6.0% for SET and 2.7% for GET. [Independent clients](benches/completion/RYZEN_INDEPENDENT_CLIENTS.md) · [CPU profiles](benches/PROFILING.md) · [Windows measurements](SERVER.md#benchmarks)
 
 At 128 connections and depth 64, RC3 reached **2,985,292 SET/s and 3,460,802 GET/s**, 52.2% and 50.2% ahead of the strongest peer medians. At depth one the same client used 97% of its CPU across participants. RC3 led by 0.4% on SET and trailed by 2.3% on GET. [128-connection runs](benches/RYZEN_RC3.md#more-connections-at-the-same-request-counts) · [Depth-one data checks](benches/completion/RYZEN_CEILING_128.md)
 
