@@ -4,6 +4,10 @@ The native Rust client decodes replies straight into the destination buffers. Sh
 
 [Native reply measurements](benches/NATIVE_CLIENT.md) · [Frame decoding](benches/PROFILING.md#short-resp-headers) · [TCP measurements on two routes](benches/RYZEN_RESPONSE_FRAMES.md) · [Fragmented request checks](tests/verify_fragmented.py)
 
+Two independent builds matched for each of the six Windows and Linux artifacts. Each target passed 59 Rust tests. On two physical Windows hosts a follower caught up after a network interruption, recovered 96 binary keys from its journal while disconnected and became primary. Both hosts confirmed durable writes after the switch. [Recovery results](VERIFICATION.md#two-host-windows-replication) · [Service lifecycle](tests/results/windows-service-rc4.json)
+
+The Linux server matched 19,328 command replies and 88 separate sorted-set encoding checks across Redis 8.0.4 and 8.10.5. The broader external Redis 8.0.4 Tcl run matched 582 of 2,288 reference passes (25.44%). [Compatibility scope](VERIFICATION.md#official-redis-functional-tests)
+
 ## Changes included from RC3
 
 The standalone server uses a keyed, copy-on-write page index. Short reads encode directly from stored bytes. Plain string writes transfer their input to the revision log, and newly inserted keys own their storage. In a keyspace larger than the history window, short values can reuse a private allocation across overwrites. Every accepted SET still receives a new revision.

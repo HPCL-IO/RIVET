@@ -2,6 +2,8 @@
 
 ## Official Redis functional tests
 
+RC4 at `9f918891` matched **582 of 2,288 reference passes (25.44%)** across 93 Redis 8.0.4 units. The number of matches in every unit was unchanged from RC3. One initial fixture lacked the executable at `src/redis-cli`. Both servers repeated that unit using the stock 8.0.4 CLI, yielding 41 matching passes out of 51. [RC4 results by unit](tests/results/redis-8.0.4-9f918891.json) · [Release digests](tests/results/release-9f918891.json)
+
 The RC3 Linux server at `deee0a3e` matched **582 of 2,288 reference passes (25.44%)** in 93 Redis 8.0.4 units. Its binary digest matches the server used for the six-round benchmark. [RC3 results by unit](tests/results/redis-8.0.4-deee0a3e.json) · [Release binary digests](tests/results/release-deee0a3e.json)
 
 The shipping RC2 Linux executable at `2d200d0` produced **582 matches out of 2,288 reference passes (25.44%)** in 93 units of the stock Redis 8.0.4 Tcl runner. The per-unit report includes the SHA-256 of the tested binary. The earlier optimized build at `9429519` returned the same counts using the same fixtures and 120-second unit timeout. [RC2 per-unit results](tests/results/redis-8.0.4-2d200d0.json) · [Earlier optimized build](tests/results/redis-8.0.4-9429519.json)
@@ -41,6 +43,7 @@ Callgrind counted the server's userspace instructions for 20,000 SET requests an
 | RC2, standard build | 5,303 | 3,801 |
 | RC2, shipping profile-guided build | 3,907 | 2,738 |
 | RC3, shipping profile-guided build | 1,756 | 1,084 |
+| RC4, shipping profile-guided build | 1,771 | 1,087 |
 
 The compiler training run used 129,600 verified responses across 15 commands and three wire protocols. On the intermediate `5c5d4c0` revision, the median pipelined P16 SET rate rose from 210,927 to 365,512 requests/s with profile feedback. GET rose from 428,272 to 500,107. Median P16 GET p99 also increased from 0.663 to 1.287 ms. At depth one, the two paired runs disagreed on the faster build. [Compiler experiments](benches/PROFILING.md#profile-guided-optimization-trial)
 
@@ -70,6 +73,18 @@ The repeated run on revision `e579006` measured the following median requests pe
 
 ## Redis command comparisons
 
+The RC4 Linux server passed all 13 reference suites on both Redis 8.0.4 and 8.10.5. The nine data suites matched 9,623 and 9,705 replies respectively, with 44 additional sorted-set encoding comparisons per reference. HNSW returned 238 of 240 exact neighbors on each. [Command counts and suite output](tests/results/data-9f918891.json)
+
+Both RC4 targets passed 59 Rust tests and Clippy. The opt-in pipeline timing experiment runs separately. Each server, CLI and static library matched a second build byte for byte. The Windows server passed 25 integration scenarios, a LocalService lifecycle and a two-host recovery test. Linux passed eight standalone scenarios alongside the reference suites. [Release checks and hashes](tests/results/release-9f918891.json) · [Windows service](tests/results/windows-service-rc4.json) · [Two-host recovery](#two-host-windows-replication)
+
+The [TCP fragmentation test](tests/verify_fragmented.py) sends a complete command followed by each possible nonempty partial prefix of a binary GET or SET. The client waits for the first reply before sending the rest. It compares every reply at multiple depths and checks that a write half-close after 33 complete requests and an incomplete final SET returns exactly 33 replies. With polling disabled and enabled, RESP2, RESP3 and RVT/1 returned 3,902 checked replies on Windows. Linux returned 7,804 including an additional run with a 1,448-byte TCP segment limit.
+
+```sh
+python tests/verify_fragmented.py /path/to/rivet-server
+```
+
+## Earlier release checks
+
 The RC3 Linux server matched 9,623 replies on Redis 8.0.4 and 9,705 on 8.10.5. An additional 44 sorted-set encoding comparisons passed on each version. The HNSW test matched 238 of 240 exact neighbors on each. The 13 suites per version also exercised tracking, functions and RESP. These command counts and the upstream Tcl assertion counts use separate denominators. [All suites and counts](tests/results/data-deee0a3e.json)
 
 Each operating system passed 52 Rust tests and Clippy with all features and targets. The deterministic Windows release passed 25 integration scenarios plus a Windows service restart under LocalService. The profile-guided Linux release passed eight standalone integration scenarios alongside the reference checks. The two builds of each platform matched across the server, CLI and static library. [Checks and artifact digests](tests/results/release-deee0a3e.json) · [RC3 service lifecycle](tests/results/windows-service-rc3.json)
@@ -86,7 +101,7 @@ On Linux, an encrypted background snapshot captured 128 MiB of string payloads w
 
 The 0.3.0-rc.1 Windows and Linux Rust workspaces each passed 26 tests. Clippy completed on both platforms. All 25 Windows integration scenarios passed across the initial run and the repeat. The first memcached run encountered a temporary log cleanup error. Both memcached and the browser gateway passed after the test harness waited for the Windows child processes to exit.
 
-The multi-node fixtures ran separate processes or containers on one physical host. Kubernetes v1.36.1 recovered the primary volume after pod replacement, reconciled three instances, required mutual TLS on the replication link and retained three persistent volumes after resource deletion. Three stock Redis Sentinels elected a new RIVET primary while four external sinks resumed their existing change-stream checkpoints. The Linux OCI distribution restored a saved value when started in a new read-only, unprivileged container with the same volume.
+The Kubernetes, quorum, regional and Sentinel fixtures ran separate processes or containers on one physical host. A separate [replication fixture](#two-host-windows-replication) used two physical hosts. Kubernetes v1.36.1 recovered the primary volume after pod replacement, reconciled three instances, required mutual TLS on the replication link and retained three persistent volumes after resource deletion. Three stock Redis Sentinels elected a new RIVET primary while four external sinks resumed their existing change-stream checkpoints. The Linux OCI distribution restored a saved value when started in a new read-only, unprivileged container with the same volume.
 
 The following tests start processes on private endpoints. Tests with a reference port or external service need disposable data. The scripts accept `--help`.
 

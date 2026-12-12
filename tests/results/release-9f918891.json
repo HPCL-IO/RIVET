@@ -1,0 +1,91 @@
+{
+  "version": "0.3.0-rc.4",
+  "source_revision": "9f918891aa60098fdc27d937b22de0d45d9ff438",
+  "windows": {
+    "target": "x86_64-pc-windows-msvc",
+    "server_sha256": "a48e33ae9c70340942854f81c791272f2df901c26fd60b3b79b837b7e56aa6be",
+    "artifacts_sha256": {
+      "rivet-server.exe": "a48e33ae9c70340942854f81c791272f2df901c26fd60b3b79b837b7e56aa6be",
+      "rivet-cli.exe": "b746b311cd320a5084c3ed26430ff1add13f9e9587aa642e74acfd90872169d5",
+      "rivet_c.lib": "7966adcb91a3ed32211da1a65e1b9dfc32ad54db905311e61cf662e192a6465c"
+    },
+    "matching_builds": 2,
+    "rust_tests_passed": 59,
+    "clippy_all_features_all_targets": "pass",
+    "server_build": "MSVC static CRT, reproducible link",
+    "integration_passed": [
+      "admin",
+      "journal",
+      "transactions",
+      "cluster",
+      "memory",
+      "tenants",
+      "events",
+      "elements",
+      "functions",
+      "acl",
+      "triggers",
+      "wasm",
+      "network",
+      "tls",
+      "tier",
+      "replication",
+      "regions",
+      "gateway",
+      "memcached",
+      "tracking",
+      "observability",
+      "cdc",
+      "bindings",
+      "resp",
+      "extensions"
+    ],
+    "extension_example_sha256": "233b223b3d3f3e83bd443126c26c0e027d2f35efd6c28f2de5adbfafb5d98348",
+    "fragmented_replies_checked": 3902,
+    "two_host_replication": "cross-host-windows-rc4.json",
+    "service_lifecycle": "windows-service-rc4.json"
+  },
+  "linux": {
+    "target": "x86_64-unknown-linux-gnu",
+    "server_sha256": "05e7e573d0a1f917626800c13068445ff4534fa60e7d313de3f83bf4e2d08f70",
+    "artifacts_sha256": {
+      "rivet-server": "05e7e573d0a1f917626800c13068445ff4534fa60e7d313de3f83bf4e2d08f70",
+      "rivet-cli": "36dfd8428d2c8e4dcfaa95f61eeaa995bc026ca1af42d327aca227b6e4ed0d1c",
+      "librivet_c.a": "4928437dab814fdc8e627058be78454191fd7bda98553b05f338e0199aa5cd53"
+    },
+    "matching_builds": 2,
+    "rust_tests_passed": 59,
+    "clippy_all_features_all_targets": "pass",
+    "server_build": "static PIE, profile-guided",
+    "fragmented_replies_checked": 7804,
+    "shipping_server_integration_passed": [
+      "journal",
+      "transactions",
+      "tracking",
+      "admin",
+      "memory",
+      "network",
+      "elements",
+      "tls"
+    ],
+    "redis_reference_suites_passed": [
+      "data",
+      "sorted",
+      "sorted_encoding",
+      "field_expiry",
+      "streams",
+      "tracking",
+      "functions",
+      "resp",
+      "json",
+      "vectors",
+      "series",
+      "search",
+      "probabilistic"
+    ],
+    "redis_reference_versions": [
+      "8.0.4",
+      "8.10.5"
+    ]
+  }
+}

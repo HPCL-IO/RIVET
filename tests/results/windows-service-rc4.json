@@ -1,0 +1,13 @@
+{
+  "date": "2026-12-12",
+  "package_version": "0.3.0-rc.4",
+  "os": "Windows 11 Home Single Language x64",
+  "account": "LocalService",
+  "server_sha256": "a48e33ae9c70340942854f81c791272f2df901c26fd60b3b79b837b7e56aa6be",
+  "fixture": "tests/verify_windows_service.ps1",
+  "exit_code": 0,
+  "output": [
+    "[SC] DeleteService SUCCESS",
+    "Windows SCM start, both listeners, restart, persistence and stop passed"
+  ]
+}

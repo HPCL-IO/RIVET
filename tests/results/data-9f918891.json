@@ -1,0 +1,93 @@
+{
+  "rivet_revision": "9f918891aa60098fdc27d937b22de0d45d9ff438",
+  "linux_test_server_sha256": "05e7e573d0a1f917626800c13068445ff4534fa60e7d313de3f83bf4e2d08f70",
+  "target": "x86_64-unknown-linux-gnu",
+  "unit": "reply comparisons",
+  "redis_versions": [
+    "8.0.4",
+    "8.10.5"
+  ],
+  "families": {
+    "data": [
+      3095,
+      3095
+    ],
+    "sorted": [
+      1618,
+      1634
+    ],
+    "field_expiry": [
+      932,
+      932
+    ],
+    "streams": [
+      102,
+      140
+    ],
+    "json": [
+      464,
+      468
+    ],
+    "vectors": [
+      576,
+      588
+    ],
+    "series": [
+      592,
+      604
+    ],
+    "search": [
+      188,
+      188
+    ],
+    "probabilistic": [
+      2056,
+      2056
+    ]
+  },
+  "sorted_encoding_separate": [
+    44,
+    44
+  ],
+  "vector_nearest_neighbors": {
+    "matches": 238,
+    "total": 240,
+    "reference_runs": 2
+  },
+  "totals": [
+    9623,
+    9705
+  ],
+  "output": {
+    "8.0.4": {
+      "data": "3095 data command comparisons passed against Redis 8.0.4",
+      "sorted": "1618 sorted set responses matched across RESP2 and RESP3. Blocking and snapshot recovery passed.",
+      "sorted_encoding": "44 storage transitions and replies matched. Memory, rollback and config rewrite/restart passed.",
+      "field_expiry": "932 hash field responses matched across RESP2 and RESP3. Active expiry, copy, rename and recovery passed.",
+      "streams": "102 stream responses matched across RESP2 and RESP3. Blocking and snapshot recovery passed.",
+      "tracking": "Tracking, redirect, broadcast, expiration, opt-in, NOLOOP, flush and rollback passed",
+      "functions": "Function commands, read-only scripts, cancellation and recovery passed.",
+      "resp": "Quoted binary inline commands, RESP2/3 sample shapes, SCAN TYPE and empty geo queries passed on both servers.",
+      "json": "464 JSON responses matched across RESP2 and RESP3. Cross-restores, snapshot and script checks passed.",
+      "vectors": "576 vector replies matched. HNSW returned 238/240 exact neighbors. RDB, migration and snapshot checks passed.",
+      "series": "592 time-series replies matched. Compaction, snapshot and access-control checks passed.",
+      "search": "188 Redis search replies matched; ACL, rollback, replica and restart checks passed.",
+      "probabilistic": "2056 probabilistic command replies matched. Both object transfers and restart passed."
+    },
+    "8.10.5": {
+      "data": "3095 data command comparisons passed against Redis 8.10.5",
+      "sorted": "1634 sorted set responses matched across RESP2 and RESP3. Blocking and snapshot recovery passed.",
+      "sorted_encoding": "44 storage transitions and replies matched. Memory, rollback and config rewrite/restart passed.",
+      "field_expiry": "932 hash field responses matched across RESP2 and RESP3. Active expiry, copy, rename and recovery passed.",
+      "streams": "140 stream responses matched across RESP2 and RESP3. Blocking and snapshot recovery passed.",
+      "tracking": "Tracking, redirect, broadcast, expiration, opt-in, NOLOOP, flush and rollback passed",
+      "functions": "Function commands, read-only scripts, cancellation and recovery passed.",
+      "resp": "Quoted binary inline commands, RESP2/3 sample shapes, SCAN TYPE and empty geo queries passed on both servers.",
+      "json": "468 JSON responses matched across RESP2 and RESP3. Cross-restores, snapshot and script checks passed.",
+      "vectors": "588 vector replies matched. HNSW returned 238/240 exact neighbors. RDB, migration and snapshot checks passed.",
+      "series": "604 time-series replies matched. Compaction, snapshot and access-control checks passed.",
+      "search": "188 Redis search replies matched; ACL, rollback, replica and restart checks passed.",
+      "probabilistic": "2056 probabilistic command replies matched. Both object transfers and restart passed."
+    }
+  }
+}
