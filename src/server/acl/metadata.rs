@@ -81,7 +81,7 @@ pub(super) fn categories(name: &str) -> &'static [&'static str] {
         | "command|list" => &["connection", "slow"],
         "client|kill" | "client|list" | "client|no-evict" | "client|pause" | "client|unblock"
         | "client|unpause" => &["admin", "connection", "dangerous", "slow"],
-        "copy" | "del" | "rename" => &["keyspace", "slow", "write"],
+        "copy" | "del" | "move" | "rename" => &["keyspace", "slow", "write"],
         "dbsize" | "touch" | "exists" | "expiretime" | "pexpiretime" | "pttl" | "rvget"
         | "rvrev" | "rvvalidate" | "ttl" | "type" => &["fast", "keyspace", "read"],
         "discard" | "multi" | "unwatch" | "watch" => &["fast", "transaction"],
@@ -125,6 +125,7 @@ pub(super) fn categories(name: &str) -> &'static [&'static str] {
         "llen" => &["fast", "list", "read"],
         "lpop" | "lpush" | "lpushx" | "rpop" | "rpush" | "rpushx" => &["fast", "list", "write"],
         "mset" | "msetnx" | "psetex" | "set" | "setex" | "setrange" => &["slow", "string", "write"],
+        "pfdebug" | "pfselftest" => &["admin", "dangerous", "hyperloglog", "slow"],
         "pfadd" => &["fast", "hyperloglog", "write"],
         "pfcount" => &["hyperloglog", "read", "slow"],
         "pfmerge" => &["hyperloglog", "slow", "write"],
@@ -270,7 +271,7 @@ pub(super) fn specs(name: &str) -> &'static [(Begin, Find, Access)] {
         "json.get" | "json.type" | "json.strlen" | "json.arrlen" | "json.arrindex"
         | "json.objlen" | "json.objkeys" | "json.resp" => &[(Index(1), Range(0, 1, 0), Read)],
         name if name.starts_with("json.") => &[(Index(1), Range(0, 1, 0), Write)],
-        "append" | "expire" | "expireat" | "geoadd" | "hdel" | "hexpire" | "hexpireat"
+        "append" | "move" | "expire" | "expireat" | "geoadd" | "hdel" | "hexpire" | "hexpireat"
         | "hmset" | "hpersist" | "hpexpire" | "hpexpireat" | "hset" | "hsetex" | "hsetnx"
         | "linsert" | "lpush" | "lpushx" | "lrem" | "lset" | "ltrim" | "persist" | "pexpire"
         | "pexpireat" | "pfadd" | "psetex" | "rpush" | "rpushx" | "sadd" | "setex" | "setnx"
@@ -676,6 +677,7 @@ pub(super) const NAMES: &[&str] = &[
     "memory|usage",
     "mget",
     "monitor",
+    "move",
     "mset",
     "msetnx",
     "multi",
@@ -691,7 +693,9 @@ pub(super) const NAMES: &[&str] = &[
     "pexpiretime",
     "pfadd",
     "pfcount",
+    "pfdebug",
     "pfmerge",
+    "pfselftest",
     "ping",
     "psetex",
     "psubscribe",

@@ -27,6 +27,10 @@ pub(in crate::server) fn copy_options(a: &[Bytes]) -> Result<(Option<usize>, boo
 use super::decimal::add_float;
 
 impl Db {
+    pub(in crate::server) fn remove_moved(&mut self, key: &Bytes) {
+        self.detach_series(key, None);
+        self.delete(key);
+    }
     pub(in crate::server) fn copy_value(
         &mut self,
         key: &Bytes,
@@ -166,7 +170,13 @@ impl Db {
                 if op == Hstrlen {
                     return Ok(Reply::Int(h.values.get(&a[1]).map_or(0, |v| v.len()) as i64));
                 }
-                let new = add_float(h.values.get(&a[1]).as_ref(), &a[2])?;
+                let new = add_float(h.values.get(&a[1]).as_ref(), &a[2]).map_err(|err| {
+                    if err == "ERR increment would produce NaN or Infinity" {
+                        "ERR value is NaN or Infinity"
+                    } else {
+                        err
+                    }
+                })?;
                 h.values
                     .insert_with(a[1].clone(), new.clone(), self.collection_limits);
                 self.store_hash(key, h, &a[1..2]);

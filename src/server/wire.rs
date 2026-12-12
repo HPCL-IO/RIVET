@@ -415,7 +415,10 @@ commands!(
     Sync,
     Substr,
     Touch,
-    Swapdb
+    Swapdb,
+    Move,
+    Pfdebug,
+    Pfselftest
 );
 #[derive(Clone, Debug)]
 pub struct Request {

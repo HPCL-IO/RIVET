@@ -55,7 +55,7 @@ impl Db {
                 } else if eq(opt, b"ENTRIESREAD") {
                     let n = integer(opts.next().ok_or(SYNTAX)?)?;
                     if n < -1 {
-                        return Err(SYNTAX);
+                        return Err("ERR value for ENTRIESREAD must be positive or -1");
                     }
                     read = Some((n >= 0).then_some(n));
                 } else {

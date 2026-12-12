@@ -380,6 +380,14 @@ impl Engine {
             ]),
             Auth => self.authenticate(s, a),
             Acl => self.acl_command(s, a).unwrap_or_else(Reply::Error),
+            Pfdebug | Pfselftest => {
+                if !self.debug_enabled || self.tenant_rate.is_some() || self.cluster.is_some() {
+                    return Reply::error("ERR HyperLogLog diagnostics not allowed");
+                }
+                self.dbs[s.db]
+                    .hll_diagnostics(r.op, a, now)
+                    .unwrap_or_else(Reply::error)
+            }
             Debug => self
                 .debug_command(s.db, a, now)
                 .unwrap_or_else(Reply::error),
@@ -516,6 +524,30 @@ impl Engine {
                     ),
                     (Reply::text("modules"), Reply::Array(vec![])),
                 ])
+            }
+            Move => {
+                if self.cluster.is_some() {
+                    return Reply::error("ERR MOVE is not allowed in cluster mode");
+                }
+                let dst = match integer(&a[1]) {
+                    Ok(n) if (0..16).contains(&n) => n as usize,
+                    Ok(_) => return Reply::error("ERR DB index is out of range"),
+                    Err(err) => return Reply::error(err),
+                };
+                if dst == s.db {
+                    return Reply::error("ERR source and destination objects are the same");
+                }
+                let Some(mut value) = self.dbs[s.db].copy_value(&a[0], now) else {
+                    return Reply::Int(0);
+                };
+                if let db::Object::Series(series) = &mut value.0 {
+                    series.drop_links();
+                }
+                let reply = self.dbs[dst].paste_value(&a[0], value, false, now);
+                if reply == Reply::Int(1) {
+                    self.dbs[s.db].remove_moved(&a[0]);
+                }
+                reply
             }
             Copy => {
                 let (db, replace) = match db::data_commands::copy_options(&a[2..]) {
@@ -989,6 +1021,7 @@ impl Engine {
                 op,
                 Op::Exec
                     | Op::Copy
+                    | Op::Move
                     | Op::Rvcas
                     | Op::Swapdb
                     | Op::Fcall
@@ -1149,7 +1182,8 @@ fn bounds(op: Op) -> (usize, usize) {
     match op {
         Cluster | Rvcluster => (1, any),
         Asking | Readonly | Readwrite => (0, 0),
-        Swapdb => (2, 2),
+        Move | Pfdebug | Swapdb => (2, 2),
+        Pfselftest => (0, 0),
         Ping => (0, 1),
         Spop | Srandmember => (1, 2),
         Hrandfield => (1, 3),

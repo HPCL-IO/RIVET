@@ -342,12 +342,11 @@ impl Db {
                 Ok(Reply::Int(removed))
             }
             Xsetid => {
-                if existing.is_none() {
-                    return Err("ERR no such key");
-                }
                 let id = Id::parse(&a[1], 0)?;
                 if id < s.max_deleted {
-                    return Err("ERR invalid stream metadata");
+                    return Err(
+                        "ERR stream ID or entries added is smaller than the stored metadata",
+                    );
                 }
                 let mut opts = a[2..].chunks_exact(2);
                 if !opts.remainder().is_empty() {
@@ -356,6 +355,9 @@ impl Db {
                 for pair in &mut opts {
                     if eq(&pair[0], b"ENTRIESADDED") {
                         s.added = integer(&pair[1])?;
+                        if s.added < 0 {
+                            return Err("ERR entries_added must be positive");
+                        }
                     } else if eq(&pair[0], b"MAXDELETEDID") {
                         let deleted = Id::parse(&pair[1], 0)?;
                         if deleted != ZERO {
@@ -365,11 +367,16 @@ impl Db {
                         return Err(SYNTAX);
                     }
                 }
+                if existing.is_none() {
+                    return Err("ERR no such key");
+                }
                 if s.entries.get_max().is_some_and(|(last, _)| *last > id)
                     || s.max_deleted > id
                     || s.added < s.entries.len() as i64
                 {
-                    return Err("ERR invalid stream metadata");
+                    return Err(
+                        "ERR stream ID or entries added is smaller than the stored metadata",
+                    );
                 }
                 s.last = id;
                 self.write_stream(key, s);

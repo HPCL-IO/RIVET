@@ -56,7 +56,7 @@ impl Engine {
             if s.db != db
                 || matches!(
                     cmd.op,
-                    Select | Swapdb | Flushall | Copy | Eval | Evalsha | Fcall | Rvcas
+                    Select | Swapdb | Flushall | Copy | Move | Eval | Evalsha | Fcall | Rvcas
                 )
             {
                 safe = false;
