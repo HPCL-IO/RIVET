@@ -131,3 +131,67 @@ Each load thread served 32 connections. Throughput and p99 are medians across si
 RC3 processed 114,220 SET/s. Its margin against Redis, the fastest peer at 133,244/s, was -14.3%. The minimal epoll loop differed from RC3 by +16.7%.
 
 RC3 processed 133,244 GET/s. Its margin against Redis, the fastest peer at 133,244/s, was +0.0%. The minimal epoll loop differed from RC3 by +0.0%.
+
+## P16, 8 connections, 4,000,000 requests per command
+
+Each load thread served 2 connections. Throughput and p99 are medians across six rounds. [Complete raw sample](../results/ryzen-7945hx/threaded-c8-deep-long.json)
+
+| Server | SET/s [min–max] | SET p99 (ms) | GET/s [min–max] | GET p99 (ms) |
+|---|---:|---:|---:|---:|
+| RC3 | 571,184 [551,420–571,265] | 0.339 | 680,811 [666,334–695,410] | 0.271 |
+| Minimal epoll/C ABI | 561,299 [551,496–571,184] | 0.339 | 711,143 [695,289–761,615] | 0.259 |
+| Redis | 484,614 [470,367–499,750] | 0.447 | 561,340 [551,420–571,184] | 0.383 |
+| Valkey | 477,463 [456,882–499,750] | 0.459 | 551,458 [551,420–571,184] | 0.399 |
+| Dragonfly | 376,257 [355,240–389,978] | 0.707 | 415,352 [399,680–432,199] | 0.643 |
+| Redis 100 Hz | 484,584 [470,312–499,688] | 0.443 | 561,340 [551,420–571,184] | 0.383 |
+
+| Server | Operation | Server user/system CPU | Client user/system CPU | Server voluntary/involuntary switches per 1k | Client voluntary/involuntary switches per 1k |
+|---|---|---:|---:|---:|---:|
+| RC3 | SET | 51%/47% | 21%/78% | 0.00/0.00 | 55.08/0.00 |
+| RC3 | GET | 54%/43% | 22%/79% | 0.00/0.00 | 44.90/0.00 |
+| Minimal epoll/C ABI | SET | 29%/68% | 21%/78% | 0.00/0.00 | 55.51/0.00 |
+| Minimal epoll/C ABI | GET | 30%/67% | 22%/81% | 0.00/0.00 | 45.32/0.00 |
+| Redis | SET | 33%/35% | 16%/61% | 13.82/0.00 | 51.15/0.00 |
+| Redis | GET | 30%/29% | 18%/63% | 14.55/0.00 | 45.95/0.00 |
+| Valkey | SET | 36%/35% | 16%/60% | 12.65/0.00 | 50.29/0.00 |
+| Valkey | GET | 33%/28% | 17%/60% | 14.15/0.00 | 47.23/0.00 |
+| Dragonfly | SET | 58%/25% | 13%/48% | 7.00/0.00 | 49.56/0.00 |
+| Dragonfly | GET | 56%/24% | 13%/46% | 7.74/0.00 | 47.17/0.00 |
+| Redis 100 Hz | SET | 34%/35% | 16%/64% | 13.65/0.00 | 50.96/0.00 |
+| Redis 100 Hz | GET | 28%/30% | 18%/61% | 14.49/0.00 | 46.05/0.00 |
+
+RC3 processed 571,184 SET/s. Its margin against Redis, the fastest peer at 484,614/s, was +17.9%. The minimal epoll loop differed from RC3 by -1.7%.
+
+RC3 processed 680,811 GET/s. Its margin against Redis, the fastest peer at 561,340/s, was +21.3%. The minimal epoll loop differed from RC3 by +4.5%.
+
+## P64, 8 connections, 4,000,000 requests per command
+
+Each load thread served 2 connections. Throughput and p99 are medians across six rounds. [Complete raw sample](../results/ryzen-7945hx/threaded-c8-deep-long.json)
+
+| Server | SET/s [min–max] | SET p99 (ms) | GET/s [min–max] | GET p99 (ms) |
+|---|---:|---:|---:|---:|
+| RC3 | 1,453,224 [1,332,445–1,453,488] | 0.451 | 1,599,041 [1,598,721–1,776,199] | 0.451 |
+| Minimal epoll/C ABI | 1,526,105 [1,453,488–1,598,721] | 0.459 | 1,687,460 [1,453,488–1,776,988] | 0.459 |
+| Redis | 1,229,634 [1,229,256–1,230,012] | 0.735 | 1,332,001 [1,230,012–1,453,488] | 0.659 |
+| Valkey | 1,141,878 [1,141,552–1,229,634] | 0.831 | 1,230,012 [1,229,634–1,332,445] | 0.727 |
+| Dragonfly | 694,384 [665,336–725,821] | 1.495 | 841,220 [841,043–887,705] | 1.079 |
+| Redis 100 Hz | 1,229,634 [1,229,256–1,229,634] | 0.747 | 1,332,001 [1,229,256–1,332,445] | 0.667 |
+
+| Server | Operation | Server user/system CPU | Client user/system CPU | Server voluntary/involuntary switches per 1k | Client voluntary/involuntary switches per 1k |
+|---|---|---:|---:|---:|---:|
+| RC3 | SET | 51%/43% | 35%/87% | 0.00/0.00 | 19.20/0.00 |
+| RC3 | GET | 54%/41% | 37%/88% | 0.00/0.00 | 19.22/0.00 |
+| Minimal epoll/C ABI | SET | 35%/63% | 35%/80% | 0.00/0.00 | 18.71/0.00 |
+| Minimal epoll/C ABI | GET | 33%/62% | 37%/91% | 0.00/0.00 | 18.22/0.00 |
+| Redis | SET | 62%/23% | 24%/54% | 1.77/0.00 | 13.99/0.00 |
+| Redis | GET | 50%/26% | 26%/70% | 2.72/0.00 | 18.39/0.00 |
+| Valkey | SET | 64%/21% | 24%/54% | 1.55/0.00 | 14.10/0.00 |
+| Valkey | GET | 54%/26% | 25%/68% | 2.32/0.00 | 18.61/0.00 |
+| Dragonfly | SET | 77%/11% | 14%/27% | 0.87/0.00 | 11.84/0.00 |
+| Dragonfly | GET | 74%/21% | 19%/49% | 0.28/0.00 | 23.55/0.00 |
+| Redis 100 Hz | SET | 59%/26% | 24%/52% | 1.87/0.00 | 14.19/0.00 |
+| Redis 100 Hz | GET | 48%/27% | 26%/71% | 2.75/0.00 | 19.20/0.00 |
+
+RC3 processed 1,453,224 SET/s. Its margin against Redis, the fastest peer at 1,229,634/s, was +18.2%. The minimal epoll loop differed from RC3 by +5.0%.
+
+RC3 processed 1,599,041 GET/s. Its margin against Redis, the fastest peer at 1,332,001/s, was +20.0%. The minimal epoll loop differed from RC3 by +5.5%.
