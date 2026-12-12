@@ -38,7 +38,9 @@ xz -dc tools/pgo/profiles/deee0a3e/training.profdata.xz > "$work/training.profda
 (cd "$work" && echo 'a7aa61792a6b87668f1c41d9ab20d368fe46c541540bacbe26d0e4e7e5be086f  training.profdata' | sha256sum -c -)
 ```
 
-## Frozen Linux release profile
+Two RC3 profile-use builds with the frozen profile produced server SHA-256 `bd5f8f18a7006bc0029dce3494394c5d169df9ac3d3475dcc004d4949d0cebb1`. Use the common container recipe below with the RC3 work directory.
+
+## Frozen RC2 profile
 
 The 0.3.0-rc.2 Linux server uses application source `2d200d0df980135115d359fa52bd1428d17e40a6` and the profile under [profiles/2d200d0](profiles/2d200d0/). The archive expands to 5,522,368 bytes. Its 18,442 function records cover 210,770 counter blocks. [training.json](profiles/2d200d0/training.json) records the command counts for each protocol.
 
@@ -48,7 +50,9 @@ xz -dc tools/pgo/profiles/2d200d0/training.profdata.xz > "$work/training.profdat
 (cd "$work" && echo '4b760c9e13781ac01e1a76b96fda6c987ba333cd78b240e9eccc65777512305f  training.profdata' | sha256sum -c -)
 ```
 
-The release used the official Rust 1.96.1 slim Debian trixie image on amd64. Two independent profile-use builds on disposable overlays of the standard static dependency cache produced byte-identical executables. The following build maps the checkout, output, target and compiler wrapper to the release paths. Cargo uses a fresh target directory inside the disposable container. A warm dependency cache with matching flags can also be mounted at `/target`.
+## Build from a frozen profile
+
+Both releases used the official Rust 1.96.1 slim Debian trixie image on amd64. Select the work directory and source revision for one profile above. The following build maps the checkout, output, target and compiler wrapper to the release paths. Cargo uses a fresh target directory inside the disposable container. A warm dependency cache with matching flags can also be mounted at `/target`.
 
 ```sh
 builder=docker.io/library/rust@sha256:d8f0d5c09580253ecdd6d6894ff112b2b760683ff2a74585e5189f2578728ce4
@@ -58,5 +62,10 @@ podman run --rm --platform linux/amd64 -v "$PWD:/src:ro" -v "$work:/work" \
     "$builder" sh -ec 'cp /src/tools/pgo/rustc.sh "$RUSTC_WORKSPACE_WRAPPER"
         chmod +x "$RUSTC_WORKSPACE_WRAPPER"
         sh /src/tools/pgo/build.sh use /work'
-(cd "$work" && echo '8cf78ee1a9be8ea66930c1bf2a257a39c864c54b00008e4fb8467f71ee6dd03b  rivet-server-use' | sha256sum -c -)
+case $(sha256sum "$work/training.profdata" | cut -d' ' -f1) in
+    a7aa61792a6b87668f1c41d9ab20d368fe46c541540bacbe26d0e4e7e5be086f) expected=bd5f8f18a7006bc0029dce3494394c5d169df9ac3d3475dcc004d4949d0cebb1 ;;
+    4b760c9e13781ac01e1a76b96fda6c987ba333cd78b240e9eccc65777512305f) expected=8cf78ee1a9be8ea66930c1bf2a257a39c864c54b00008e4fb8467f71ee6dd03b ;;
+    *) echo 'Unknown release profile' >&2; exit 1 ;;
+esac
+(cd "$work" && echo "$expected  rivet-server-use" | sha256sum -c -)
 ```

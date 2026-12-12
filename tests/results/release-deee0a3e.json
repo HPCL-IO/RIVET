@@ -1,0 +1,87 @@
+{
+  "version": "0.3.0-rc.3",
+  "source_revision": "deee0a3e6ac68662a7073d16a6fcc8ab786e86ee",
+  "windows": {
+    "target": "x86_64-pc-windows-msvc",
+    "server_sha256": "2c09087ecc37547dff203d9126e70ae5fb072cf410256d910ce37a1b64a9d767",
+    "artifacts_sha256": {
+      "rivet-server.exe": "2c09087ecc37547dff203d9126e70ae5fb072cf410256d910ce37a1b64a9d767",
+      "rivet-cli.exe": "76a0bf1a0f9e20324e70f965b6fa95f3123525a7ba1dbbb6b20eb74f3ca7c61e",
+      "rivet_c.lib": "06cfc52d1e0fc28f216fd7a1c2ad4644df5a379c0afd514832ea3abc1b9bc069"
+    },
+    "matching_builds": 2,
+    "rust_tests_passed": 52,
+    "clippy_all_features_all_targets": "pass",
+    "server_build": "MSVC static CRT, reproducible link",
+    "integration_passed": [
+      "admin",
+      "journal",
+      "transactions",
+      "cluster",
+      "memory",
+      "tenants",
+      "events",
+      "elements",
+      "functions",
+      "acl",
+      "triggers",
+      "wasm",
+      "network",
+      "tls",
+      "tier",
+      "replication",
+      "regions",
+      "gateway",
+      "memcached",
+      "tracking",
+      "observability",
+      "cdc",
+      "bindings",
+      "resp",
+      "extensions"
+    ],
+    "service_lifecycle": "windows-service-rc3.json"
+  },
+  "linux": {
+    "target": "x86_64-unknown-linux-gnu",
+    "server_sha256": "bd5f8f18a7006bc0029dce3494394c5d169df9ac3d3475dcc004d4949d0cebb1",
+    "artifacts_sha256": {
+      "rivet-server": "bd5f8f18a7006bc0029dce3494394c5d169df9ac3d3475dcc004d4949d0cebb1",
+      "rivet-cli": "04fb8e4cd935a3506f3aedc4fac0c21ed88b7acb1144fb47bdb551464af9b900",
+      "librivet_c.a": "9ded9060a530d9a98d4e87c455c71d3984e75a5fbfe2aa08963dae3f9b4c2e9b"
+    },
+    "matching_builds": 2,
+    "rust_tests_passed": 52,
+    "clippy_all_features_all_targets": "pass",
+    "server_build": "static PIE, profile-guided",
+    "shipping_server_integration_passed": [
+      "journal",
+      "transactions",
+      "tracking",
+      "admin",
+      "memory",
+      "network",
+      "elements",
+      "tls"
+    ],
+    "redis_reference_suites_passed": [
+      "data",
+      "sorted",
+      "sorted_encoding",
+      "field_expiry",
+      "streams",
+      "tracking",
+      "functions",
+      "resp",
+      "json",
+      "vectors",
+      "series",
+      "search",
+      "probabilistic"
+    ],
+    "redis_reference_versions": [
+      "8.0.4",
+      "8.10.5"
+    ]
+  }
+}

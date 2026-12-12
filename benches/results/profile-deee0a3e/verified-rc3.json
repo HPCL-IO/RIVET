@@ -1,0 +1,51 @@
+[
+  {
+    "server_sha256": "bd5f8f18a7006bc0029dce3494394c5d169df9ac3d3475dcc004d4949d0cebb1",
+    "samples": [
+      {
+        "value_bytes": 256,
+        "verified_keys": 65536,
+        "VmHWM": 52531200,
+        "VmRSS": 52531200,
+        "RssAnon": 43851776,
+        "VmSwap": 0,
+        "Rss": 52531200,
+        "Pss": 52527104,
+        "Private_Dirty": 52527104
+      },
+      {
+        "value_bytes": 256,
+        "verified_keys": 65536,
+        "VmHWM": 54231040,
+        "VmRSS": 54231040,
+        "RssAnon": 45551616,
+        "VmSwap": 0,
+        "Rss": 54231040,
+        "Pss": 54226944,
+        "Private_Dirty": 54226944
+      },
+      {
+        "value_bytes": 32,
+        "verified_keys": 65536,
+        "VmHWM": 54231040,
+        "VmRSS": 54231040,
+        "RssAnon": 45551616,
+        "VmSwap": 0,
+        "Rss": 54231040,
+        "Pss": 54226944,
+        "Private_Dirty": 54226944
+      },
+      {
+        "value_bytes": 256,
+        "verified_keys": 65536,
+        "VmHWM": 54231040,
+        "VmRSS": 54231040,
+        "RssAnon": 45551616,
+        "VmSwap": 0,
+        "Rss": 54231040,
+        "Pss": 54226944,
+        "Private_Dirty": 54226944
+      }
+    ]
+  }
+]

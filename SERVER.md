@@ -382,6 +382,12 @@ When the process is pinned to a single CPU or has `TOKIO_WORKER_THREADS=1`, the 
 
 ## Benchmarks
 
+### Dedicated and default Linux workers
+
+The RC3 Linux release ran on a Ryzen 9 7945HX with one guest CPU per server and a separate CPU for the stock client. In six balanced rounds the dedicated worker led the strongest tested peer by 16.1–34.9% across the six command and pipeline combinations. At depth 16 it served 547,345 SET/s and 662,971 GET/s. Median p99 was 0.339 ms for SET and 0.287 ms for GET. Pipeline latency here measures time to the first readable response.
+
+A separate two-round comparison at depth 16 measured 507,644 SET/s and 570,353 GET/s with default settings. The dedicated profile consumed a full CPU under sustained load. Across six quiet intervals it used 0.03 CPU seconds during 18.02 seconds of wall time. [Dedicated and default measurements](benches/RYZEN_RC3.md) · [Storage, compiler and network trials](benches/RESP_RYZEN.md)
+
 ### Windows wire protocols
 
 A single pinned TCP client compared the RC1 and RC2 Windows x64 executables on an Intel Core i9-10900KF. Each server used one Tokio worker on logical CPU 0. The client ran on CPU 2, rotated RESP2 and RVT/1, and verified every reply. The 1,024 keys were warm and the values were 64 bytes. Each server ran twice, in release order RC1, RC2, RC2, RC1. The table gives the median of the two per-process medians, each based on five passes. Latency covers a complete batch round trip. [Windows measurements and binary hashes](benches/results/windows-wire-2d200d0.json)

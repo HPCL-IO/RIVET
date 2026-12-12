@@ -4,7 +4,7 @@ import gzip
 import hashlib
 import io
 import json
-import os
+import shutil
 from pathlib import Path
 import struct
 import subprocess
@@ -217,11 +217,10 @@ def main():
     prefix = "rivet-" + version
     a.out.mkdir(parents=True, exist_ok=True)
     docs = {name: data for name, data in sources.items()
-            if name in ("LICENSE", "tests/bindings/c_api.c")
-            or (name.startswith("benches/") and name.endswith(".md"))
+            if name in ("LICENSE", "tests/bindings/c_api.c", "tests/verify_windows_service.ps1")
             or ("/" not in name and name.endswith(".md"))
             or name.startswith((".github/assets/", "deploy/", "gateway/", "ha/", "bindings/", "tools/",
-                                "benches/results/", "tests/results/"))}
+                                "benches/", "tests/results/"))}
     for name in ("rivet.container", "rivet-data.volume"):
         docs[name] = sources["deploy/" + name]
     docs["THIRD-PARTY-NOTICES.txt"] = notices()
@@ -250,7 +249,15 @@ def main():
         sums = prefix + "-SHA256SUMS"
         (stage / sums).write_text("".join(f"{sha((stage / n).read_bytes())}  {n}\n" for n in names), encoding="ascii", newline="\n")
         for name in [*names, sums]:
-            os.replace(stage / name, a.out / name)
+            target = a.out / name
+            if target.exists():
+                verify(sha(target.read_bytes()) == sha((stage / name).read_bytes()),
+                       f"refusing to replace a different release file: {target}")
+        for name in [*names, sums]:
+            target = a.out / name
+            if not target.exists():
+                with (stage / name).open('rb') as source, target.open('xb') as output:
+                    shutil.copyfileobj(source, output)
 
 
 def package_linux(stage, prefix, version, revision, linux, docs, executable):

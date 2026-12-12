@@ -131,17 +131,15 @@ The same table is available in-process through the [embedded library](LIBRARY.md
 
 ## Performance
 
-The packaged RC2 Linux server processed **474,834 SET/s and 776,398 GET/s** in the primary standalone benchmark. That is 2.32× and 2.78× RC1 on the same host. The five servers used eight RESP connections, a pipeline depth of 16, 1,024 warm keys and 64-byte values in memory. The table gives median requests per second across five rotating rounds, each with one million requests per operation.
+The RC3 Linux server led all six measured workloads on a Ryzen 9 7945HX under WSL2. Each server used one CPU and the stock Redis Benchmark client used a separate CPU. The test used eight RESP connections and six balanced rounds. Each cell compares the median rate with the fastest tested Redis 8.10.5, Valkey 9.0.1 or Dragonfly 1.34.1 configuration for that operation.
 
-| Server | SET/s | GET/s |
-| --- | ---: | ---: |
-| RIVET 0.3.0-rc.2 | 474,834 | 776,398 |
-| RIVET 0.3.0-rc.1 | 204,834 | 278,784 |
-| Redis 8.10.5 | 921,659 | 919,963 |
-| Valkey 9.0.1 | 698,812 | 795,545 |
-| Dragonfly 1.34.1 | 394,477 | 427,168 |
+| Pipeline depth | SET/s | Lead | GET/s | Lead |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 44,214 | +18.3% | 44,307 | +22.2% |
+| 16 | 547,345 | +16.1% | 662,971 | +34.9% |
+| 64 | 1,490,423 | +19.4% | 1,579,873 | +17.4% |
 
-RC2 led Dragonfly on both operations in this workload. Redis and Valkey had higher medians. The server and client ran on separate physical cores of an Intel Core i9-10900KF under WSL2. [Workloads, latency and raw runs](benches/RESP_PERFORMANCE.md) · [CPU profiles](benches/PROFILING.md) · [Windows RESP2 and RVT/1 comparison](SERVER.md#benchmarks)
+RC3 used a dedicated worker with a bounded 300 µs poll interval. It consumed 98–100% of one core during these runs. Polling defaults to zero. Depth one used 65,536 keys and 256-byte values. Deeper pipelines used 1,024 keys and 64-byte values. [All rates, p99, defaults and raw runs](benches/RYZEN_RC3.md) · [CPU profiles](benches/PROFILING.md) · [Earlier Intel results](benches/RESP_PERFORMANCE.md) · [Windows protocols](SERVER.md#benchmarks)
 
 ## Server capabilities in this checkout
 

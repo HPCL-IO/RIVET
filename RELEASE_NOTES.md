@@ -6,13 +6,15 @@ A dedicated single-threaded server can poll for more network work after two clos
 
 Four matched runs on the 65,536-key Ryzen workload reduced peak RSS from 108.20 to 51.72 MiB after the short-value change. The corresponding 1,024-key workloads used roughly 2 MiB more at their peak. A separate 65,536-key workload verified the complete contents of 1,048,576 changing-value writes. [Memory and throughput samples](benches/RESP_RYZEN.md#reusing-short-value-buffers)
 
-## Earlier release candidate
+On the Ryzen 9 7945HX, RC3 led the strongest of the tested Redis, Valkey and Dragonfly configurations by 16.1–34.9% across six SET and GET workloads. At depth 64 it processed 1,490,423 SET/s and 1,579,873 GET/s. Two of the six median margins exceeded 20%. [Six-round comparison and default settings](benches/RYZEN_RC3.md)
 
-### RIVET 0.3.0-rc.2
+The two builds of each target matched byte for byte across the server, CLI and C library. The Linux release matched 19,328 data replies across two Redis versions. The Redis 8.0.4 Tcl runner recorded 582 matches among 2,288 reference passes in its 93-unit external selection. [Test scope and results](VERIFICATION.md)
+
+## Changes included from RC2
 
 This release candidate extends the embedded library, network server and deployment tools. The [server guide](SERVER.md) lists commands and configuration. The [verification report](VERIFICATION.md) records reference versions, upstream pass rates and measured workloads.
 
-## Performance changes
+### RC2 performance changes
 
 - RESP and RVT/1 decoders resolve command names through an indexed lookup and parse argument bounds before transferring the input frame. Empty arguments release their reference to the receive allocation.
 - Standalone clients can execute up to 32 ready data commands under one engine lock. They still authorize and complete each command in order. Large and aggregate replies are encoded after the lock is released.
@@ -50,4 +52,4 @@ In the primary Linux workload, RC2 processed 2.32× as many SET and 2.78× as ma
 
 ## External verification and publication
 
-The Windows RC2 executable passed an elevated SCM lifecycle test on a second physical host. It served RESP and RVT/1 as LocalService, recovered the acknowledged value after Restart-Service, reached Stopped and was removed from SCM. [Lifecycle check](tests/verify_windows_service.ps1) and [observed result](tests/results/windows-service-rc2.json). The local candidate and its verification report can be distributed independently of the previously published v0.2.0 release.
+The Windows RC2 and RC3 executables each passed an elevated SCM lifecycle test on a second physical host. Each served RESP and RVT/1 as LocalService, recovered the acknowledged value after Restart-Service, reached Stopped and was removed from SCM. [Lifecycle check](tests/verify_windows_service.ps1) · [RC3 result](tests/results/windows-service-rc3.json) · [RC2 result](tests/results/windows-service-rc2.json). The local candidate and its verification report can be distributed independently of the previously published v0.2.0 release.

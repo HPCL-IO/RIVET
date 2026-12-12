@@ -170,7 +170,18 @@ def oci(archive, linux, revision, version, temporary, podman):
         smoke([podman,"exec",name,"/usr/bin/rivet-cli"],lambda: True)
 
 
-def verify(directory, podman, compiler):
+def check_measured_artifacts(report, version, windows, linux):
+    check(report["version"] == version, "measurement version mismatch")
+    for system, files in (("windows", windows), ("linux", linux)):
+        measured = report[system]
+        actual = {Path(name).name: digest(data) for name, data in files.items()}
+        check(measured["artifacts_sha256"] == actual, f"{system} build differs from measured artifacts")
+        server = "rivet-server.exe" if system == "windows" else "rivet-server"
+        check(measured["server_sha256"] == actual[server], f"{system} measured server mismatch")
+    print("Matched both servers, both CLIs and both static libraries to the release measurements")
+
+
+def verify(directory, podman, compiler, measurements=None):
     host_x64 = platform.machine().lower() in ("x86_64", "amd64")
     if compiler:
         check(host_x64 and platform.system() in ("Windows", "Linux"), "--cc requires an x64 Windows or Linux host")
@@ -189,6 +200,9 @@ def verify(directory, podman, compiler):
     source = directory/(prefix+"-source.zip")
     revision = source_revision(source)
     with zipfile.ZipFile(source) as archive:
+        if measurements:
+            check(Path(measurements).name == measurements and measurements.endswith(".json"), "expected the measurement report filename")
+            report = json.loads(archive.read("rivet/tests/results/" + measurements))
         c_files = {name:archive.read("rivet/" + name) for name in ("bindings/c/rivet.h", "tests/bindings/c_api.c")}
         performance_files = set()
         if "rivet/tools/pgo/build.sh" in archive.namelist():
@@ -215,6 +229,10 @@ def verify(directory, podman, compiler):
         linux_sdk = {name:archive.extractfile(name).read() for name in (*c_files, "lib/librivet_c.a")}
     for name, data in c_files.items():
         check(windows_sdk[name] == linux_sdk[name] == data, f"packaged C source mismatch: {name}")
+    if measurements:
+        check_measured_artifacts(report, version,
+                                 windows | {"rivet_c.lib": windows_sdk["lib/rivet_c.lib"]},
+                                 linux | {"librivet_c.a": linux_sdk["lib/librivet_c.a"]})
     with tempfile.TemporaryDirectory() as folder:
         temporary = Path(folder)
         if host_x64:
@@ -235,5 +253,6 @@ if __name__ == "__main__":
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--podman", help="also launch the scratch image using this Podman executable")
     p.add_argument("--cc", help="compile and run the packaged C test using the host x64 MSVC or Linux C compiler")
+    p.add_argument("--measurements", help="compare the six native artifacts with a report in tests/results")
     args = p.parse_args()
-    verify(args.out, args.podman, args.cc)
+    verify(args.out, args.podman, args.cc, args.measurements)
