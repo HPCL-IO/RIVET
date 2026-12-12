@@ -9,7 +9,23 @@ pub(super) fn data_command(op: Op) -> bool {
     super::read_only(op)
         || matches!(
             op,
-            Set | Setnx
+            Jsonset
+                | Jsonmset
+                | Jsonmerge
+                | Jsondel
+                | Jsonforget
+                | Jsonclear
+                | Jsonnumincrby
+                | Jsonnummultby
+                | Jsonnumpowby
+                | Jsontoggle
+                | Jsonstrappend
+                | Jsonarrappend
+                | Jsonarrinsert
+                | Jsonarrpop
+                | Jsonarrtrim
+                | Set
+                | Setnx
                 | Setex
                 | Psetex
                 | Mset

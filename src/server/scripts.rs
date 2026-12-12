@@ -417,6 +417,9 @@ pub(super) fn run(mut call: Call<'_>, source: &[u8]) -> mlua::Result<Reply> {
 }
 fn to_lua(lua: &Lua, r: Reply, resp3: bool) -> mlua::Result<Value> {
     Ok(match r {
+        Reply::Protocol(two, three) => {
+            return to_lua(lua, if resp3 { *three } else { *two }, resp3);
+        }
         Reply::Null | Reply::NullArray => {
             if resp3 {
                 Value::Nil

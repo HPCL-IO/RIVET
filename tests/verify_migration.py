@@ -39,6 +39,14 @@ def main():
         source.xgroup_createconsumer("activity", "workers", "idle")
         source.pexpireat("activity", source.pexpiretime("absolute-ttl"))
         field_time = source.pexpiretime("absolute-ttl") - 10_000
+        try:
+            source.execute_command("JSON.GET", "json-document")
+            json_supported = True
+        except redis.ResponseError:
+            json_supported = False
+        if json_supported:
+            source.execute_command("JSON.SET", "json-document", "$", '{"a":[1,2.5,null],"s":"two"}')
+            source.pexpireat("json-document",field_time)
         hfe = tuple(map(int, source.info("server")["redis_version"].split(".")[:2])) >= (7, 4)
         if hfe:
             source.hset("field-times", mapping={b"keep": b"v", b"clock\xff": b"\x00"})
@@ -46,6 +54,9 @@ def main():
         assert copy(source, target) > 0
         assert copy(source, target) == 0
         assert copy(target, rollback) > 0
+        if json_supported:
+            assert rollback.execute_command("JSON.GET", "json-document") == source.execute_command("JSON.GET", "json-document")
+            assert rollback.pexpiretime("json-document") == field_time
         assert rollback.lrange(b"ordered", 0, -1) == [b"a", b"\x00\xff", b"a"]
         assert rollback.zrange(b"ranks", 0, -1, withscores=True) == [(b"\xff", 1e-10), (b"a", 3.5), (b"b", 3.5)]
         assert rollback.pexpiretime(b"ranks") == source.pexpiretime(b"ranks")
