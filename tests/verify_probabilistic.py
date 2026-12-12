@@ -78,6 +78,19 @@ def main():
                 local.delete(key)
                 with connection(ref) as oracle,connection(redis.Redis(port=rp,db=args.db,protocol=protocol)) as actual:
                     n+=bloom(actual,oracle,key)
+                    m=key+b":cms"
+                    n+=countmin(actual,oracle,m)
+                    assert local.restore(m,60000,ref.dump(m),replace=True)
+                    assert ref.restore(m,60000,local.dump(m),replace=True)
+                    assert actual("CMS.QUERY",m,"a","b")==oracle("CMS.QUERY",m,"a","b")
+                    src=SeriesDatabase(redis.Redis(port=args.reference_port,db=args.db,protocol=2),m)
+                    dst=SeriesDatabase(local,m)
+                    local.delete(m)
+                    assert copy(src,dst)==1
+                    ref.delete(m)
+                    assert copy(dst,src)==1
+                    local.delete(m)
+                    ref.delete(m)
                     assert local.restore(key,60000,ref.dump(key),replace=True)
                     assert actual("BF.SCANDUMP",key,0)==oracle("BF.SCANDUMP",key,0)
                     assert ref.restore(key,60000,local.dump(key),replace=True)
@@ -96,6 +109,36 @@ def main():
             assert local.execute_command("BF.EXISTS",key,"persisted")
             assert local.pttl(key)>0
     print(f"{n} probabilistic command replies matched. Both object transfers and restart passed.")
+
+
+def countmin(actual,oracle,key):
+    n=0
+    def check(*args):
+        nonlocal n
+        got,want=normalize(actual(*args)),normalize(oracle(*args))
+        assert got==want,(args,got,want)
+        n+=1
+    dest=key+b":dest"
+    check("DEL",key,dest)
+    for name in [key,dest]:
+        check("CMS.INITBYPROB",name,.4,.25)
+    check("CMS.INFO",key)
+    rng=random.Random(92)
+    items=[str(i) for i in range(24)]+["a","b"]
+    for _ in range(40):
+        check("CMS.INCRBY",key,rng.choice(items),rng.randint(1,3),rng.choice(items),rng.randint(0,4))
+        check("CMS.QUERY",key,*items)
+    check("CMS.INCRBY",key,"a",-1)
+    check("CMS.MERGE",dest,2,key,dest,"WEIGHTS",2,3)
+    check("CMS.QUERY",dest,*items)
+    check("CMS.MERGE",dest,2,dest,key,"WEIGHTS",1,-1)
+    check("CMS.QUERY",dest,*items)
+    check("CMS.MERGE",dest,1,key,"WEIGHTS",-1)
+    check("CMS.INFO",dest)
+    check("CMS.INCRBY",dest,"a",4294967295)
+    check("CMS.QUERY",dest,*items)
+    check("DEL",dest)
+    return n
 
 
 if __name__=="__main__":

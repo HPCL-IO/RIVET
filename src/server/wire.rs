@@ -315,7 +315,13 @@ commands!(
     Bfcard = "BF.CARD",
     Bfinfo = "BF.INFO",
     Bfscandump = "BF.SCANDUMP",
-    Bfloadchunk = "BF.LOADCHUNK"
+    Bfloadchunk = "BF.LOADCHUNK",
+    Cmsinitbydim = "CMS.INITBYDIM",
+    Cmsinitbyprob = "CMS.INITBYPROB",
+    Cmsincrby = "CMS.INCRBY",
+    Cmsquery = "CMS.QUERY",
+    Cmsmerge = "CMS.MERGE",
+    Cmsinfo = "CMS.INFO"
 );
 #[derive(Clone, Debug)]
 pub struct Request {

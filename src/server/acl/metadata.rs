@@ -2,6 +2,8 @@ use super::keys::{Access, Begin, Find};
 
 pub(super) fn categories(name: &str) -> &'static [&'static str] {
     match name {
+        "cms.info" | "cms.query" => &["cms", "read"],
+        n if n.starts_with("cms.") => &["cms", "write"],
         "bf.exists" | "bf.mexists" | "bf.card" | "bf.info" | "bf.scandump" => &["bloom", "read"],
         n if n.starts_with("bf.") => &["bloom", "write"],
         "ts.get" | "ts.range" | "ts.revrange" | "ts.info" | "ts.queryindex" | "ts.mget"
@@ -182,6 +184,12 @@ pub(super) fn specs(name: &str) -> &'static [(Begin, Find, Access)] {
     use Find::*;
     match name {
         "ts.madd" => &[(Index(1), Range(-1, 3, 0), Write)],
+        "cms.info" | "cms.query" => &[(Index(1), Range(0, 1, 0), Read)],
+        "cms.merge" => &[
+            (Index(1), Range(0, 1, 0), Write),
+            (Index(2), Count(0, 1, 1), Read),
+        ],
+        n if n.starts_with("cms.") => &[(Index(1), Range(0, 1, 0), Write)],
         "bf.exists" | "bf.mexists" | "bf.card" | "bf.info" | "bf.scandump" => {
             &[(Index(1), Range(0, 1, 0), Read)]
         }
@@ -405,6 +413,12 @@ pub(super) const NAMES: &[&str] = &[
     "client|trackinginfo",
     "client|unblock",
     "client|unpause",
+    "cms.incrby",
+    "cms.info",
+    "cms.initbydim",
+    "cms.initbyprob",
+    "cms.merge",
+    "cms.query",
     "command",
     "command|count",
     "command|docs",

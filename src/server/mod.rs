@@ -754,6 +754,10 @@ fn bounds(op: Op) -> (usize, usize) {
         Bfcard => (1, 1),
         Bfinfo => (1, 2),
         Bfloadchunk => (3, 3),
+        Cmsinitbydim | Cmsinitbyprob => (3, 3),
+        Cmsincrby | Cmsmerge => (3, any),
+        Cmsquery => (2, any),
+        Cmsinfo => (1, 1),
         Tsget | Tsinfo => (1, 2),
         Tsadd | Tsmadd | Tsrange | Tsrevrange => (3, any),
         Tsincrby | Tsdecrby | Tsmget => (2, any),
@@ -951,6 +955,8 @@ fn read_only(op: Op) -> bool {
             | Bfcard
             | Bfinfo
             | Bfscandump
+            | Cmsquery
+            | Cmsinfo
             | Tsrange
             | Tsrevrange
             | Tsinfo

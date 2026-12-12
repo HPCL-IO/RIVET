@@ -15,6 +15,10 @@ pub(super) fn data_command(op: Op) -> bool {
                 | Bfmadd
                 | Bfinsert
                 | Bfloadchunk
+                | Cmsinitbydim
+                | Cmsinitbyprob
+                | Cmsincrby
+                | Cmsmerge
                 | Tsalter
                 | Tsadd
                 | Tsmadd

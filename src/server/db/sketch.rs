@@ -1,20 +1,24 @@
 use super::*;
 use imbl::Vector;
 pub(super) mod bloom;
+pub(super) mod countmin;
 
 #[derive(Clone, Serialize, Deserialize)]
 pub(in crate::server) enum Sketch {
     Bloom(bloom::Bloom),
+    CountMin(countmin::CountMin),
 }
 impl Sketch {
     pub(super) fn name(&self) -> &'static str {
         match self {
             Self::Bloom(_) => "MBbloom--",
+            Self::CountMin(_) => "CMSk-TYPE",
         }
     }
     pub(super) fn reply(&self) -> Reply {
         match self {
             Self::Bloom(b) => b.info(None).unwrap(),
+            Self::CountMin(s) => s.info(),
         }
     }
 }
