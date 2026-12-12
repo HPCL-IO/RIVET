@@ -1,0 +1,321 @@
+{
+  "parameters": {
+    "pipeline": 1,
+    "requests": 120000,
+    "rounds": 2,
+    "keys": 65536,
+    "value_bytes": 256,
+    "connections": 8,
+    "threads": 1,
+    "warmup": 786432,
+    "server_cpus": "4",
+    "client_cpus": "6",
+    "memory_gib": 8
+  },
+  "kernel": "6.18.58.1-microsoft-standard-WSL2",
+  "arch": "x86_64",
+  "cpu_topology": {
+    "4": {
+      "core_id": "2",
+      "physical_package_id": "0",
+      "thread_siblings_list": "4-5"
+    },
+    "6": {
+      "core_id": "3",
+      "physical_package_id": "0",
+      "thread_siblings_list": "6-7"
+    }
+  },
+  "cpu_model": "AMD Ryzen 9 7945HX with Radeon Graphics",
+  "client_sha256": "cd39e34d2a2536cb936ae238bad64bec63de99644ce44290b41ebf273abc083d",
+  "client_version": "redis-benchmark 8.10.5",
+  "servers": {
+    "RC2": {
+      "sha256": "8cf78ee1a9be8ea66930c1bf2a257a39c864c54b00008e4fb8467f71ee6dd03b",
+      "version": "rivet-server 0.3.0-rc.2",
+      "runs": [
+        {
+          "seeded_keys": 65536,
+          "started_at": "2026-12-12T07:41:46.511612+00:00",
+          "SET": {
+            "rps": 36014.41,
+            "avg_latency_ms": 0.204,
+            "min_latency_ms": 0.08,
+            "p50_latency_ms": 0.199,
+            "p95_latency_ms": 0.287,
+            "p99_latency_ms": 0.367,
+            "max_latency_ms": 0.663,
+            "wall_s": 3.336388910000096,
+            "server_user_s": 0.6100000000000003,
+            "server_system_s": 0.9099999999999993,
+            "client_user_s": 0.22959299999999994,
+            "client_system_s": 1.3342379999999991,
+            "host_load1": [
+              1.5849609375,
+              1.61865234375
+            ],
+            "host_cpu_busy_pct": {
+              "cpu4": 44.59,
+              "cpu6": 46.01
+            }
+          },
+          "GET": {
+            "rps": 39241.33,
+            "avg_latency_ms": 0.187,
+            "min_latency_ms": 0.08,
+            "p50_latency_ms": 0.183,
+            "p95_latency_ms": 0.263,
+            "p99_latency_ms": 0.327,
+            "max_latency_ms": 2.463,
+            "wall_s": 3.0626297470007557,
+            "server_user_s": 0.47999999999999954,
+            "server_system_s": 0.9299999999999997,
+            "client_user_s": 0.16724099999999997,
+            "client_system_s": 1.3893819999999995,
+            "host_load1": [
+              1.61865234375,
+              1.61865234375
+            ],
+            "host_cpu_busy_pct": {
+              "cpu4": 46.78,
+              "cpu6": 50.69
+            }
+          },
+          "server_affinity": [
+            [
+              4
+            ]
+          ]
+        },
+        {
+          "seeded_keys": 65536,
+          "started_at": "2026-12-12T07:43:11.122719+00:00",
+          "SET": {
+            "rps": 39395.93,
+            "avg_latency_ms": 0.186,
+            "min_latency_ms": 0.064,
+            "p50_latency_ms": 0.183,
+            "p95_latency_ms": 0.263,
+            "p99_latency_ms": 0.319,
+            "max_latency_ms": 2.143,
+            "wall_s": 3.049743520008633,
+            "server_user_s": 0.56,
+            "server_system_s": 0.9199999999999999,
+            "client_user_s": 0.1892169999999993,
+            "client_system_s": 1.383650000000003,
+            "host_load1": [
+              1.64990234375,
+              1.64990234375
+            ],
+            "host_cpu_busy_pct": {
+              "cpu4": 49.83,
+              "cpu6": 53.51
+            }
+          },
+          "GET": {
+            "rps": 37441.5,
+            "avg_latency_ms": 0.195,
+            "min_latency_ms": 0.08,
+            "p50_latency_ms": 0.191,
+            "p95_latency_ms": 0.279,
+            "p99_latency_ms": 0.343,
+            "max_latency_ms": 0.903,
+            "wall_s": 3.209756987998844,
+            "server_user_s": 0.5599999999999996,
+            "server_system_s": 0.9600000000000009,
+            "client_user_s": 0.22108300000000014,
+            "client_system_s": 1.40885999999999,
+            "host_load1": [
+              1.64990234375,
+              1.67822265625
+            ],
+            "host_cpu_busy_pct": {
+              "cpu4": 48.39,
+              "cpu6": 50.0
+            }
+          },
+          "server_affinity": [
+            [
+              4
+            ]
+          ]
+        }
+      ],
+      "summary": {
+        "SET": {
+          "rps": {
+            "min": 36014.41,
+            "median": 37705.17,
+            "max": 39395.93
+          },
+          "p99_latency_ms": {
+            "min": 0.319,
+            "median": 0.34299999999999997,
+            "max": 0.367
+          }
+        },
+        "GET": {
+          "rps": {
+            "min": 37441.5,
+            "median": 38341.415,
+            "max": 39241.33
+          },
+          "p99_latency_ms": {
+            "min": 0.327,
+            "median": 0.335,
+            "max": 0.343
+          }
+        }
+      }
+    },
+    "Candidate": {
+      "sha256": "96c1b20c2b7584234f510a5185a3855fdd4e0be377fec3a680ab2ba9da59f947",
+      "version": "rivet-server 0.3.0-rc.2",
+      "runs": [
+        {
+          "seeded_keys": 65534,
+          "started_at": "2026-12-12T07:42:15.860000+00:00",
+          "SET": {
+            "rps": 37735.85,
+            "avg_latency_ms": 0.195,
+            "min_latency_ms": 0.088,
+            "p50_latency_ms": 0.191,
+            "p95_latency_ms": 0.271,
+            "p99_latency_ms": 0.327,
+            "max_latency_ms": 0.783,
+            "wall_s": 3.185017134004738,
+            "server_user_s": 0.6500000000000004,
+            "server_system_s": 0.9000000000000004,
+            "client_user_s": 0.17304500000000012,
+            "client_system_s": 1.4350109999999994,
+            "host_load1": [
+              1.60498046875,
+              1.60498046875
+            ],
+            "host_cpu_busy_pct": {
+              "cpu4": 50.0,
+              "cpu6": 50.5
+            }
+          },
+          "GET": {
+            "rps": 38659.79,
+            "avg_latency_ms": 0.19,
+            "min_latency_ms": 0.072,
+            "p50_latency_ms": 0.183,
+            "p95_latency_ms": 0.271,
+            "p99_latency_ms": 0.359,
+            "max_latency_ms": 0.815,
+            "wall_s": 3.1094250510068377,
+            "server_user_s": 0.6199999999999992,
+            "server_system_s": 0.8099999999999996,
+            "client_user_s": 0.13269799999999954,
+            "client_system_s": 1.418209000000001,
+            "host_load1": [
+              1.60498046875,
+              1.63671875
+            ],
+            "host_cpu_busy_pct": {
+              "cpu4": 46.67,
+              "cpu6": 50.51
+            }
+          },
+          "server_affinity": [
+            [
+              4
+            ]
+          ]
+        },
+        {
+          "seeded_keys": 65535,
+          "started_at": "2026-12-12T07:42:44.369266+00:00",
+          "SET": {
+            "rps": 37209.3,
+            "avg_latency_ms": 0.197,
+            "min_latency_ms": 0.08,
+            "p50_latency_ms": 0.191,
+            "p95_latency_ms": 0.287,
+            "p99_latency_ms": 0.375,
+            "max_latency_ms": 0.583,
+            "wall_s": 3.2293356290028896,
+            "server_user_s": 0.6900000000000004,
+            "server_system_s": 0.8300000000000001,
+            "client_user_s": 0.2194060000000011,
+            "client_system_s": 1.3976949999999988,
+            "host_load1": [
+              1.7021484375,
+              1.7021484375
+            ],
+            "host_cpu_busy_pct": {
+              "cpu4": 47.92,
+              "cpu6": 51.12
+            }
+          },
+          "GET": {
+            "rps": 38822.39,
+            "avg_latency_ms": 0.189,
+            "min_latency_ms": 0.072,
+            "p50_latency_ms": 0.183,
+            "p95_latency_ms": 0.263,
+            "p99_latency_ms": 0.319,
+            "max_latency_ms": 2.335,
+            "wall_s": 3.095583850998082,
+            "server_user_s": 0.6099999999999994,
+            "server_system_s": 0.9600000000000009,
+            "client_user_s": 0.21231700000000053,
+            "client_system_s": 1.4283199999999994,
+            "host_load1": [
+              1.7021484375,
+              1.72607421875
+            ],
+            "host_cpu_busy_pct": {
+              "cpu4": 50.17,
+              "cpu6": 55.37
+            }
+          },
+          "server_affinity": [
+            [
+              4
+            ]
+          ]
+        }
+      ],
+      "summary": {
+        "SET": {
+          "rps": {
+            "min": 37209.3,
+            "median": 37472.575,
+            "max": 37735.85
+          },
+          "p99_latency_ms": {
+            "min": 0.327,
+            "median": 0.351,
+            "max": 0.375
+          }
+        },
+        "GET": {
+          "rps": {
+            "min": 38659.79,
+            "median": 38741.09,
+            "max": 38822.39
+          },
+          "p99_latency_ms": {
+            "min": 0.319,
+            "median": 0.33899999999999997,
+            "max": 0.359
+          }
+        }
+      }
+    }
+  },
+  "round_order": [
+    [
+      "RC2",
+      "Candidate"
+    ],
+    [
+      "Candidate",
+      "RC2"
+    ]
+  ],
+  "completed_rounds": 2
+}

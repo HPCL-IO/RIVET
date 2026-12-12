@@ -72,3 +72,15 @@ python3 tools/compare_linux_processes.py --runtime /tmp/resp-runtime --rivet RC2
   --valkey-package valkey-optimized --server-cpus 4 --client-cpus 6 --threads 1 \
   --connections 8 --pipeline 16 --keys 1024 --value-bytes 64 --requests 1000000 --rounds 5 --out p16.json
 ~~~
+
+## First service changes
+
+Product revision 2877a216 reused the RC2 compiler profile and produced static server SHA-256 96c1b20c2b7584234f510a5185a3855fdd4e0be377fec3a680ab2ba9da59f947. The paired trial alternated the archived RC2 and development servers on the same cores, with the same pipeline depths, keyspaces and value sizes as above. The tables use the median for each build across all rounds. Round counts at P1 and P64 allow only a preliminary comparison.
+
+| Depth | Rounds and requests per command | RC2 SET/s | Trial SET/s | RC2 GET/s | Trial GET/s | RC2 p99 SET/GET (ms) | Trial p99 SET/GET (ms) |
+|---:|---|---:|---:|---:|---:|---:|---:|
+| 1 | 2 × 120,000 | 37,705 | 37,473 | 38,341 | 38,741 | 0.343 / 0.335 | 0.351 / 0.339 |
+| 16 | 4 × 400,000 | 470,331 | 459,242 | 554,018 | 569,857 | 0.447 / 0.375 | 0.463 / 0.371 |
+| 64 | 2 × 300,000 | 1,077,338 | 1,142,983 | 1,222,676 | 1,313,214 | 0.823 / 0.647 | 0.783 / 0.643 |
+
+The trial improved median throughput at depth 64 by 6.1% for SET and 7.4% for GET. At depth 16, SET fell by 2.4% and GET rose by 2.9%. Both depth-one rate changes were within 1.1%. [Depth 1 samples](results/ryzen-7945hx/trial-2877a216-p1.json) · [Depth 16 samples](results/ryzen-7945hx/trial-2877a216-p16.json) · [Depth 64 samples](results/ryzen-7945hx/trial-2877a216-p64.json)
