@@ -1,0 +1,99 @@
+{
+  "rivet_revision": "2d200d0df980135115d359fa52bd1428d17e40a6",
+  "windows_test_server_sha256": "9876812eb8e84a33067e50cd6eb1930ccebedb0fde965e6650d6d8877e8a722b",
+  "target": "x86_64-pc-windows-msvc",
+  "unit": "reply comparisons",
+  "redis_versions": [
+    "8.0.4",
+    "8.10.5"
+  ],
+  "families": {
+    "data": [
+      3095,
+      3095
+    ],
+    "sorted": [
+      1618,
+      1634
+    ],
+    "streams": [
+      102,
+      140
+    ],
+    "field_expiry": [
+      932,
+      932
+    ],
+    "json": [
+      464,
+      468
+    ],
+    "series": [
+      592,
+      604
+    ],
+    "probabilistic": [
+      2056,
+      2056
+    ],
+    "vectors": [
+      576,
+      588
+    ],
+    "search": [
+      188,
+      188
+    ]
+  },
+  "sorted_encoding_separate": [
+    44,
+    44
+  ],
+  "vector_nearest_neighbors": {
+    "matches": 238,
+    "total": 240,
+    "reference_runs": 2
+  },
+  "totals": [
+    9623,
+    9705
+  ],
+  "rust_workspace": {
+    "format": "passed",
+    "clippy_all_features_all_targets_deny_warnings": "passed",
+    "test_all_features_all_targets": {
+      "passed": 35,
+      "failed": 0
+    },
+    "doctests": {
+      "passed": 0,
+      "failed": 0
+    }
+  },
+  "triggers": {
+    "integration_script": "tests/verify_triggers.py",
+    "executions_against_packaged_server": 5,
+    "passed": 5,
+    "negative_control": {
+      "revision": "5c5d4c062922c1273bc0f02fb548c852e1e9d525",
+      "applied": "Only the two regression tests and their test module declaration.",
+      "observations": {
+        "due_source_and_target_are_queued_before_callback_writes": {
+          "expected_delete_revisions": [
+            3,
+            4
+          ],
+          "actual_delete_revisions": []
+        },
+        "a_full_queue_counts_the_expiry_even_when_the_callback_fails": {
+          "expected_skipped": 1,
+          "actual_skipped": 0
+        }
+      }
+    },
+    "regressions_fixed": [
+      "due_source_and_target_are_queued_before_callback_writes",
+      "a_full_queue_counts_the_expiry_even_when_the_callback_fails"
+    ]
+  }
+}
