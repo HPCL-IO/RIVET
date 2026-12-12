@@ -982,6 +982,20 @@ fn bounds(op: Op) -> (usize, usize) {
         Cfloadchunk => (3, 3),
         Cfcompact => (1, 1),
         Topkreserve => (2, 5),
+        Tdigestcreate => (1, 3),
+        Tdigestreset => (1, 1),
+        Tdigestadd => (2, any),
+        Tdigestmerge => (3, any),
+        Tdigestmin => (1, 1),
+        Tdigestmax => (1, 1),
+        Tdigestinfo => (1, 1),
+        Tdigestrank => (2, any),
+        Tdigestrevrank => (2, any),
+        Tdigestbyrank => (2, any),
+        Tdigestbyrevrank => (2, any),
+        Tdigestquantile => (2, any),
+        Tdigestcdf => (2, any),
+        Tdigesttrimmedmean => (3, 3),
         Topkadd => (2, any),
         Topkincrby => (3, any),
         Topkcount => (2, any),
@@ -1203,6 +1217,16 @@ fn read_only(op: Op) -> bool {
             | Cfscandump
             | Topkquery
             | Topkcount
+            | Tdigestmin
+            | Tdigestmax
+            | Tdigestinfo
+            | Tdigestrank
+            | Tdigestrevrank
+            | Tdigestbyrank
+            | Tdigestbyrevrank
+            | Tdigestquantile
+            | Tdigestcdf
+            | Tdigesttrimmedmean
             | Topkinfo
             | Topklist
             | Cmsquery

@@ -1,6 +1,7 @@
 """Exercise probabilistic data structures against a private Redis module reference."""
 import argparse
 import os
+import math
 from pathlib import Path
 import random
 import secrets
@@ -78,11 +79,11 @@ def main():
                 local.delete(key)
                 with connection(ref) as oracle,connection(redis.Redis(port=rp,db=args.db,protocol=protocol)) as actual:
                     n+=bloom(actual,oracle,key)
-                    for suffix,exercise,query in [(b":cf",cuckoo,"CF.COUNT"),(b":top",topk,"TOPK.COUNT")]:
+                    for suffix,exercise,query in [(b":cf",cuckoo,"CF.COUNT"),(b":top",topk,"TOPK.COUNT"),(b":td",digest,"TDIGEST.RANK")]:
                         sk=key+suffix
                         n+=exercise(actual,oracle,sk)
                         assert local.restore(sk,60000,ref.dump(sk),replace=True)
-                        assert actual(query,sk,"a")==oracle(query,sk,"a")
+                        assert actual(query,sk,"1")==oracle(query,sk,"1")
                         assert ref.restore(sk,60000,local.dump(sk),replace=True)
                         src=SeriesDatabase(redis.Redis(port=args.reference_port,db=args.db,protocol=2),sk)
                         dst=SeriesDatabase(local,sk)
@@ -117,11 +118,22 @@ def main():
                 assert copy(dst,src)==1
                 ref.delete(key)
             local.execute_command("BF.ADD",key,"persisted")
+            local.execute_command("CF.ADD",key+b":p:cf","sample")
+            local.execute_command("CMS.INITBYDIM",key+b":p:cms",16,4)
+            local.execute_command("CMS.INCRBY",key+b":p:cms","sample",7)
+            local.execute_command("TOPK.RESERVE",key+b":p:top",3)
+            local.execute_command("TOPK.ADD",key+b":p:top","sample")
+            local.execute_command("TDIGEST.CREATE",key+b":p:td")
+            local.execute_command("TDIGEST.ADD",key+b":p:td",1,2,3)
             assert local.save()
         with process(args.server.resolve(),[],env,Path(tmp)/"restart.log") as proc:
             wait_for(local.ping,[proc])
             assert local.execute_command("BF.EXISTS",key,"persisted")
             assert local.pttl(key)>0
+            assert local.execute_command("CF.COUNT",key+b":p:cf","sample")==1
+            assert local.execute_command("CMS.QUERY",key+b":p:cms","sample")==[7]
+            assert local.execute_command("TOPK.LIST",key+b":p:top")==[b"sample"]
+            assert float(local.execute_command("TDIGEST.QUANTILE",key+b":p:td",.5)[0])==2
     print(f"{n} probabilistic command replies matched. Both object transfers and restart passed.")
 
 
@@ -214,6 +226,55 @@ def topk(actual,oracle,key):
         cmd("TOPK.QUERY",key,*items)
         cmd("TOPK.LIST",key,"WITHCOUNT")
     return cmd.n
+
+
+def digest(actual,oracle,key):
+    checks=0
+    def check(cmd,*args):
+        nonlocal checks
+        def comparable(v):
+            if isinstance(v,(float,bytes)):
+                try:
+                    x=float(v)
+                    if math.isnan(x):return "nan"
+                    return float(f"{x:.10g}")
+                except ValueError:pass
+            if isinstance(v,list):return [comparable(x) for x in v]
+            return normalize(v)
+        a,w=comparable(actual(cmd,*args)),comparable(oracle(cmd,*args))
+        if cmd=="TDIGEST.INFO":
+            def metadata(reply):
+                data=dict(zip(reply[::2],reply[1::2])) if isinstance(reply,list) else dict(reply)
+                size=data.pop(b"Memory usage")
+                assert size in (data[b"Capacity"]*16+8,data[b"Capacity"]*16+80)
+                return data
+            a,w=metadata(a),metadata(w)
+        assert a==w,(cmd,args,a,w)
+        checks+=1
+        return a
+    dest=key+b":copy"
+    check("DEL",key,dest)
+    check("TDIGEST.CREATE",key,"COMPRESSION",10)
+    check("TDIGEST.INFO",key)
+    for x in ["MIN","MAX"]:check("TDIGEST."+x,key)
+    for x in ["RANK","REVRANK","BYRANK","BYREVRANK","CDF","QUANTILE"]:check("TDIGEST."+x,key,0,1)
+    check("TDIGEST.ADD",key,1,1,3,5,9)
+    rng=random.Random(615)
+    for i in range(15):
+        check("TDIGEST.ADD",key,*[rng.uniform(-100,100) for _ in range(24)])
+        check("TDIGEST.INFO",key)
+        check("TDIGEST.QUANTILE",key,0,.001,.125,.25,.5,.7,.99,1)
+        for x in ["RANK","REVRANK","CDF"]:check("TDIGEST."+x,key,-101,-50.5,0,2,25,100)
+        for x in ["BYRANK","BYREVRANK"]:check("TDIGEST."+x,key,0,1,2,3,28,10000)
+        check("TDIGEST.TRIMMED_MEAN",key,.15,.76)
+        check("TDIGEST.INFO",key)
+    check("TDIGEST.MERGE",dest,1,key,"COMPRESSION",19)
+    check("TDIGEST.MERGE",dest,2,dest,key,"OVERRIDE")
+    check("TDIGEST.QUANTILE",dest,.1,.5,.9)
+    check("TDIGEST.RESET",dest)
+    check("TDIGEST.INFO",dest)
+    check("DEL",dest)
+    return checks
 
 
 if __name__=="__main__":

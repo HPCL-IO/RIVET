@@ -4,16 +4,37 @@ use crate::server::db::sketch::{
     Sketch,
     bloom::{Bloom, Link},
     cuckoo::Cuckoo,
+    digest::Digest,
     topk::{Entry, TopK},
 };
 pub(super) const BLOOM: u64 = 0x3016e5a289bef804;
 pub(super) const CF: u64 = 0x3016e5a289821404;
 pub(super) const TOPK: u64 = 0x4e8a4af9360f1000;
+pub(super) const DIGEST: u64 = 0x4c3212f9360f1000;
 pub(super) const CMS: u64 = 0x08c4a4f9360f1000;
 
 pub(super) fn encode(w: &mut impl Write, s: &Sketch) -> io::Result<()> {
     w.write_all(&[129])?;
     match s {
+        Sketch::Digest(c) => {
+            let mut d = c.clone();
+            d.compress();
+            w.write_all(&DIGEST.to_be_bytes())?;
+            for x in [d.compression as f64, d.min, d.max] {
+                double(w, x)?
+            }
+            for x in [d.capacity() as u64, d.nodes.len() as u64, 0, d.passes] {
+                uint(w, x)?
+            }
+            double(w, d.weight as f64)?;
+            double(w, 0.)?;
+            for &(mean, _) in &d.nodes {
+                double(w, mean)?
+            }
+            for &(_, weight) in &d.nodes {
+                double(w, weight as f64)?
+            }
+        }
         Sketch::Cuckoo(c) => {
             w.write_all(&CF.to_be_bytes())?;
             for value in [
@@ -93,6 +114,66 @@ pub(super) fn encode(w: &mut impl Write, s: &Sketch) -> io::Result<()> {
     w.write_all(&[0])
 }
 pub(super) fn decode(r: &mut Reader<impl Read>, id: u64) -> io::Result<Object> {
+    if id == DIGEST {
+        let compression = f(r)?;
+        let mut d = Digest::new(compression as usize).map_err(invalid)?;
+        if compression != d.compression as f64 {
+            return Err(invalid("invalid t-digest compression"));
+        }
+        d.min = f(r)?;
+        d.max = f(r)?;
+        let cap = u(r)?;
+        let n = u(r)?;
+        let pending = u(r)?;
+        d.passes = u(r)?;
+        let weight = f(r)?;
+        let buffered = f(r)?;
+        if !d.min.is_finite()
+            || !d.max.is_finite()
+            || cap != d.capacity() as u64
+            || n > cap
+            || pending != 0
+            || buffered != 0.
+            || !weight.is_finite()
+            || weight < 0.
+            || weight >= i64::MAX as f64
+            || weight.fract() != 0.
+            || d.passes > i64::MAX as u64
+        {
+            return Err(invalid("invalid t-digest header"));
+        }
+        d.weight = weight as u64;
+        d.merged_weight = d.weight;
+        d.merged = n as usize;
+        r.charge(d.merged * 16)?;
+        for _ in 0..n {
+            let x = f(r)?;
+            if !x.is_finite()
+                || x < d.min
+                || x > d.max
+                || d.nodes.back().is_some_and(|(last, _)| *last > x)
+            {
+                return Err(invalid("invalid t-digest centroid"));
+            }
+            d.nodes.push_back((x, 0))
+        }
+        let mut counted = 0u64;
+        for (_, count) in &mut d.nodes {
+            let x = f(r)?;
+            if !x.is_finite() || x < 1. || x > weight || x.fract() != 0. {
+                return Err(invalid("invalid t-digest weight"));
+            }
+            *count = x as u64;
+            counted = counted
+                .checked_add(*count)
+                .ok_or_else(|| invalid("invalid t-digest total"))?;
+        }
+        if counted != d.weight {
+            return Err(invalid("inconsistent t-digest weights"));
+        }
+        ty(r, 0)?;
+        return Ok(Object::Sketch(Box::new(Sketch::Digest(d))));
+    }
     if id == CF {
         let n = u(r)? as usize;
         let buckets = u(r)? as usize;

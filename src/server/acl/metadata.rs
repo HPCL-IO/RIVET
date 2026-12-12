@@ -9,6 +9,17 @@ pub(super) fn categories(name: &str) -> &'static [&'static str] {
         n if n.starts_with("cf.") => &["cuckoo", "write"],
         "topk.query" | "topk.count" | "topk.info" | "topk.list" => &["topk", "read"],
         n if n.starts_with("topk.") => &["topk", "write"],
+        "tdigest.min"
+        | "tdigest.max"
+        | "tdigest.info"
+        | "tdigest.rank"
+        | "tdigest.revrank"
+        | "tdigest.byrank"
+        | "tdigest.byrevrank"
+        | "tdigest.quantile"
+        | "tdigest.cdf"
+        | "tdigest.trimmed_mean" => &["tdigest", "read"],
+        n if n.starts_with("tdigest.") => &["tdigest", "write"],
         "cms.info" | "cms.query" => &["cms", "read"],
         n if n.starts_with("cms.") => &["cms", "write"],
         "bf.exists" | "bf.mexists" | "bf.card" | "bf.info" | "bf.scandump" => &["bloom", "read"],
@@ -209,6 +220,21 @@ pub(super) fn specs(name: &str) -> &'static [(Begin, Find, Access)] {
         }
         n if n.starts_with("topk.") => &[(Index(1), Range(0, 1, 0), Write)],
         "cms.info" | "cms.query" => &[(Index(1), Range(0, 1, 0), Read)],
+        "tdigest.min"
+        | "tdigest.max"
+        | "tdigest.info"
+        | "tdigest.rank"
+        | "tdigest.revrank"
+        | "tdigest.byrank"
+        | "tdigest.byrevrank"
+        | "tdigest.quantile"
+        | "tdigest.cdf"
+        | "tdigest.trimmed_mean" => &[(Index(1), Range(0, 1, 0), Read)],
+        "tdigest.merge" => &[
+            (Index(1), Range(0, 1, 0), Write),
+            (Index(2), Count(0, 1, 1), Read),
+        ],
+        n if n.starts_with("tdigest.") => &[(Index(1), Range(0, 1, 0), Write)],
         "cms.merge" => &[
             (Index(1), Range(0, 1, 0), Write),
             (Index(2), Count(0, 1, 1), Read),
@@ -741,6 +767,20 @@ pub(super) const NAMES: &[&str] = &[
     "sunion",
     "sunionstore",
     "sunsubscribe",
+    "tdigest.add",
+    "tdigest.byrank",
+    "tdigest.byrevrank",
+    "tdigest.cdf",
+    "tdigest.create",
+    "tdigest.info",
+    "tdigest.max",
+    "tdigest.merge",
+    "tdigest.min",
+    "tdigest.quantile",
+    "tdigest.rank",
+    "tdigest.reset",
+    "tdigest.revrank",
+    "tdigest.trimmed_mean",
     "time",
     "topk.add",
     "topk.count",

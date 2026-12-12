@@ -286,6 +286,10 @@ RedisJSON documents can be transferred live or through object dumps. The RDB rea
 
 `CMS.INITBYDIM` and `CMS.INITBYPROB` create count-min sketches. `CMS.INCRBY` and `CMS.QUERY` update and read estimates. `CMS.MERGE` combines equal-sized sketches using signed weights and checks all cells before publishing the result. Redis Count-min module version 0 dumps and live migration preserve the full counter matrix.
 
+### T-digests
+
+`TDIGEST.CREATE`, `TDIGEST.ADD`, `TDIGEST.RESET` and `TDIGEST.MERGE` manage weighted centroids with configurable compression. `TDIGEST.QUANTILE`, `TDIGEST.CDF`, `TDIGEST.RANK`, `TDIGEST.REVRANK`, `TDIGEST.BYRANK`, `TDIGEST.BYREVRANK` and `TDIGEST.TRIMMED_MEAN` query the distribution. `TDIGEST.MIN`, `TDIGEST.MAX` and `TDIGEST.INFO` return extrema and compression statistics. Native snapshots preserve buffered samples. Redis module version 0 dumps and live migration transfer the compacted centroids and weights.
+
 ### Time series
 
 Use `TS.ADD`, `TS.MADD`, `TS.INCRBY` and `TS.DECRBY` to record timestamped samples. `TS.CREATE` and `TS.ALTER` configure labels, retention, duplicate policy and thresholds for ignoring nearly equal consecutive samples. `TS.CREATERULE` aggregates completed time buckets into a destination series. `LATEST` includes the open bucket. `TS.QUERYINDEX`, `TS.MGET`, `TS.MRANGE` and `TS.MREVRANGE` select series through indexed label predicates. Multi-range queries support grouping and reducers. Element revisions use decimal millisecond timestamps.

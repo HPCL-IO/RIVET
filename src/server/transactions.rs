@@ -24,6 +24,10 @@ pub(super) fn data_command(op: Op) -> bool {
                 | Cfloadchunk
                 | Cfcompact
                 | Topkreserve
+                | Tdigestcreate
+                | Tdigestreset
+                | Tdigestadd
+                | Tdigestmerge
                 | Topkadd
                 | Topkincrby
                 | Cmsinitbydim
