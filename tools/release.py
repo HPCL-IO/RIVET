@@ -143,7 +143,7 @@ def source_tree(revision):
                 raise ValueError(f"unsupported release source entry: {entry.name}")
             files[entry.name] = archive.extractfile(entry).read()
             if entry.mode & 0o111:
-                executable.add("rivet/" + entry.name)
+                executable.add(entry.name)
     return files, executable
 
 
@@ -217,8 +217,10 @@ def main():
     prefix = "rivet-" + version
     a.out.mkdir(parents=True, exist_ok=True)
     docs = {name: data for name, data in sources.items()
-            if name in ("LICENSE", "tests/bindings/c_api.c") or ("/" not in name and name.endswith(".md"))
-            or name.startswith((".github/assets/", "deploy/", "gateway/", "ha/", "bindings/", "tools/"))}
+            if name in ("LICENSE", "tests/bindings/c_api.c", "benches/PROFILING.md")
+            or ("/" not in name and name.endswith(".md"))
+            or name.startswith((".github/assets/", "deploy/", "gateway/", "ha/", "bindings/", "tools/",
+                                "benches/results/", "tests/results/"))}
     for name in ("rivet.container", "rivet-data.volume"):
         docs[name] = sources["deploy/" + name]
     docs["THIRD-PARTY-NOTICES.txt"] = notices()
@@ -237,9 +239,12 @@ def main():
         static_elf(data)
     with tempfile.TemporaryDirectory(dir=a.out) as temporary:
         stage = Path(temporary)
-        zipped(stage / (prefix + "-source.zip"), {"rivet/" + n:b for n,b in sources.items()}, executable)
-        zipped(stage / (prefix + "-windows-x64.zip"), windows | docs | {"lib/rivet_c.lib": libraries["lib/rivet_c.lib"]}, windows)
-        package_linux(stage, prefix, version, revision, linux, docs | {"lib/librivet_c.a": libraries["lib/librivet_c.a"]})
+        zipped(stage / (prefix + "-source.zip"), {"rivet/" + n:b for n,b in sources.items()},
+               {"rivet/" + name for name in executable})
+        zipped(stage / (prefix + "-windows-x64.zip"), windows | docs | {"lib/rivet_c.lib": libraries["lib/rivet_c.lib"]},
+               set(windows) | executable)
+        package_linux(stage, prefix, version, revision, linux, docs | {"lib/librivet_c.a": libraries["lib/librivet_c.a"]},
+                      executable)
         names = sorted(p.name for p in stage.iterdir())
         sums = prefix + "-SHA256SUMS"
         (stage / sums).write_text("".join(f"{sha((stage / n).read_bytes())}  {n}\n" for n in names), encoding="ascii", newline="\n")
@@ -247,8 +252,9 @@ def main():
             os.replace(stage / name, a.out / name)
 
 
-def package_linux(stage, prefix, version, revision, linux, docs):
-    linux_tar = {n: (b, 0o555) for n, b in linux.items()} | {n: (b, 0o444) for n, b in docs.items()}
+def package_linux(stage, prefix, version, revision, linux, docs, executable):
+    linux_tar = {n: (b, 0o555) for n, b in linux.items()}
+    linux_tar.update({n: (b, 0o555 if n in executable else 0o444) for n, b in docs.items()})
     linux_path = stage / (prefix + "-linux-amd64.tar.gz")
     linux_path.write_bytes(gzip_bytes(tar(linux_tar)))
     with tarfile.open(linux_path) as archive:

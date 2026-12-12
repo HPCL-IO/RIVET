@@ -190,9 +190,15 @@ def verify(directory, podman, compiler):
     revision = source_revision(source)
     with zipfile.ZipFile(source) as archive:
         c_files = {name:archive.read("rivet/" + name) for name in ("bindings/c/rivet.h", "tests/bindings/c_api.c")}
+        performance_files = set()
+        if "rivet/tools/pgo/build.sh" in archive.namelist():
+            performance_files = {name.removeprefix("rivet/") for name in archive.namelist()
+                                 if name.startswith(("rivet/benches/results/", "rivet/tests/results/", "rivet/tools/pgo/"))}
+            performance_files.add("benches/PROFILING.md")
     required = {"deploy/windows/Install-RivetService.ps1","deploy/kubernetes/crd.yaml","deploy/rivet.container",
                 "tools/upgrade.py","tools/cdc.py","tools/migrate.py","tools/search_migration.py","bindings/python/rivet.py",
                 "bindings/java/io/hpcl/rivet/Client.java","gateway/server.py","ha/regions.py",".github/assets/rivet-logo-light.svg"}
+    required.update(performance_files)
     with zipfile.ZipFile(directory/(prefix+"-windows-x64.zip")) as archive:
         check(required <= set(archive.namelist()), "missing Windows runtime assets")
         check(archive.read("SOURCE-REVISION").decode().strip()==revision,"Windows revision mismatch")
@@ -200,6 +206,9 @@ def verify(directory, podman, compiler):
         windows_sdk = {name:archive.read(name) for name in (*c_files, "lib/rivet_c.lib")}
     with tarfile.open(directory/(prefix+"-linux-amd64.tar.gz")) as archive:
         check(required <= set(archive.getnames()), "missing Linux runtime assets")
+        if performance_files:
+            for script in ("tools/pgo/build.sh", "tools/pgo/rustc.sh"):
+                check(archive.getmember(script).mode & 0o111, f"packaged script is not executable: {script}")
         check(archive.extractfile("SOURCE-REVISION").read().decode().strip()==revision,"Linux revision mismatch")
         linux = {name:archive.extractfile(name).read() for name in ("rivet-server","rivet-cli")}
         linux_sdk = {name:archive.extractfile(name).read() for name in (*c_files, "lib/librivet_c.a")}
