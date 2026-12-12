@@ -197,8 +197,16 @@ impl Engine {
         };
         self.dbs[..16]
             .iter()
-            .map(Db::bytes_used)
-            .fold(metadata, u64::saturating_add)
+            .map(|db| {
+                db.searches
+                    .values()
+                    .map(|i| i.bytes)
+                    .fold(db.bytes_used(), u64::saturating_add)
+            })
+            .fold(
+                metadata.saturating_add(self.dbs[super::search::CATALOG_DB].bytes_used()),
+                u64::saturating_add,
+            )
     }
     pub(super) fn enforce_memory(&mut self, before: u64) -> Result<(), &'static str> {
         let (limit, policy) = self.admin.memory_limit();

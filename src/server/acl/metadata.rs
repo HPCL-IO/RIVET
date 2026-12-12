@@ -2,6 +2,8 @@ use super::keys::{Access, Begin, Find};
 
 pub(super) fn categories(name: &str) -> &'static [&'static str] {
     match name {
+        "ft.create" | "ft.alter" | "ft.dropindex" => &["search", "write"],
+        n if n.starts_with("ft.") => &["search", "read"],
         "cluster|setslot" | "rvcluster|move" => &["admin", "dangerous", "slow"],
         n if n.starts_with("cluster|") || n.starts_with("rvcluster|") => &["slow", "read"],
         "asking" | "readonly" | "readwrite" => &["connection", "fast"],
@@ -546,6 +548,13 @@ pub(super) const NAMES: &[&str] = &[
     "fcall_ro",
     "flushall",
     "flushdb",
+    "ft._list",
+    "ft.alter",
+    "ft.create",
+    "ft.dropindex",
+    "ft.info",
+    "ft.search",
+    "ft.tagvals",
     "function",
     "function|delete",
     "function|dump",

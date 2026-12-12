@@ -16,6 +16,7 @@ mod hash_fields;
 mod json;
 mod module;
 mod packed;
+mod search;
 mod series;
 mod sketch;
 mod vector;
@@ -325,6 +326,10 @@ pub fn import_file(source: &Path, output: &Path, cfg: Config) -> io::Result<()> 
                     .function_command(&["LOAD".into(), source])
                     .map_err(invalid)?;
             }
+            247 => search::import(
+                &mut data,
+                &mut engine.dbs[crate::server::search::CATALOG_DB],
+            )?,
             248 => {
                 data.len()?;
             }
@@ -387,9 +392,11 @@ pub fn export_file(source: &Path, output: &Path, cfg: Config) -> io::Result<()> 
     let mut tmp = tempfile::NamedTempFile::new_in(parent)?;
     let mut out = CheckedIo::new(BufWriter::new(&mut tmp));
     let private = crate::server::functions::CATALOG_DB;
+    let definitions =
+        crate::server::search::validate(&engine.dbs[crate::server::search::CATALOG_DB])?;
     let catalog = &engine.dbs[private];
     crate::server::functions::Catalog::recover(catalog).map_err(invalid)?;
-    let mut version = if catalog.data.entries.is_empty() {
+    let mut version = if catalog.data.entries.is_empty() && definitions.is_empty() {
         9
     } else {
         10
@@ -400,6 +407,7 @@ pub fn export_file(source: &Path, output: &Path, cfg: Config) -> io::Result<()> 
         }
     }
     write!(out, "REDIS{version:04}")?;
+    search::export(&mut out, &definitions)?;
     let mut libraries = catalog.data.entries.iter().collect::<Vec<_>>();
     libraries.sort_unstable_by_key(|(name, _)| *name);
     for (_, entry) in libraries {
@@ -411,7 +419,10 @@ pub fn export_file(source: &Path, output: &Path, cfg: Config) -> io::Result<()> 
     }
     for (index, db) in engine.dbs.iter_mut().enumerate() {
         db.expire_due(now, usize::MAX);
-        if index == private || db.data.entries.is_empty() {
+        if index == private
+            || index == crate::server::search::CATALOG_DB
+            || db.data.entries.is_empty()
+        {
             continue;
         }
         if index >= 16 {

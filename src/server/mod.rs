@@ -27,6 +27,7 @@ mod simulation;
 mod tier;
 mod wasm;
 use crate::protocol as wire;
+mod search;
 mod tenants;
 mod tls;
 mod tracking;
@@ -140,7 +141,7 @@ impl Engine {
             trigger_heads: [0; 16],
             last_trigger: Bytes::new(),
             running: Default::default(),
-            dbs: (0..=cluster::RECEIPT_DB)
+            dbs: (0..=search::CATALOG_DB)
                 .map(|i| {
                     Db::new(
                         if i >= functions::CATALOG_DB {
@@ -206,6 +207,8 @@ impl Engine {
             .validate_catalog(&e.dbs[wasm::PROGRAM_DB])
             .map_err(std::io::Error::other)?;
         triggers::validate_catalog(&e.dbs[triggers::TRIGGER_DB])?;
+        let definitions = search::validate(&e.dbs[search::CATALOG_DB])?;
+        search::rebuild(&mut e.dbs, definitions);
         e.reset_trigger_heads();
         e.functions.publish_counts(&e.running);
         e.track_memory(e.admin.memory_limit().0 > 0);
@@ -327,10 +330,20 @@ impl Engine {
                 self.admin.monitors.insert(s.id, s.peer.clone());
                 Reply::ok()
             }
+            Flushdb => {
+                if !a.is_empty() && !eq(&a[0], b"SYNC") {
+                    return Reply::error(SYNTAX);
+                }
+                self.drop_searches(Some(s.db));
+                self.dbs[s.db]
+                    .run(Flushdb, &[], now)
+                    .unwrap_or_else(Reply::error)
+            }
             Flushall => {
                 if !a.is_empty() && !eq(&a[0], b"SYNC") {
                     return Reply::error(SYNTAX);
                 }
+                self.drop_searches(None);
                 for db in &mut self.dbs[..16] {
                     if let Err(e) = db.run(Flushdb, &[], now) {
                         return Reply::error(e);
@@ -551,6 +564,9 @@ impl Engine {
             Save | Bgsave => Reply::ok(),
             Rvext | RvextRo => self.extension_call(s, r, now).unwrap_or_else(Reply::Error),
             Rvtrigger => self.trigger_command(s, a).unwrap_or_else(Reply::Error),
+            Ftcreate | Ftalter | Ftdropindex | Ftsearch | Ftinfo | Ftlist | Fttagvals => {
+                self.search_command(s, r, now).unwrap_or_else(Reply::error)
+            }
             Rvwasm => self.wasm_command(a).unwrap_or_else(Reply::Error),
             Rvwcall | RvwcallRo => self.wasm_call(s, r.op, a, now).unwrap_or_else(Reply::Error),
             Function => self.function_command(a).unwrap_or_else(Reply::Error),
@@ -1085,6 +1101,13 @@ fn bounds(op: Op) -> (usize, usize) {
         Rvhotkeys | Rvbigkeys => (1, 1),
         Dump => (1, 1),
         Restore => (3, any),
+        Ftcreate => (4, any),
+        Ftalter => (5, any),
+        Ftdropindex => (1, 2),
+        Ftsearch => (2, any),
+        Ftinfo => (1, 1),
+        Ftlist => (0, 0),
+        Fttagvals => (2, 2),
         Function | Acl | Rvwasm | Rvtrigger => (1, any),
         Rvext | RvextRo => (2, any),
         Fcall | FcallRo | EvalRo | EvalshaRo | Rvwcall | RvwcallRo => (2, any),
@@ -1305,6 +1328,10 @@ fn read_only(op: Op) -> bool {
             | Tsrange
             | Tsrevrange
             | Tsinfo
+            | Ftsearch
+            | Ftlist
+            | Fttagvals
+            | Ftinfo
             | Tsqueryindex
             | Tsmget
             | Tsmrange

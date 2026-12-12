@@ -16,6 +16,7 @@ pub(super) mod list;
 pub(super) mod pop;
 pub(super) mod rdb;
 mod sample;
+pub(in crate::server) mod search;
 pub(super) mod series;
 mod sketch;
 mod sort;
@@ -121,6 +122,7 @@ pub(super) struct Db {
     due: BTreeSet<(i64, Bytes)>,
     field_due: BTreeSet<(i64, Bytes)>,
     element_log: elements::ElementLog,
+    pub(in crate::server) searches: search::Indexes,
     series_index: series::LabelIndex,
     crdt_keys: imbl::OrdSet<Bytes>,
     watches: HashMap<Bytes, Weak<AtomicBool>>,
@@ -257,6 +259,7 @@ impl Db {
             due: BTreeSet::new(),
             field_due: BTreeSet::new(),
             element_log: Default::default(),
+            searches: Default::default(),
             series_index: Default::default(),
             crdt_keys: Default::default(),
             watches: HashMap::new(),
@@ -313,6 +316,15 @@ impl Db {
     pub fn store(&mut self, k: &Bytes, v: Object, until: Option<i64>) {
         self.store_elements(k, v, until, None);
     }
+    fn index_search(&mut self, k: &Bytes, v: Option<&Object>) {
+        if self.searches.is_empty() {
+            return;
+        }
+        let names: Vec<_> = self.searches.keys().cloned().collect();
+        for name in names {
+            self.searches.get_mut(&name).unwrap().update(k, v)
+        }
+    }
     fn store_elements(
         &mut self,
         k: &Bytes,
@@ -356,6 +368,7 @@ impl Db {
         self.resize_key(k, Some(&v));
         self.record_elements(k, Some(&v), fields);
         self.index_series(k, Some(&v));
+        self.index_search(k, Some(&v));
         if matches!(&v, Object::Crdt(_)) {
             self.crdt_keys.insert(k.clone());
         } else if matches!(self.get(k), Some(Object::Crdt(_))) {
@@ -407,6 +420,7 @@ impl Db {
             self.capture(k);
             self.record_elements(k, None, None);
             self.index_series(k, None);
+            self.index_search(k, None);
         }
         if let Some(old) = self.get(k).and_then(Object::first_field_deadline) {
             self.field_due.remove(&(old, k.clone()));

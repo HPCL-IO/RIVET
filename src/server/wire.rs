@@ -399,7 +399,14 @@ commands!(
     Vlinks = "VLINKS",
     Vismember = "VISMEMBER",
     Vrandmember = "VRANDMEMBER",
-    Vrange = "VRANGE"
+    Vrange = "VRANGE",
+    Ftcreate = "FT.CREATE",
+    Ftalter = "FT.ALTER",
+    Ftdropindex = "FT.DROPINDEX",
+    Ftsearch = "FT.SEARCH",
+    Ftinfo = "FT.INFO",
+    Ftlist = "FT._LIST",
+    Fttagvals = "FT.TAGVALS"
 );
 #[derive(Clone, Debug)]
 pub struct Request {

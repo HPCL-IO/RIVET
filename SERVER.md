@@ -539,6 +539,22 @@ Create a namespace-local Secret with a `password` key, then apply a RivetCluster
 
 The StatefulSet reconciles image changes with rolling replacement. A primary replacement recovers its volume before accepting traffic. Deleting a RivetCluster removes its managed workloads and services and retains their PVCs. Set `spec.tls.secretName` to a Secret containing `tls.crt`, `tls.key` and `ca.crt` to encrypt listeners and replication. Include the primary service DNS name in the certificate. Set `spec.tls.requireClientCertificate` to require mutual TLS and issue a certificate suitable for both server and client authentication.
 
+## Document search
+
+Use `FT.CREATE` to index selected hash keys or JSON documents by prefix. A schema accepts `TEXT`, `TAG`, `NUMERIC` and `VECTOR FLAT` fields. JSON fields use JSONPath and can declare an alias with `AS`. Text indexes support weighting, English stemming, `NOSTEM` and custom stopwords. Tag fields support explicit separators and case sensitivity. Vectors accept FLOAT32 or FLOAT64, with squared L2, cosine or inner-product distance.
+
+```text
+FT.CREATE products ON HASH PREFIX 1 item: SCHEMA title TEXT category TAG price NUMERIC SORTABLE
+HSET item:2 title "Touring bicycle" category road price 780
+FT.SEARCH products "@title:bicycle @category:{road} @price:[100 900]" SORTBY price ASC RETURN 2 title price DIALECT 2
+```
+
+`FT.SEARCH` supports conjunctions, alternatives, negation, phrases, token prefixes, field selectors, numeric intervals, exact tags and filtered K-nearest-neighbor queries. `PARAMS` supplies numeric bounds, tags and binary query vectors. `SORTBY`, `LIMIT`, `NOCONTENT`, `WITHSCORES`, `RETURN`, `INKEYS` and `FILTER` control the results. FLAT computes exact distances across candidates that satisfy the query. Text ranking uses BM25. Search results and tag values respect the requesting user's document key patterns.
+
+`FT.INFO` describes an index, `FT._LIST` lists indexes in the selected database, and `FT.TAGVALS` lists a field's visible tags. `FT.ALTER index SCHEMA ADD ...` rebuilds the schema against existing documents. `FT.DROPINDEX index` removes the definition. Add `DD` to delete matching indexed documents as well. Document changes, key and field expiry, and transactional rollback update index membership. Each local worker owns its indexes and queries its local documents.
+
+Native snapshots, the journal and replication preserve each logical database's index definitions. Recovery rebuilds postings from the documents. `FLUSHDB` removes that database's indexes and `FLUSHALL` removes them from every database. Redis RDB import reads RediSearch auxiliary encodings 24 and 27. Export writes encoding 24 for database-zero indexes. The live migration tool copies schema definitions with their documents and verifies them on the destination. A destination with a conflicting definition or extra indexes fails preflight. Use `--skip-search-indexes` for a keys-only migration with restricted credentials.
+
 ## Native observability
 
 Set `RIVET_METRICS_BIND=127.0.0.1:9108` to expose Prometheus text metrics at `/metrics`. Both TCP listeners and all local worker shards contribute. The counters record requests, errors and elapsed seconds by command and protocol. Elapsed time includes blocking waits. The listener has no authentication and defaults to disabled. Use a private monitoring address.
