@@ -1256,7 +1256,7 @@ fn bounds(op: Op) -> (usize, usize) {
         Rvlease => (2, 2),
         Rvvalidate => (3, any),
         Rvcas => (5, any),
-        Flushall => (0, 1),
+        Flushall | Flushdb => (0, 1),
         Config | Slowlog | Latency | Debug => (1, any),
         Xadd => (4, any),
         Xlen => (1, 1),
