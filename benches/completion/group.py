@@ -21,8 +21,12 @@ def main():
     parser.add_argument("--client-cpu", type=int, required=True)
     parser.add_argument("--rounds", type=int, default=6)
     parser.add_argument("--poll-us", type=int, default=300)
+    parser.add_argument("--no-hardware-counters", action="store_true")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
+    args.connections = 8
+    args.client_threads = 1
+    args.client_cpus = [args.client_cpu]
     if args.rounds < 1 or args.output.exists() or args.server_cpu == args.client_cpu:
         parser.error("Select separate CPUs, at least one round and a new output path")
     if not re.fullmatch("[0-9a-fA-F]{40}", args.revision):
