@@ -25,6 +25,8 @@ python tests/upstream_matrix.py --server /path/to/rivet-server \
 
 ## Workload comparisons
 
+The release comparison measured 71 million requests over 55 server runs on one WSL2 host. At pipeline depth 16, RC2 reached 474,834 SET/s and 776,398 GET/s, 2.32× and 2.78× the respective RC1 medians. Its server CPU time across the two operations fell from 4.125 to 1.675 microseconds per request. At depth one, RC2's GET median reached 108,519/s versus Redis's 105,764/s, with overlapping ranges. With 64 outstanding requests per connection, RC2 reached 388,224 SET/s and 821,071 GET/s. [All five servers, round-by-round data and latency](benches/RESP_PERFORMANCE.md)
+
 Callgrind counted the server's userspace instructions for 20,000 SET requests and a separate 20,000 GET requests. The symbolized copy of each build had the same machine code as its shipping executable. The RC2 Linux server executes 70.8% fewer instructions per SET and 64.4% fewer per GET than RC1 in this workload. [Callgrind data and reproduction](benches/PROFILING.md)
 
 | Linux server | Instructions per SET | Instructions per GET |

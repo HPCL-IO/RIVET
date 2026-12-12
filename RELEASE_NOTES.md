@@ -12,7 +12,7 @@ This release candidate extends the embedded library, network server and deployme
 - The Linux server uses compiler profiles trained on verified RESP2, RESP3 and RVT/1 requests across fifteen commands. The same static executable ships in the Linux archive and the OCI image. [Build and training instructions](tools/pgo/README.md)
 - Durable Wasm triggers now enqueue expirations of the source and declared target before the callback runs. Expired-key events survive callback failure and journal recovery. The callback's own writes still avoid recursive delivery.
 
-The raw request-rate measurements, latency distributions and CPU instruction profiles describe the tested binaries and workloads. [Verification](VERIFICATION.md) · [CPU profiles](benches/PROFILING.md)
+In the primary Linux workload, RC2 processed 2.32× as many SET and 2.78× as many GET requests per second as RC1. Median pipeline p99 fell from 1.343 to 0.607 ms for SET and from 1.031 to 0.463 ms for GET. Eight connections each used a pipeline depth of 16. [Three workloads and five servers](benches/RESP_PERFORMANCE.md) · [Verification](VERIFICATION.md) · [CPU profiles](benches/PROFILING.md)
 
 ## Implementation decisions
 
