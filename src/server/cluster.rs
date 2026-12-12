@@ -24,6 +24,7 @@ use std::{
 use tokio::{sync::watch, task::JoinSet};
 
 mod coordinate;
+mod feed;
 mod topology;
 
 const SLOTS: usize = 16384;
@@ -71,7 +72,7 @@ pub(super) struct Local {
 
 #[derive(Default)]
 pub(super) struct History {
-    batches: VecDeque<(u64, Vec<(Bytes, Reply)>)>,
+    batches: VecDeque<(u64, Bytes)>,
     dropped: u64,
     bytes: usize,
 }
@@ -125,6 +126,10 @@ fn keys(r: &Request) -> Vec<&Bytes> {
 }
 
 impl Local {
+    pub(super) fn halt(&self) {
+        self.state.fault.store(true, Ordering::Release);
+    }
+
     fn owner(&self, s: usize) -> u16 {
         self.state.owner[s].load(Ordering::Acquire)
     }
@@ -268,19 +273,19 @@ pub async fn serve_cluster_ready(
         .as_deref()
         .map(super::encryption::Key::load)
         .transpose()?;
-    let mut entropy = [0u8; 16];
-    getrandom::fill(&mut entropy).map_err(io::Error::other)?;
+    let (epoch, revision) = feed::restore(&nodes)?;
     let state = Arc::new(State {
         nodes,
         owner: owners.into_iter().map(AtomicU16::new).collect(),
         importing: (0..SLOTS).map(|_| AtomicU16::new(NONE)).collect(),
         migrating: (0..SLOTS).map(|_| AtomicU16::new(NONE)).collect(),
         directory: root,
-        epoch: format!("{:032x}", u128::from_be_bytes(entropy)).into(),
-        sequence: AtomicU64::new(0),
+        epoch,
+        sequence: AtomicU64::new(revision),
         fault: AtomicBool::new(false),
         key,
     });
+    coordinate::recover(&state)?;
     for (i, (_, router)) in routers.iter().enumerate() {
         let mut e = router.root.engine.lock();
         e.cluster = Some(Local {
@@ -289,7 +294,6 @@ pub async fn serve_cluster_ready(
         });
         e.dbs[0].cluster_keys = Some(HashSet::new());
     }
-    coordinate::recover(&state)?;
     let (stop, _) = watch::channel(false);
     let mut workers = JoinSet::new();
     let expected = routers.len();

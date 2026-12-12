@@ -88,7 +88,7 @@ fn read_batch(source: impl Read) -> io::Result<(Vec<Change>, Vec<Window>)> {
             .with_limit(super::HISTORY_LIMIT as u64)
             .deserialize_from(&mut source)
             .map_err(io::Error::other)?;
-        if usize::from(change.db) > crate::server::triggers::TRIGGER_DB
+        if usize::from(change.db) == crate::server::cluster::RECEIPT_DB
             || (change.value.is_none() && change.expires.is_some())
         {
             return Err(io::Error::other("invalid replicated change"));
@@ -266,6 +266,12 @@ impl Connection {
             .any(|window| !window.can_apply(&engine.dbs[usize::from(window.db)]))
         {
             return Err(io::Error::other("nonmonotonic database change window"));
+        }
+        if changes
+            .iter()
+            .any(|change| usize::from(change.db) >= engine.dbs.len())
+        {
+            return Err(io::Error::other("unknown replicated database"));
         }
         let stage_catalog = |index: usize| {
             if !changes.iter().any(|c| usize::from(c.db) == index) {

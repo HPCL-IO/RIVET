@@ -78,9 +78,25 @@ fn finish(state: &State, engines: &mut Engines<'_>, decision: &Decision) -> io::
         .iter()
         .map(|e| usize::from(e.node))
         .collect();
+    let history_owner = affected
+        .iter()
+        .copied()
+        .min()
+        .filter(|_| decision.ownership.is_none());
     for (i, engine) in engines.iter_mut().enumerate() {
-        if !affected.contains(&i) || receipt_matches(engine, &decision.id) {
+        let pending =
+            history_owner == Some(i) && !feed::recorded(&engine.dbs[RECEIPT_DB], &decision.id);
+        if !affected.contains(&i) || receipt_matches(engine, &decision.id) && !pending {
             continue;
+        }
+        if pending {
+            let rows = decision
+                .effects
+                .iter()
+                .map(|e| (e.key.clone(), e.value.clone()))
+                .collect();
+            engine.stage_cluster_batch(state, rows)?;
+            feed::mark(&mut engine.dbs[RECEIPT_DB], &decision.id);
         }
         mark(engine, decision);
         engine.commit_journal()?;
@@ -390,22 +406,18 @@ impl Local {
                     .filter(|(v, _)| *v > n)
                     .collect();
                 rows.sort_unstable_by_key(|(v, _)| *v);
-                Ok(Reply::Array(
-                    rows.into_iter()
-                        .take(limit)
-                        .map(|(v, changes)| {
-                            Reply::Array(vec![
-                                Reply::Int(*v as i64),
-                                Reply::Map(
-                                    changes
-                                        .iter()
-                                        .map(|(k, val)| (Reply::Bulk(k.clone()), val.clone()))
-                                        .collect(),
-                                ),
-                            ])
-                        })
-                        .collect(),
-                ))
+                let page = rows
+                    .into_iter()
+                    .take(limit)
+                    .map(|(revision, batch)| {
+                        Ok(Reply::Array(vec![
+                            Reply::Int(*revision as i64),
+                            feed::reply(batch)?,
+                        ]))
+                    })
+                    .collect::<io::Result<Vec<_>>>()
+                    .map_err(|e| e.to_string())?;
+                Ok(Reply::Array(page))
             }
             _ => {
                 let (s, target) = match a {
@@ -517,72 +529,10 @@ impl Local {
             self.state.fault.store(true, Ordering::Release);
             return Err(format!("CLUSTERDOWN cluster decision needs recovery: {e}"));
         }
-        if decision.ownership.is_none() {
-            let size = decision
-                .effects
-                .iter()
-                .map(|e| {
-                    e.key.len()
-                        + 32
-                        + e.value
-                            .as_ref()
-                            .map_or(0, |v| bincode::serialized_size(v).unwrap_or(0) as usize)
-                })
-                .sum();
-            let changes = decision
-                .effects
-                .into_iter()
-                .map(|e| (e.key, e.value.map_or(Reply::Null, |v| v.reply())))
-                .collect();
-            engines[usize::from(self.index)]
-                .cluster_log
-                .append(&self.state, size, changes);
-        }
         Ok(())
     }
 }
 
-impl Engine {
-    pub(in crate::server) fn record_cluster_batch(&mut self) {
-        let Some(local) = &self.cluster else { return };
-        let db = &mut self.dbs[0];
-        let keys = db
-            .cluster_keys
-            .as_mut()
-            .map(std::mem::take)
-            .unwrap_or_default();
-        if keys.is_empty() {
-            return;
-        }
-        let mut bytes = 0;
-        let changes = keys
-            .into_iter()
-            .map(|key| {
-                let entry = db.data.entries.get(&key);
-                bytes += key.len()
-                    + entry.map_or(0, |e| {
-                        bincode::serialized_size(&e.value).unwrap_or(0) as usize
-                    })
-                    + 32;
-                (key, entry.map_or(Reply::Null, |e| e.value.reply()))
-            })
-            .collect();
-        self.cluster_log.append(&local.state, bytes, changes);
-    }
-}
-impl History {
-    fn append(&mut self, state: &State, bytes: usize, mut changes: Vec<(Bytes, Reply)>) {
-        changes.sort_unstable_by(|a, b| a.0.cmp(&b.0));
-        let rev = state.sequence.fetch_add(1, Ordering::AcqRel) + 1;
-        self.bytes += bytes;
-        self.batches.push_back((rev, changes));
-        if self.bytes > 32 << 20 || self.batches.len() > 8192 {
-            self.batches.clear();
-            self.bytes = 0;
-            self.dropped = rev;
-        }
-    }
-}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -634,18 +584,30 @@ mod tests {
             persist_decision(&state(&engines), &decision).unwrap();
             let mut first = engines[0].lock();
             effect(&mut first, &decision.effects[0]);
+            let rows = decision
+                .effects
+                .iter()
+                .map(|e| (e.key.clone(), e.value.clone()))
+                .collect();
+            first.stage_cluster_batch(&state(&engines), rows).unwrap();
+            feed::mark(&mut first.dbs[RECEIPT_DB], &decision.id);
             mark(&mut first, &decision);
             first.commit_journal().unwrap();
             first.sync_journal().unwrap();
             first.journal.as_ref().unwrap().revision
         };
         let engines = open();
-        recover(&state(&engines)).unwrap();
+        let state = state(&engines);
+        let (_, latest) = feed::restore(&state.nodes).unwrap();
+        state.sequence.store(latest, Ordering::Release);
+        recover(&state).unwrap();
+        assert_eq!(state.sequence.load(Ordering::Acquire), 1);
+        assert_eq!(engines[0].lock().cluster_log.batches.len(), 1);
         assert!(!root.path().join(FILE).exists());
         for engine in &engines {
             let e = engine.lock();
             assert!(receipt_matches(&e, &decision.id));
-            assert_eq!(e.journal.as_ref().unwrap().revision, first_revision);
+            assert_eq!(e.journal.as_ref().unwrap().revision, first_revision + 1);
             assert_eq!(
                 e.dbs[0].data.entries[b"k".as_slice()].value.reply(),
                 Reply::text("value")

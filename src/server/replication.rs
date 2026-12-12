@@ -159,6 +159,12 @@ impl Replication {
         let mut changed = false;
         self.revisions.resize(dbs.len(), 0);
         for (i, db) in dbs.iter_mut().enumerate() {
+            if i == super::cluster::RECEIPT_DB {
+                if let Some(keys) = &mut db.replica_keys {
+                    keys.clear();
+                }
+                continue;
+            }
             changed |= self.revisions[i] != db.data.revision;
             self.revisions[i] = db.data.revision;
             if let Some(keys) = &mut db.replica_keys {
@@ -488,7 +494,7 @@ impl Engine {
             .enumerate()
             .map(|(i, db)| db.public_window(i as u8, 0))
             .collect::<Vec<_>>();
-        let snapshot = persist::Snapshot::capture(self, self.now());
+        let snapshot = persist::Snapshot::for_replication(self, self.now());
         s.replication_stream = Some(SessionTransfer {
             stream: Transfer::start(move |mut w| {
                 cdc::write_windows(&mut w, &windows)?;

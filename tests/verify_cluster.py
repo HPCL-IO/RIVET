@@ -137,7 +137,12 @@ def verify(exe):
             wire.call("ASKING") == b"+OK"
             and wire.call("SET", new, "imported") == b"+OK"
         )
+        pre_move = source.execute_command("RVCLUSTER", "CURSOR")
+        before = source.execute_command("RVCLUSTER", "CHANGES", epoch, revision, 4096)
+        assert [rev for rev, _ in before] == list(range(revision + 1, pre_move[1] + 1))
+        assert all(set(row[1][::2]) == {keys[0], keys[2]} for row in before[:17])
         source.execute_command("RVCLUSTER", "MOVE", slot, ids[2])
+        assert source.execute_command("RVCLUSTER", "CURSOR") == pre_move
         assert cluster.get(keys[0]) == b"-9" and cluster.get(new) == b"imported"
         assert target.pexpiretime(keys[0]) == expiry
         assert source.execute_command("CLUSTER", "COUNTKEYSINSLOT", slot) == 0
@@ -147,6 +152,16 @@ def verify(exe):
         launch()
         assert target.get(keys[0]) == b"-9" and target.pexpiretime(keys[0]) == expiry
         assert target.get(new) == b"imported" and clients[1].get(keys[1]) == b"1"
+        assert clients[1].execute_command("RVCLUSTER", "CURSOR") == pre_move
+        assert (
+            target.execute_command("RVCLUSTER", "CHANGES", epoch, revision, 4096)
+            == before
+        )
+        assert target.execute_command("RVCLUSTER", "CHANGES", *pre_move, 5) == []
+        target.set(keys[0], "after restart")
+        assert source.execute_command("RVCLUSTER", "CHANGES", *pre_move, 5) == [
+            [pre_move[1] + 1, [keys[0], b"after restart"]]
+        ]
         assert not (root / "data" / "pending.rvc").exists()
     print(
         "Three primaries, hash tags, MOVED/ASK, atomic migration, cross-shard rollback, concurrent Lua, batched feed and crash restart passed."
