@@ -373,3 +373,41 @@ A two-round trial tested Redis and Valkey defaults and 100 Hz configurations, pl
 | Valkey100 | 459,559 | 461,462 | 1,154,962 | 1,228,691 |
 
 The Redis I/O thread trial also used a four-thread client across four physical core IDs with three million requests per command at P64. A single server core gave 1,199,041 SET/s and 1,332,149 GET/s with default I/O processing, 705,053 and 855,920 with two server I/O threads, and 225,921 and 315,192 with four. [P16 peer profiles](results/ryzen-7945hx/peer-tuning-p16.json) · [P64 peer profiles](results/ryzen-7945hx/peer-tuning-p64.json) · [Four-thread client](results/ryzen-7945hx/redis-io-four-p64.json)
+
+## SET ownership and receive-buffer capacity
+
+Two separate trials used the full P1/P16/P64 request counts and key spaces with 300 microseconds of bounded polling. Both ran three builds in one order and then in the exact reverse order. Throughput and p99 are the medians of those two measurements. Raw samples include client and server CPU for each timed command.
+
+### Value ownership
+
+| Depth | Build | SET/s | GET/s | p99 SET/GET (ms) |
+|---:|---|---:|---:|---:|
+| 1 | aa2058c1 | 41,632 | 41,102 | 0.287 / 0.303 |
+| 1 | ef2121f3 | 42,301 | 41,806 | 0.283 / 0.287 |
+| 1 | 2fd81a64 | 42,420 | 42,134 | 0.283 / 0.279 |
+| 16 | aa2058c1 | 521,538 | 645,534 | 0.347 / 0.319 |
+| 16 | ef2121f3 | 525,685 | 677,647 | 0.355 / 0.291 |
+| 16 | 2fd81a64 | 522,878 | 636,794 | 0.347 / 0.303 |
+| 64 | aa2058c1 | 1,356,516 | 1,430,699 | 0.519 / 0.479 |
+| 64 | ef2121f3 | 1,408,714 | 1,557,868 | 0.479 / 0.467 |
+| 64 | 2fd81a64 | 1,439,072 | 1,589,629 | 0.455 / 0.451 |
+
+[P1 samples](results/ryzen-7945hx/owned-aa2058c1-p1.json) · [P16 samples](results/ryzen-7945hx/owned-aa2058c1-p16.json) · [P64 samples](results/ryzen-7945hx/owned-aa2058c1-p64.json)
+
+### Receive-buffer capacity
+
+| Depth | Build | SET/s | GET/s | p99 SET/GET (ms) | Peak RSS (MiB) |
+|---:|---|---:|---:|---:|---:|
+| 1 | 60b9a2b4 | 43,721 | 42,692 | 0.275 / 0.279 | 184.84 |
+| 1 | aa2058c1 | 41,734 | 43,857 | 0.291 / 0.279 | 180.52 |
+| 1 | ef2121f3 | 41,982 | 42,956 | 0.287 / 0.275 | 178.13 |
+| 16 | 60b9a2b4 | 547,201 | 641,255 | 0.347 / 0.299 | 11.02 |
+| 16 | aa2058c1 | 508,393 | 642,110 | 0.355 / 0.303 | 10.87 |
+| 16 | ef2121f3 | 532,363 | 665,337 | 0.339 / 0.291 | 9.14 |
+| 64 | 60b9a2b4 | 1,447,768 | 1,545,782 | 0.471 / 0.479 | 11.02 |
+| 64 | aa2058c1 | 1,385,126 | 1,495,264 | 0.507 / 0.495 | 10.88 |
+| 64 | ef2121f3 | 1,358,303 | 1,458,286 | 0.507 / 0.507 | 9.13 |
+
+[P1 samples](results/ryzen-7945hx/reads-60b9a2b4-p1.json) · [P16 samples](results/ryzen-7945hx/reads-60b9a2b4-p16.json) · [P64 samples](results/ryzen-7945hx/reads-60b9a2b4-p64.json)
+
+The receive-buffer build improved both deep-pipeline medians relative to aa2058c1. At P1 it improved SET and reduced GET throughput in this short trial. At 65,536 keys and 256-byte values, the maximum RSS reached 184.84 MiB versus 180.52 MiB for aa2058c1 and 178.13 MiB for ef2121f3. For 60b9a2b4, RSS was 183.62–184.76 MiB just after warmup and 183.70–184.84 MiB after 200,000 additional SETs. Process high-water marks include the executable and all allocator-backed storage.
