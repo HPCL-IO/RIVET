@@ -55,6 +55,27 @@ async fn main() -> io::Result<()> {
                 .ok_or_else(|| io::Error::other("set RIVET_STORAGE_KEY_FILE"))?;
             return encrypt_snapshot(source.as_ref(), output.as_ref(), key.as_ref());
         }
+        Some(command @ ("--import-rdb" | "--export-rdb")) => {
+            let args: Vec<_> = env::args_os().skip(2).collect();
+            let [source, output] = &args[..] else {
+                return Err(io::Error::other(
+                    "expected a source file and a new output file",
+                ));
+            };
+            let convert = if command == "--import-rdb" {
+                rivet_kv::server::import_rdb
+            } else {
+                rivet_kv::server::export_rdb
+            };
+            return convert(
+                source.as_ref(),
+                output.as_ref(),
+                Config {
+                    storage_key_file: env::var_os("RIVET_STORAGE_KEY_FILE").map(PathBuf::from),
+                    ..Config::default()
+                },
+            );
+        }
         Some("--recover-journal") => {
             let args: Vec<_> = env::args_os().skip(2).collect();
             let [source, revision, output] = &args[..] else {
@@ -74,6 +95,9 @@ async fn main() -> io::Result<()> {
             return Ok(());
         }
         Some("--help") => {
+            println!(
+                "rivet-server --import-rdb <source.rdb> <new.rvt>\nrivet-server --export-rdb <source.rvt> <new.rdb>"
+            );
             println!(
                 "rivet-server\nRIVET_REDIS_BIND=127.0.0.1:6379\nRIVET_NATIVE_BIND=127.0.0.1:6380\nRIVET_PASSWORD or RIVET_PASSWORD_FILE\nRIVET_SNAPSHOT=<file> RIVET_SNAPSHOT_SECONDS=60\nRIVET_JOURNAL=<file> RIVET_FSYNC=always|everysec|no\nRIVET_STORAGE_KEY_FILE=<32-byte-key-file>\nRIVET_RING_CAPACITY=4096 RIVET_MAX_CLIENTS=4096\nrivet-server --recover-journal <journal> <revision> <new-snapshot>\nrivet-server --encrypt-snapshot <snapshot> <new-encrypted-snapshot>\nRIVET_CONFIG=<runtime-settings-file>\nTLS: RIVET_TLS_CERT=<chain.pem> RIVET_TLS_KEY=<key.pem> [RIVET_TLS_CLIENT_CA=<roots.pem>]"
             );

@@ -1,0 +1,361 @@
+use super::{
+    ARITY, Db, Fields, Members, Object, Op, Reply, Result as CommandResult, SYNTAX, eq, integer,
+    sorted::SortedSet,
+};
+use crate::server::{Config, Engine, persist};
+use bytes::Bytes;
+use imbl::Vector;
+use std::{
+    fs::File,
+    io::{self, BufReader, BufWriter, Read, Write},
+    path::Path,
+};
+
+mod encoding;
+mod packed;
+use encoding::{CheckedIo, Reader, crc64, write_len, write_string};
+
+const VERSION: u16 = 9;
+const OBJECT_LIMIT: usize = 256 * 1024 * 1024;
+const RESTORE_LIMIT: usize = 64 * 1024 * 1024;
+
+fn invalid(message: impl std::fmt::Display) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, message.to_string())
+}
+
+fn object_type(object: &Object) -> io::Result<u8> {
+    #[allow(unreachable_patterns)]
+    match object {
+        Object::String(_) => Ok(0),
+        Object::List(_) => Ok(1),
+        Object::Set(_) => Ok(2),
+        Object::Hash(_) => Ok(4),
+        Object::Sorted(_) => Ok(5),
+        _ => Err(invalid("unsupported object type in RDB export")),
+    }
+}
+
+fn encode(out: &mut impl Write, value: &Object) -> io::Result<()> {
+    #[allow(unreachable_patterns)]
+    match value {
+        Object::String(s) => write_string(out, s),
+        Object::List(list) => {
+            write_len(out, list.len())?;
+            for item in list {
+                write_string(out, item)?;
+            }
+            Ok(())
+        }
+        Object::Set(set) => {
+            write_len(out, set.len())?;
+            for item in set {
+                write_string(out, item)?;
+            }
+            Ok(())
+        }
+        Object::Hash(hash) => {
+            write_len(out, hash.len())?;
+            for (field, value) in hash {
+                write_string(out, field)?;
+                write_string(out, value)?;
+            }
+            Ok(())
+        }
+        Object::Sorted(set) => {
+            write_len(out, set.order.len())?;
+            for (member, score) in set.order.iter().rev() {
+                write_string(out, member)?;
+                out.write_all(&score.to_le_bytes())?;
+            }
+            Ok(())
+        }
+        _ => Err(invalid("unsupported object type in RDB export")),
+    }
+}
+
+fn decimal_score(bytes: &[u8]) -> io::Result<f64> {
+    std::str::from_utf8(bytes)
+        .ok()
+        .and_then(|v| v.parse::<f64>().ok())
+        .filter(|v| !v.is_nan())
+        .ok_or_else(|| invalid("invalid RDB sorted set score"))
+}
+
+fn sorted_insert(set: &mut SortedSet, member: Bytes, score: f64) -> io::Result<()> {
+    if score.is_nan() || set.scores.contains_key(&member) {
+        return Err(invalid("invalid RDB sorted set entry"));
+    }
+    set.put(member, score);
+    Ok(())
+}
+
+impl<R: Read> Reader<R> {
+    fn decode(&mut self, kind: u8) -> io::Result<Object> {
+        match kind {
+            0 => Ok(Object::String(self.string()?)),
+            1..=5 => {
+                let n = self.count(32)?;
+                if n == 0 {
+                    return Err(invalid("empty RDB collection"));
+                }
+                match kind {
+                    1 => (0..n)
+                        .map(|_| self.string())
+                        .collect::<io::Result<Vector<_>>>()
+                        .map(Object::List),
+                    2 => {
+                        let mut set = Members::new();
+                        for _ in 0..n {
+                            if set.insert(self.string()?).is_some() {
+                                return Err(invalid("duplicate set member"));
+                            }
+                        }
+                        Ok(Object::Set(set))
+                    }
+                    4 => {
+                        let mut hash = Fields::new();
+                        for _ in 0..n {
+                            let field = self.string()?;
+                            if hash.insert(field, self.string()?).is_some() {
+                                return Err(invalid("duplicate hash field"));
+                            }
+                        }
+                        Ok(Object::Hash(hash))
+                    }
+                    _ => {
+                        let mut set = SortedSet::default();
+                        for _ in 0..n {
+                            let member = self.string()?;
+                            let score = if kind == 5 {
+                                f64::from_le_bytes(self.fixed()?)
+                            } else {
+                                match self.byte()? {
+                                    253 => return Err(invalid("invalid sorted set NaN")),
+                                    254 => f64::INFINITY,
+                                    255 => f64::NEG_INFINITY,
+                                    n => decimal_score(&self.bytes(n as usize)?)?,
+                                }
+                            };
+                            sorted_insert(&mut set, member, score)?;
+                        }
+                        Ok(Object::Sorted(set))
+                    }
+                }
+            }
+            9..=14 | 16..=18 | 20 => self.packed_object(kind),
+            _ => Err(invalid(format!("unsupported RDB object encoding {kind}"))),
+        }
+    }
+}
+
+struct Payload(Vec<u8>);
+
+impl Write for Payload {
+    fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+        if data.len() > crate::protocol::MAX_FRAME.saturating_sub(self.0.len() + 10) {
+            return Err(invalid("DUMP payload exceeds frame limit"));
+        }
+        self.0.extend_from_slice(data);
+        Ok(data.len())
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+impl Db {
+    pub(super) fn dump_restore(&mut self, op: Op, a: &[Bytes], now: i64) -> CommandResult<Reply> {
+        if op == Op::Dump {
+            let [key] = a else {
+                return Err(ARITY);
+            };
+            let Some(obj) = self.get(key) else {
+                return Ok(Reply::Null);
+            };
+            let mut out = Payload(vec![
+                object_type(obj).map_err(|_| "ERR unsupported DUMP type")?,
+            ]);
+            encode(&mut out, obj).map_err(|_| "ERR object exceeds DUMP limit")?;
+            out.0.extend_from_slice(&VERSION.to_le_bytes());
+            out.0.extend_from_slice(&crc64(0, &out.0).to_le_bytes());
+            return Ok(Reply::Bulk(out.0.into()));
+        }
+        let [key, ttl, value, options @ ..] = a else {
+            return Err(ARITY);
+        };
+        let (mut replace, mut absolute) = (false, false);
+        for opt in options {
+            if eq(opt, b"REPLACE") {
+                replace = true;
+            } else if eq(opt, b"ABSTTL") {
+                absolute = true;
+            } else {
+                return Err(SYNTAX);
+            }
+        }
+        if !replace && self.get(key).is_some() {
+            return Err("BUSYKEY Target key name already exists.");
+        }
+        let ttl = integer(ttl)?;
+        if ttl < 0 {
+            return Err("ERR Invalid TTL value, must be >= 0");
+        }
+        let expires = if ttl == 0 {
+            None
+        } else if absolute {
+            Some(ttl)
+        } else {
+            Some(now.checked_add(ttl).ok_or("ERR invalid expire time")?)
+        };
+        let invalid_payload = "ERR DUMP payload version or checksum are wrong";
+        if value.len() < 11 {
+            return Err(invalid_payload);
+        }
+        let checksum = value.len() - 8;
+        let version = u16::from_le_bytes(value[checksum - 2..checksum].try_into().unwrap());
+        if !(1..=15).contains(&version)
+            || crc64(0, &value[..checksum])
+                != u64::from_le_bytes(value[checksum..].try_into().unwrap())
+        {
+            return Err(invalid_payload);
+        }
+        let mut input = Reader::new(&value[1..checksum - 2], RESTORE_LIMIT);
+        let object = input
+            .decode(value[0])
+            .map_err(|_| "ERR Bad data format or unsupported object type")?;
+        if !input.io.is_empty() {
+            return Err(invalid_payload);
+        }
+        if expires.is_some_and(|at| at <= now) {
+            self.delete(key);
+        } else {
+            self.store(key, object, expires);
+        }
+        Ok(Reply::ok())
+    }
+}
+
+fn conversion_engine(mut cfg: Config) -> io::Result<Engine> {
+    cfg.snapshot = None;
+    cfg.journal = None;
+    Engine::new(&cfg)
+}
+
+pub fn import_file(source: &Path, output: &Path, cfg: Config) -> io::Result<()> {
+    let _lock = persist::lock(output)?;
+    let file = File::open(source)?;
+    let mut engine = conversion_engine(cfg)?;
+    let mut data = Reader::new(CheckedIo::new(BufReader::new(file)), OBJECT_LIMIT);
+    let header: [u8; 9] = data.fixed()?;
+    if &header[..5] != b"REDIS" || !header[5..].iter().all(u8::is_ascii_digit) {
+        return Err(invalid("invalid Redis RDB header"));
+    }
+    let version = std::str::from_utf8(&header[5..])
+        .unwrap()
+        .parse::<u16>()
+        .map_err(invalid)?;
+    if !(5..=15).contains(&version) {
+        return Err(invalid("unsupported Redis RDB version"));
+    }
+    let mut index = 0;
+    let mut deadline = None;
+    let now = engine.now();
+    loop {
+        data.budget = OBJECT_LIMIT;
+        let kind = data.byte()?;
+        match kind {
+            244 => {
+                data.len()?;
+                data.len()?;
+                data.len()?;
+            }
+            248 => {
+                data.len()?;
+            }
+            249 => {
+                data.byte()?;
+            }
+            250 => {
+                data.string()?;
+                data.string()?;
+            }
+            251 => {
+                data.len()?;
+                data.len()?;
+            }
+            252 => {
+                deadline = Some(i64::from_le_bytes(data.fixed()?));
+            }
+            253 => {
+                deadline = Some(i64::from(i32::from_le_bytes(data.fixed()?)) * 1000);
+            }
+            254 => {
+                index = data.len()?;
+                if index >= 16 {
+                    return Err(invalid("database index exceeds RIVET database count"));
+                }
+            }
+            255 => break,
+            _ => {
+                let key = data.string()?;
+                let object = data.decode(kind)?;
+                if engine.dbs[index].get(&key).is_some() {
+                    return Err(invalid("duplicate RDB key"));
+                }
+                if deadline.is_none_or(|at| at > now) {
+                    engine.dbs[index].store(&key, object, deadline);
+                }
+                deadline = None;
+            }
+        }
+    }
+    let actual = data.io.crc;
+    let expected = u64::from_le_bytes(data.fixed()?);
+    if expected != 0 && actual != expected {
+        return Err(invalid("Redis RDB checksum mismatch"));
+    }
+    if data.io.read(&mut [0u8; 1])? != 0 {
+        return Err(invalid("trailing Redis RDB data"));
+    }
+    persist::write_snapshot(output, &mut engine, now, false)
+}
+
+pub fn export_file(source: &Path, output: &Path, cfg: Config) -> io::Result<()> {
+    let _source = persist::lock(source)?;
+    let _target = persist::lock(output)?;
+    File::open(source)?;
+    let mut engine = conversion_engine(cfg)?;
+    persist::load(source, &mut engine)?;
+    let now = engine.now();
+    let parent = persist::parent(output);
+    let mut tmp = tempfile::NamedTempFile::new_in(parent)?;
+    let mut out = CheckedIo::new(BufWriter::new(&mut tmp));
+    out.write_all(b"REDIS0009")?;
+    for (index, db) in engine.dbs.iter_mut().enumerate() {
+        db.expire_due(now, usize::MAX);
+        if db.data.entries.is_empty() {
+            continue;
+        }
+        if index >= 16 {
+            return Err(invalid("unsupported RIVET metadata in RDB export"));
+        }
+        out.write_all(&[254])?;
+        write_len(&mut out, index)?;
+        for (key, entry) in &db.data.entries {
+            if let Some(at) = db.deadlines.get(key) {
+                out.write_all(&[252])?;
+                out.write_all(&at.to_le_bytes())?;
+            }
+            out.write_all(&[object_type(&entry.value)?])?;
+            write_string(&mut out, key)?;
+            encode(&mut out, &entry.value)?;
+        }
+    }
+    out.write_all(&[255])?;
+    out.io.write_all(&out.crc.to_le_bytes())?;
+    out.io.flush()?;
+    drop(out);
+    tmp.as_file().sync_all()?;
+    tmp.persist_noclobber(output).map_err(|e| e.error)?;
+    persist::sync_directory(parent)
+}

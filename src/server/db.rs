@@ -7,6 +7,7 @@ mod hll;
 mod lcs;
 pub(super) mod list;
 pub(super) mod pop;
+pub(super) mod rdb;
 mod sort;
 pub(super) mod sorted;
 pub(super) mod stream;
@@ -308,6 +309,7 @@ impl Db {
             | Xreadgroup | Xack | Xpending | Xclaim | Xautoclaim | Xackdel | Xdelex => {
                 self.stream_command(op, a, now)
             }
+            Dump | Restore => self.dump_restore(op, a, now),
             Getrange | Setrange | Incrbyfloat | Hincrbyfloat | Hstrlen | Lcs | Sunion | Sinter
             | Sdiff | Sunionstore | Sinterstore | Sdiffstore | Sintercard | Smove | Smismember
             | Rename | Renamenx | Copy => self.data_command(op, a, now),

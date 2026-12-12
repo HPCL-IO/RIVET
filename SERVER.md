@@ -172,6 +172,19 @@ Python, Go, Node.js and Java clients provide snapshot and change-feed calls on t
 
 ## Migrate from Redis
 
+### RDB files and serialized values
+
+Use the offline file converters to transfer a Redis dump or a RIVET snapshot. Both commands publish the destination atomically and require a new output path.
+
+```sh
+rivet-server --import-rdb dump.rdb imported.rvt
+rivet-server --export-rdb imported.rvt exported.rdb
+```
+
+The reader accepts RDB versions 5 through 15 for strings, lists, sets, hashes and sorted sets, including integer and LZF string encodings, intset, zipmap, ziplist, listpack and both quicklist formats. It checks Redis CRC64 when present. The writer uses version 9 with ordinary collection encodings and binary floating-point scores. Both directions preserve binary values, database numbers and absolute key expiry times. Auxiliary information about the source and eviction history is ignored. An unsupported object or function library stops the conversion before publication.
+
+`DUMP key` and `RESTORE key ttl payload [REPLACE] [ABSTTL]` use the same object encodings and a Redis-compatible version and checksum footer. A TTL of zero creates a persistent key. RESTORE validates the entire value before replacing an existing key. Encoded payloads must fit the protocol frame limit. The decoded-object budgets are 64 MiB for RESTORE and 256 MiB for files.
+
 Use `tools/migrate.py` with Python and redis-py 8.2.0. It migrates strings, hashes, sets, lists, sorted sets and streams with their exact absolute expiration times, and works with Redis 7 or later. Choose a maintenance window, drain clients and stop writes for the duration of copying and verification. Synchronize host clocks.
 
 The migration reconstructs each stream under a temporary key and checks its entries, group cursors, consumer membership, pending ownership, delivery counts and timestamps before renaming it into place. It preserves pending references to deleted entries. Consumer activity clocks start at the migration time. Migration rejects streams containing producer deduplication records or unowned pending messages during inventory.
@@ -215,9 +228,9 @@ Release measurements on Windows x64, Intel Core i9-10900KF, loopback TCP, with s
 
 | Operation | Pipeline depth | RESP2 ops/s | RVT/1 ops/s | RESP2 p99 per batch | RVT/1 p99 per batch |
 |---|---:|---:|---:|---:|---:|
-| SET | 1 | 36,803 | 37,343 | 68.1 µs | 77.8 µs |
-| GET | 1 | 36,922 | 37,819 | 63.3 µs | 59.8 µs |
-| SET | 64 | 882,609 | 995,367 | 124.9 µs | 119.8 µs |
-| GET | 64 | 1,209,547 | 1,396,497 | 106.6 µs | 101.2 µs |
+| SET | 1 | 36,803 | 37,343 | 68.1 Âµs | 77.8 Âµs |
+| GET | 1 | 36,922 | 37,819 | 63.3 Âµs | 59.8 Âµs |
+| SET | 64 | 882,609 | 995,367 | 124.9 Âµs | 119.8 Âµs |
+| GET | 64 | 1,209,547 | 1,396,497 | 106.6 Âµs | 101.2 Âµs |
 
 Both listeners used the same RIVET release engine. Redis 7.2.11 served as the independent reference for compatibility and bidirectional migration.

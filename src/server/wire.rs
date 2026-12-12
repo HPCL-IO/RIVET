@@ -232,7 +232,9 @@ commands!(
     Xackdel,
     Xdelex,
     Sort,
-    SortRo = "SORT_RO"
+    SortRo = "SORT_RO",
+    Dump,
+    Restore
 );
 #[derive(Clone, Debug)]
 pub struct Request {

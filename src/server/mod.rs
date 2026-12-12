@@ -2,6 +2,7 @@ mod admin;
 mod blocking;
 mod db;
 mod encryption;
+pub use db::rdb::{export_file as export_rdb, import_file as import_rdb};
 mod info;
 mod journal;
 #[cfg(test)]
@@ -617,6 +618,8 @@ fn bounds(op: Op) -> (usize, usize) {
         Xdelex => (4, any),
         Info => (0, any),
         Rvbackup => (0, 3),
+        Dump => (1, 1),
+        Restore => (3, any),
         Get | Getdel | Ttl | Pttl | Persist | Type | Hgetall | Hkeys | Hvals | Hlen | Smembers
         | Scard | Incr | Decr | Select | Echo | Strlen | Keys | Expiretime | Pexpiretime => (1, 1),
         Set => (2, any),
@@ -766,6 +769,7 @@ fn read_only(op: Op) -> bool {
             | Rvrev
             | Rvget
             | SortRo
+            | Dump
             | Rvvalidate
             | Rvchanges
             | Rvsnapshot

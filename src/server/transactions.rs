@@ -105,6 +105,7 @@ fn data_command(op: Op) -> bool {
                 | Xdelex
                 | Rvlease
                 | Sort
+                | Restore
                 | Rvcas
         )
 }
