@@ -5,6 +5,7 @@ use crate::server::{Format, Peer, Reply, db::rdb};
 use crate::server::{
     Op, Request,
     db::{
+        Db,
         list::End,
         pop::{self, Take},
     },
@@ -16,6 +17,13 @@ pub(super) struct Stream {
     peer: Peer,
     selected: Option<u8>,
     ping: Instant,
+}
+
+fn request_args(request: &Request) -> Vec<Bytes> {
+    let mut args = Vec::with_capacity(request.args.len() + 1);
+    args.push(request.op.name().to_ascii_uppercase().into());
+    args.extend_from_slice(&request.args);
+    args
 }
 
 fn command(args: Vec<Bytes>) -> Reply {
@@ -51,7 +59,7 @@ impl Engine {
         let mut replies = Vec::with_capacity(commands.len());
         for cmd in commands {
             let before = self.dbs[db].data.revision;
-            let result = self.command(s, cmd, now);
+            let result = self.queued_command(s, cmd, now);
             let revision = self.dbs[db].data.revision;
             if s.db != db
                 || matches!(
@@ -60,6 +68,9 @@ impl Engine {
                 )
             {
                 safe = false;
+            }
+            if safe && matches!(cmd.op, Publish | Spublish) && matches!(result, Reply::Int(_)) {
+                outgoing.push(request_args(cmd));
             }
             if safe && before != revision {
                 if result.error_message().is_some() || before.wrapping_add(1) != revision {
@@ -83,9 +94,16 @@ impl Engine {
                         }
                         Incr | Decr | Incrby | Decrby | Lpush | Rpush | Sadd | Srem | Hset
                         | Hdel | Zadd | Zrem | Del | Unlink => {
-                            let mut args = vec![Bytes::from(cmd.op.name().to_ascii_uppercase())];
-                            args.extend_from_slice(a);
-                            outgoing.push(args);
+                            outgoing.push(request_args(cmd));
+                        }
+                        Xadd | Xgroup | Xreadgroup => {
+                            if let Some((_, effects)) =
+                                self.dbs[db].stream_replication(cmd.op, a, &result)
+                            {
+                                outgoing.extend(effects);
+                            } else {
+                                safe = false;
+                            }
                         }
                         _ => safe = false,
                     }
@@ -170,11 +188,77 @@ pub(super) struct Hint {
     db: usize,
     key: Bytes,
     args: Vec<Bytes>,
+    lazy: bool,
+    extra: Vec<Vec<Bytes>>,
 }
 
 impl Replication {
+    pub(in crate::server) fn observe_publication(&mut self, db: usize, request: &Request) {
+        if self.has_redis_readers() {
+            self.redis_publications
+                .push((db as u8, request_args(request)));
+        }
+    }
+
     pub(in crate::server) fn has_redis_readers(&self) -> bool {
         !self.redis_peers.is_empty()
+    }
+
+    pub(in crate::server) fn script_publication(&mut self, db: usize, op: Op, args: &[Bytes]) {
+        let mut command = vec![Bytes::from(op.name().to_ascii_uppercase())];
+        command.extend_from_slice(args);
+        self.redis_publications.push((db as u8, command));
+    }
+
+    pub(in crate::server) fn script_hint(
+        &mut self,
+        db: usize,
+        op: Op,
+        args: &[Bytes],
+        reply: Option<&Reply>,
+        source: &Db,
+    ) {
+        if !self.allow_script_hint {
+            return;
+        }
+        self.redis_hint = None;
+        let (Some(key), Some(reply)) = (args.first(), reply) else {
+            return;
+        };
+        let command = match (op, reply) {
+            (Op::Spop, Reply::Bulk(member)) => vec!["SREM".into(), key.clone(), member.clone()],
+            (Op::Spop, Reply::Array(members) | Reply::Set(members)) => {
+                let mut command = vec!["SREM".into(), key.clone()];
+                for item in members {
+                    let Reply::Bulk(member) = item else {
+                        return;
+                    };
+                    command.push(member.clone());
+                }
+                if command.len() == 2 {
+                    return;
+                }
+                command
+            }
+            (Op::Incrbyfloat, Reply::Bulk(value)) => {
+                vec!["SET".into(), key.clone(), value.clone(), "KEEPTTL".into()]
+            }
+            (Op::Expire | Op::Expireat | Op::Pexpire | Op::Pexpireat, Reply::Int(1)) => {
+                vec!["PEXPIREAT".into(), key.clone()]
+            }
+            (Op::Set, Reply::Simple("OK")) if matches!(args,[_,_,flag] if flag.eq_ignore_ascii_case(b"KEEPTTL")) =>
+            {
+                vec!["SET".into(), key.clone(), args[1].clone(), "KEEPTTL".into()]
+            }
+            _ => return,
+        };
+        self.redis_hint = Some(Box::new(Hint {
+            db,
+            key: key.clone(),
+            args: command,
+            lazy: source.lazy_server_del,
+            extra: Vec::new(),
+        }));
     }
 
     pub(in crate::server) fn redis_hint(
@@ -182,12 +266,28 @@ impl Replication {
         db: usize,
         r: &Request,
         reply: &Reply,
-        lazy: bool,
+        source: &Db,
     ) {
         use Op::*;
+        let lazy = source.lazy_server_del;
         let a = &r.args;
         let Some(key) = a.first() else { return };
         let mut args = Vec::<Bytes>::new();
+        if matches!(r.op, Xadd | Xgroup | Xreadgroup) {
+            if let Some((key, effects)) = source.stream_replication(r.op, a, reply) {
+                let mut effects = effects.into_iter();
+                if let Some(args) = effects.next() {
+                    self.redis_hint = Some(Box::new(Hint {
+                        db,
+                        key,
+                        args,
+                        lazy,
+                        extra: effects.collect(),
+                    }));
+                }
+            }
+            return;
+        }
         match r.op {
             Incr | Decr | Incrby | Decrby | Hset | Hdel | Sadd | Srem | Zadd | Zrem | Lpush
             | Rpush | Lpop | Rpop | Ltrim | Lset | Persist => {
@@ -233,12 +333,15 @@ impl Replication {
         self.redis_hint = Some(Box::new(Hint {
             db,
             key: args[1].clone(),
+            extra: Vec::new(),
             args,
+            lazy,
         }));
     }
 
     pub(in crate::server) fn discard_redis_batch(&mut self) {
         self.redis_batch = None;
+        self.redis_hint = None;
     }
 
     pub(in crate::server) fn stage_redis(&mut self, db: usize, commands: Vec<Vec<Bytes>>) {
@@ -271,11 +374,23 @@ impl Replication {
         }
     }
 
-    pub(super) fn redis_publish(&mut self, changes: &[Change], hint: Option<&Hint>) {
-        if changes.is_empty() {
+    pub(super) fn redis_publish(
+        &mut self,
+        changes: &[Change],
+        hint: Option<&Hint>,
+        publications: &[(u8, Vec<Bytes>)],
+    ) {
+        if changes.is_empty() && publications.is_empty() {
             return;
         }
-        let multi = changes.len() > 1;
+        let hint = match changes {
+            [change] if publications.is_empty() => {
+                hint.filter(|h| usize::from(change.db) == h.db && change.key == h.key)
+            }
+            _ => None,
+        };
+        let multi =
+            changes.len() + publications.len() > 1 || hint.is_some_and(|h| !h.extra.is_empty());
         if multi {
             self.redis_peers.retain(|_, s| s.send(vec!["MULTI".into()]));
         }
@@ -286,9 +401,7 @@ impl Replication {
                 self.redis_disconnect_all();
                 return;
             }
-            let args = if let Some(h) =
-                hint.filter(|h| !multi && usize::from(change.db) == h.db && change.key == h.key)
-            {
+            let args = if let Some(h) = hint {
                 match h.args[0].as_ref() {
                     b"PEXPIREAT" => match (change.value.is_some(), change.expires) {
                         (true, Some(at)) => Ok(vec![
@@ -310,6 +423,7 @@ impl Replication {
                         }
                         Ok(args)
                     }
+                    b"RESTORE" if h.lazy => Ok(vec!["UNLINK".into(), change.key.clone()]),
                     b"RESTORE" => effect(change),
                     _ => Ok(h.args.clone()),
                 }
@@ -325,6 +439,15 @@ impl Replication {
             if self.redis_peers.is_empty() {
                 return;
             }
+        }
+        if let Some(h) = hint {
+            for args in &h.extra {
+                self.redis_peers.retain(|_, s| s.send(args.clone()));
+            }
+        }
+        for (db, args) in publications {
+            self.redis_peers
+                .retain(|_, s| s.select(*db) && s.send(args.clone()));
         }
         if multi {
             self.redis_peers.retain(|_, s| s.send(vec!["EXEC".into()]));

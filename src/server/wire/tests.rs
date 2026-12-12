@@ -211,3 +211,15 @@ fn scalar_and_nested_replies_preserve_each_protocols_shape() {
         }
     }
 }
+#[cfg(feature = "server")]
+#[test]
+fn observability_preserves_command_spelling_without_changing_arguments() {
+    assert!(Op::ALL.iter().all(|op| op.name().len() <= 64));
+    let mut input = BytesMut::from(&b"*2\r\n$3\r\ngEt\r\n$1\r\nk\r\n'SlOwLoG' LEN\r\n"[..]);
+    let first = request_named(&mut input, false).unwrap().unwrap();
+    assert_eq!(first.case.name(first.op).as_ref(), b"gEt");
+    assert_eq!(first.args.as_slice(), &[Bytes::from_static(b"k")]);
+    let second = request_named(&mut input, false).unwrap().unwrap();
+    assert_eq!(second.case.name(second.op).as_ref(), b"SlOwLoG");
+    assert!(input.is_empty());
+}

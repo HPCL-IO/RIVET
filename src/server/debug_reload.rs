@@ -27,16 +27,25 @@ impl Engine {
         let mut incoming = Engine::new(&Config::default()).map_err(|_| LOAD)?;
         db::rdb::read_dataset(image.as_ref(), &mut incoming).map_err(|_| LOAD)?;
 
-        self.replace_dataset(incoming, no_flush, merge, now)
+        self.replace_dataset(incoming, no_flush, merge, now, false)
             .map_err(|_| LOAD)
     }
 
     pub(super) fn debug_loadaof(&mut self) -> Result<Reply, &'static str> {
+        if self.cluster.is_some()
+            || self.replication.upstream.is_some()
+            || self.dbs.iter().any(|db| db.in_transaction())
+        {
+            return Err("ERR DEBUG LOADAOF requires a standalone primary outside a transaction");
+        }
+        if self.rewrite.in_progress() || self.rewrite.scheduled() {
+            return Err("ERR Background append only file rewriting in progress");
+        }
         let mut incoming = Engine::new(&Config::default())
             .map_err(|_| "ERR unable to initialize journal reader")?;
         self.replay_debug_log(&mut incoming)
             .map_err(|_| "ERR unable to load appendonly journal")?;
-        self.replace_dataset(incoming, false, false, self.now())
+        self.replace_dataset(incoming, false, false, self.now(), true)
     }
 
     fn replace_dataset(
@@ -45,6 +54,7 @@ impl Engine {
         no_flush: bool,
         merge: bool,
         now: i64,
+        full_journal: bool,
     ) -> Result<Reply, &'static str> {
         const LOAD: &str = "ERR Error trying to load the dataset";
         let catalog = functions::CATALOG_DB;
@@ -67,7 +77,17 @@ impl Engine {
         }
         let libraries = functions::Catalog::recover(&incoming.dbs[catalog]).map_err(|_| LOAD)?;
         let indexes = search::validate(&incoming.dbs[index]).map_err(|_| LOAD)?;
-        for id in (0..=catalog).chain(std::iter::once(index)) {
+        let metadata = [super::wasm::PROGRAM_DB, super::triggers::TRIGGER_DB];
+        if full_journal {
+            self.wasm
+                .validate_catalog(&incoming.dbs[metadata[0]])
+                .map_err(|_| LOAD)?;
+            super::triggers::validate_catalog(&incoming.dbs[metadata[1]]).map_err(|_| LOAD)?;
+        }
+        for id in (0..=catalog)
+            .chain(std::iter::once(index))
+            .chain(metadata.into_iter().filter(|_| full_journal))
+        {
             let restored = &incoming.dbs[id];
             let live = &mut self.dbs[id];
             if !no_flush {
@@ -83,6 +103,9 @@ impl Engine {
                     restored.deadlines.get(key).copied(),
                 );
             }
+        }
+        if full_journal {
+            self.reset_trigger_heads();
         }
         self.functions = libraries;
         self.functions.publish_counts(&self.running);

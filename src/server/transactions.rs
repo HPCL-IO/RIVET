@@ -253,6 +253,7 @@ pub(super) fn guarded_request(a: &[Bytes]) -> Result<(&[Bytes], Request), &'stat
         &a[2..end],
         Request {
             op,
+            case: super::wire::CommandCase::capture(&nested[0]),
             args: nested[1..].iter().cloned().collect(),
         },
     ))
@@ -289,7 +290,7 @@ impl Engine {
         let mut replies = Vec::with_capacity(commands.len());
         let mut error = None;
         for (i, r) in commands.iter().enumerate() {
-            let reply = self.command(s, r, now);
+            let reply = self.queued_command(s, r, now);
             if let Some(message) = reply.error_message() {
                 error = Some(format!("EXECABORT command {}: {message}", i + 1));
                 break;

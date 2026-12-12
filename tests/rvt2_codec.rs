@@ -430,7 +430,8 @@ fn client_pipelines_real_atomic_batches_and_drains_large_replies() {
                                 );
                                 (Bytes::new(), Ok(Vec::new()))
                             }
-                            Command::Batch { epoch, items } => {
+                            Command::Batch { epoch, items }
+                            | Command::ClusterBatch { epoch, items } => {
                                 (store.epoch().clone(), store.execute(&epoch, &items))
                             }
                         };
@@ -623,5 +624,24 @@ fn blocking_exchange_flushes_and_leaves_the_next_response_unread() {
     assert_eq!(
         exchange(&mut stream, &batch(2, vec![])).unwrap_err().kind(),
         io::ErrorKind::InvalidData
+    );
+}
+
+#[test]
+fn cluster_kind_keeps_the_batch_fields_and_has_a_distinct_tag() {
+    let local = batch(0, vec![Item::new("binary", Operation::Get).at(8)]);
+    let mut bytes = request_bytes(&local);
+    let Command::Batch { epoch, items } = local.command else {
+        unreachable!()
+    };
+    let request = Request {
+        command: Command::ClusterBatch { epoch, items },
+        ..local
+    };
+    bytes[14] = 3;
+    assert_eq!(request_bytes(&request), bytes);
+    assert_eq!(
+        decode(&mut BytesMut::from(bytes.as_slice())).unwrap(),
+        Some(request)
     );
 }

@@ -30,6 +30,16 @@ impl<'de> Deserialize<'de> for FieldHash {
 }
 
 impl FieldHash {
+    pub(super) fn all_expired(&self, now: i64) -> bool {
+        self.deadlines.len() == self.values.len()
+            && self.due.get_max().is_some_and(|(at, _)| *at <= now)
+    }
+
+    pub(super) fn omit_expired(&mut self, now: i64) {
+        while let Some((_, key)) = self.due.get_min().filter(|(at, _)| *at <= now).cloned() {
+            self.remove(&key);
+        }
+    }
     pub(super) fn restoring() -> Self {
         Self {
             values: HashFields::new(),
@@ -116,7 +126,13 @@ impl Db {
                 values: values.clone(),
                 ..Default::default()
             }),
-            Some(Object::HashWithExpiry(h)) => Ok((**h).clone()),
+            Some(Object::HashWithExpiry(h)) => {
+                let mut fields = (**h).clone();
+                if let Some((_, now)) = self.expiry_pause {
+                    fields.omit_expired(now);
+                }
+                Ok(fields)
+            }
             _ => Err(WRONG),
         }
     }
@@ -133,7 +149,24 @@ impl Db {
         };
         self.store_elements(key, value, self.deadlines.get(key).copied(), Some(fields));
     }
-    pub(super) fn expire_fields(&mut self, key: &Bytes, now: i64) {
+    pub(super) fn expire_fields(&mut self, key: &Bytes, now: i64, command: Option<(Op, &[Bytes])>) {
+        use Op::*;
+        if let Some((op, args)) = command {
+            let named = match op {
+                Hget | Hexists | Hstrlen | Hincrby | Hincrbyfloat => {
+                    Some((&args[..args.len().min(1)], 1))
+                }
+                Hmget | Hdel => Some((args, 1)),
+                Hset | Hmset | Hsetnx => Some((args, 2)),
+                Hexpire | Hpexpire | Hexpireat | Hpexpireat | Httl | Hpttl | Hexpiretime
+                | Hpexpiretime | Hpersist | Hgetex | Hsetex | Hgetdel => return,
+                _ => None,
+            };
+            if let Some((fields, width)) = named {
+                self.expire_named_fields(key, now, fields, width);
+                return;
+            }
+        }
         let Some(Object::HashWithExpiry(h)) = self.get(key) else {
             return;
         };
@@ -150,9 +183,36 @@ impl Db {
             h.remove(&field);
             expired.push(field);
         }
+        self.store_expired_fields(key, h, &expired);
+    }
+
+    fn expire_named_fields(&mut self, key: &Bytes, now: i64, fields: &[Bytes], width: usize) {
+        if self.defer_expiry(now) {
+            return;
+        }
+        let Some(Object::HashWithExpiry(h)) = self.get(key) else {
+            return;
+        };
+        if h.due.get_min().is_none_or(|(at, _)| *at > now) {
+            return;
+        }
+        let mut h = (**h).clone();
+        let mut expired = Vec::new();
+        for field in fields.iter().step_by(width) {
+            if h.deadlines.get(field).is_some_and(|at| *at <= now) {
+                h.remove(field);
+                expired.push(field.clone());
+            }
+        }
+        if !expired.is_empty() {
+            self.store_expired_fields(key, h, &expired);
+        }
+    }
+
+    fn store_expired_fields(&mut self, key: &Bytes, h: FieldHash, expired: &[Bytes]) {
         let before = self.notice_cause;
         self.notice_cause = super::super::notifications::Cause::FieldExpired;
-        self.store_hash(key, h, &expired);
+        self.store_hash(key, h, expired);
         self.notice_cause = before;
     }
     pub(super) fn field_command(&mut self, op: Op, args: &[Bytes], now: i64) -> Result<Reply> {
@@ -183,6 +243,7 @@ impl Db {
         } else {
             (0, None, fields(args, 1)?)
         };
+        self.expire_named_fields(key, now, f, 1);
         let mut h = self.field_hash(key)?;
         let mut changed = false;
         let mut out = Vec::with_capacity(f.len());
@@ -289,6 +350,7 @@ impl Db {
         }
         let width = if writing { 2 } else { 1 };
         let args = fields(args, width)?;
+        self.expire_named_fields(key, now, args, width);
         let expiry = expiry.unwrap_or(if writing {
             Expiration::Persist
         } else {

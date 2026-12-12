@@ -71,6 +71,21 @@ impl Blocked {
         self.clients.len()
     }
 
+    pub fn key_counts(&self) -> (usize, usize) {
+        let on_deletion = self
+            .queues
+            .values()
+            .filter(|queue| {
+                queue.iter().any(|id| {
+                    self.clients.get(id).is_some_and(
+                        |w| matches!(&w.take, Take::Streams(r) if r.waits_on_deletion()),
+                    )
+                })
+            })
+            .count();
+        (self.queues.len(), on_deletion)
+    }
+
     pub fn register(&mut self, id: u64, request: PopRequest<'_>) -> Waiting {
         let (tx, rx) = oneshot::channel();
         let mut seen = HashSet::new();

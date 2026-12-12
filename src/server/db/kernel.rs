@@ -1,7 +1,6 @@
 //! Storage bridge for typed operations. No textual command is constructed here.
 use super::{Bytes, Db, Object};
 use crate::server::{
-    Op,
     memory::{Access, Observation},
     notifications::Cause,
 };
@@ -44,6 +43,10 @@ impl Table for Batch<'_> {
 
     fn read(&mut self, key: &Bytes) -> Result<Option<Entry>, Fault> {
         self.db.sequence = self.db.sequence.wrapping_add(1);
+        if self.db.expiry_pause.is_some() && self.db.visible_entry(key).is_none() {
+            self.db.key_miss(key);
+            return Ok(None);
+        }
         let Some((entry, access)) = self.db.data.entries.get_with_access(key) else {
             self.db.key_miss(key);
             return Ok(None);
@@ -68,13 +71,13 @@ impl Table for Batch<'_> {
                 else {
                     return;
                 };
-                Some((key, Object::string(value), None, Op::Set))
+                Some((key, Object::string(value), None, Cause::Put))
             }
             Update::Add(n) => Some((
                 retained(key, frame),
                 Object::counter(n),
                 self.db.deadlines.get(key).copied(),
-                Op::Incrby,
+                Cause::Add,
             )),
             Update::Delete => None,
         };
@@ -85,10 +88,10 @@ impl Table for Batch<'_> {
         });
         let cause = self.db.notice_cause;
         if let Some((key, value, deadline, op)) = replacement {
-            self.db.notice_cause = Cause::Command(op);
+            self.db.notice_cause = op;
             self.db.store(&key, value, deadline);
         } else {
-            self.db.notice_cause = Cause::Command(Op::Del);
+            self.db.notice_cause = Cause::Delete;
             self.db.delete(key);
         }
         self.db.notice_cause = cause;

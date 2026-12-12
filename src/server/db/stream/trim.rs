@@ -63,6 +63,10 @@ pub(super) struct Options {
 }
 
 impl Options {
+    pub(super) fn approximate(&self) -> bool {
+        self.approximate
+    }
+
     pub fn parse(mut a: &[Bytes], adding: bool) -> Result<(Self, &[Bytes])> {
         let mut cfg = Self::default();
         let mut policy = None;

@@ -1,4 +1,5 @@
-use super::{Session, acquire};
+use super::acquire;
+use crate::server::native::NativeSession;
 use crate::{
     kernel::{Failure, Fault, MAX_FRAME},
     rvt2::{self, Command, Request, Response},
@@ -61,7 +62,7 @@ pub(super) async fn reject(
     send(stream, &error(id, fault)).await
 }
 
-async fn execute(endpoint: &Endpoint, s: &mut Session, request: Request) -> Response {
+async fn execute(endpoint: &Endpoint, s: &mut NativeSession, request: Request) -> Response {
     let Request {
         id,
         database,
@@ -73,7 +74,9 @@ async fn execute(endpoint: &Endpoint, s: &mut Session, request: Request) -> Resp
     }
     if let Some(rate) = &endpoint.rate {
         let units = match &command {
-            Command::Batch { items, .. } => items.len().max(1),
+            Command::Batch { items, .. } | Command::ClusterBatch { items, .. } => {
+                items.len().max(1)
+            }
             _ => 1,
         };
         if rate.take_many(units).is_err() {
@@ -91,19 +94,50 @@ async fn execute(endpoint: &Endpoint, s: &mut Session, request: Request) -> Resp
                 }
                 user = user.slice(pos + 1..);
             }
-            let mut engine = acquire(&endpoint.engine).await;
-            if engine
-                .authenticate(s, &[user, password])
-                .error_message()
-                .is_some()
-            {
+            let engine = acquire(&endpoint.engine).await;
+            if !engine.acl.credentials(&user, &password, s.addr) {
                 return error(id, Fault::Auth);
             }
+            s.user = Bytes::copy_from_slice(&user);
+            engine.acl.bind(s.id, &s.user);
+            s.authed = true;
+            s.db = 0;
             Response {
                 id,
                 epoch: Bytes::new(),
                 result: Ok(Vec::new()),
             }
+        }
+        Command::ClusterBatch { epoch, items } => {
+            if !s.authed {
+                return error(id, Fault::Auth);
+            }
+            if db != 0 {
+                return error(id, Fault::Invalid);
+            }
+            let Some(local) = acquire(&endpoint.engine).await.cluster.clone() else {
+                return error(id, Fault::Unsupported);
+            };
+            let user = s.user.clone();
+            let addr = s.addr;
+            let client = s.id;
+            let result = tokio::task::spawn_blocking(move || {
+                let result = local.native_batch(client, &user, addr, &epoch, &items);
+                let epoch = if matches!(
+                    result,
+                    Err(Failure {
+                        fault: Fault::Auth | Fault::Denied,
+                        ..
+                    })
+                ) {
+                    Bytes::new()
+                } else {
+                    local.epoch().clone()
+                };
+                Response { id, epoch, result }
+            })
+            .await;
+            result.unwrap_or_else(|_| error(id, Fault::Unavailable))
         }
         Command::Batch { epoch, items } => {
             if !s.authed {
@@ -117,13 +151,14 @@ async fn execute(endpoint: &Endpoint, s: &mut Session, request: Request) -> Resp
                         wait
                     } else {
                         let result = engine.execute_native(s, db, &epoch, &items, writes);
-                        let epoch = if matches!(
-                            result,
-                            Err(Failure {
-                                fault: Fault::Denied | Fault::Auth,
-                                ..
-                            })
-                        ) {
+                        let epoch = if engine.stale_replica()
+                            || matches!(
+                                result,
+                                Err(Failure {
+                                    fault: Fault::Denied | Fault::Auth,
+                                    ..
+                                })
+                            ) {
                             Bytes::new()
                         } else {
                             engine.dbs[db].epoch().clone()
@@ -143,7 +178,7 @@ async fn execute(endpoint: &Endpoint, s: &mut Session, request: Request) -> Resp
 pub(super) async fn run(
     stream: &mut (impl AsyncRead + AsyncWrite + Unpin),
     endpoint: &Endpoint,
-    s: &mut Session,
+    s: &mut NativeSession,
     mut input: BytesMut,
     mut first: Option<Request>,
     activity: Option<&super::NetworkActivity>,

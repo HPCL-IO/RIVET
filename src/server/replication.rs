@@ -1,3 +1,6 @@
+mod stale;
+pub(super) use stale::{MASTERDOWN, stale_control};
+
 use super::db::cdc::{self, Source, Window};
 use super::{
     Engine, Reply, Session,
@@ -109,7 +112,9 @@ pub(super) struct Replication {
     pub(super) ping_period: u32,
     redis_peers: HashMap<u64, redis::Stream>,
     redis_hint: Option<Box<redis::Hint>>,
+    pub(super) allow_script_hint: bool,
     redis_batch: Option<Box<redis::Batch>>,
+    redis_publications: Vec<(u8, Vec<Bytes>)>,
     peers: HashMap<u64, Downstream>,
     waits: Vec<Waiter>,
 }
@@ -155,7 +160,9 @@ impl Replication {
             lineage: Lineage::default(),
             redis_peers: HashMap::new(),
             redis_hint: None,
+            allow_script_hint: false,
             redis_batch: None,
+            redis_publications: Vec::new(),
             ping_period: 10,
             peers: HashMap::new(),
             waits: Vec::new(),
@@ -207,7 +214,11 @@ impl Replication {
                 }));
             }
         }
-        let forwarded = self.redis_forward(&changes);
+        let publications = std::mem::take(&mut self.redis_publications);
+        if !self.redis_forward(&changes) && self.upstream.is_none() && !self.redis_peers.is_empty()
+        {
+            self.redis_publish(&changes, hint.as_deref(), &publications);
+        }
         if self.upstream.is_some() || !changed || (active && changes.is_empty()) {
             return;
         }
@@ -222,9 +233,6 @@ impl Replication {
             if previous != db.feed_position() {
                 windows.push(db.public_window(i as u8, previous));
             }
-        }
-        if !forwarded && !self.redis_peers.is_empty() {
-            self.redis_publish(&changes, hint.as_deref());
         }
         self.retain_batch(self.epoch.clone(), changes, windows);
     }
@@ -613,7 +621,6 @@ impl Engine {
                 || !host
                     .bytes()
                     .all(|b| b.is_ascii_alphanumeric() || b".:-_%".contains(&b))
-                || port == 0
             {
                 return Reply::error("ERR invalid primary address");
             }
@@ -778,6 +785,22 @@ impl Engine {
         }
     }
 
+    pub(super) fn can_accept_writes(&self) -> bool {
+        let (required, lag) = self.admin.replica_guard();
+        required == 0
+            || lag == 0
+            || self
+                .replication
+                .peers
+                .values()
+                .filter(|p| {
+                    p.port != 0 && p.applied.is_some() && p.acknowledged.elapsed().as_secs() <= lag
+                })
+                .take(required)
+                .count()
+                == required
+    }
+
     pub(super) fn readonly_replica(&self, op: super::Op, args: &[Bytes]) -> bool {
         self.replication.upstream.is_some() && self.requires_writable_db(op, args)
     }
@@ -806,9 +829,8 @@ impl Engine {
                         self.scripts.get(value.to_ascii_lowercase().as_slice())
                     }
                 });
-                !source.is_some_and(|src| {
-                    matches!(super::scripts::eval_body(src), Ok((_, Some(true))))
-                })
+                // Without a shebang the operation is known only at redis.call.
+                source.is_some_and(|src| matches!(super::scripts::eval_body(src), Ok((_, Some(flags))) if !flags.readonly))
             }
             Swapdb | Flushall | Flushdb | Rvcas | Rvlease => true,
             _ => super::transactions::data_command(op) && !super::read_only(op),

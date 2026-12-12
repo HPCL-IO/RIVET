@@ -2,6 +2,7 @@ use super::{
     keys::{Access, Targets},
     metadata,
 };
+use crate::kernel::access::{Action, Rights};
 use crate::server::db::glob;
 use bytes::Bytes;
 use ring::digest::{SHA256, digest};
@@ -17,11 +18,37 @@ pub(super) fn hash(value: &[u8]) -> String {
 
 #[derive(Default, Clone, PartialEq)]
 pub(super) struct Selector {
+    pub native: Rights,
     pub commands: Vec<(bool, String)>,
     pub keys: Vec<(Access, Bytes)>,
     pub channels: Vec<Bytes>,
 }
 impl Selector {
+    pub(super) fn has_native_grant(&self) -> bool {
+        let read = self.keys.iter().any(|(mode, _)| *mode != Access::Write);
+        let write = self.keys.iter().any(|(mode, _)| *mode != Access::Read);
+        self.native.contains(Action::Select)
+            || read && (self.native.contains(Action::Read) || self.native.contains(Action::Dot))
+            || write
+                && (self.native.contains(Action::Write) || self.native.contains(Action::Delete))
+            || read && write && self.native.contains(Action::Add)
+    }
+    fn project_native(&mut self) {
+        let mut rights = Rights::default();
+        for action in Action::ALL {
+            let command = match action {
+                Action::Read | Action::Dot => "get",
+                Action::Write => "set",
+                Action::Delete => "del",
+                Action::Add => "incrby",
+                Action::Select => "select",
+            };
+            if self.allows(command) {
+                rights.add(action);
+            }
+        }
+        self.native = rights;
+    }
     fn rule(&mut self, r: &Bytes) -> Result<(), String> {
         let lower = r.to_ascii_lowercase();
         match lower.as_slice() {
@@ -208,6 +235,7 @@ impl User {
             .keys
             .push((Access::Both, Bytes::from_static(b"*")));
         user.main.channels.push(Bytes::from_static(b"*"));
+        user.main.project_native();
         user
     }
     pub fn accepts(&self, password: &[u8]) -> bool {
@@ -287,6 +315,10 @@ impl User {
         }
         if group.is_some() {
             return Err("ERR Unmatched ACL selector".into());
+        }
+        self.main.project_native();
+        for selector in &mut self.selectors {
+            selector.project_native();
         }
         Ok(())
     }

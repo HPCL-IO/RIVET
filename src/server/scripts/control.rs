@@ -100,7 +100,7 @@ impl Running {
         let Some(job) = &*guard else {
             return Reply::Null;
         };
-        let mut command = vec![Reply::Bulk(job.op.name().to_ascii_uppercase().into())];
+        let mut command = vec![Reply::Bulk(job.op.name().to_ascii_lowercase().into())];
         command.extend(job.args.iter().cloned().map(Reply::Bulk));
         Reply::Map(vec![
             (Reply::text("name"), Reply::Bulk(job.args[0].clone())),

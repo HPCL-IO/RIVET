@@ -6,7 +6,10 @@ use super::{
 };
 use bytes::Bytes;
 mod clients;
+pub(super) use clients::Buffers;
+mod error_stats;
 mod timings;
+pub(super) use error_stats::ErrorStats;
 use std::{
     collections::{HashMap, VecDeque},
     fmt::Write as _,
@@ -18,6 +21,8 @@ use std::{
 
 #[derive(Clone)]
 struct Settings {
+    hz: u32,
+    snapshot_delay_us: u64,
     save: Vec<(Duration, u64)>,
     memory: u64,
     policy: &'static str,
@@ -27,6 +32,11 @@ struct Settings {
     slow_limit: usize,
     latency_ms: u64,
     script_busy_ms: u64,
+    script_timeout_ms: u64,
+    script_heap: u64,
+    serve_stale: bool,
+    min_replicas: usize,
+    max_replica_lag: u64,
     latency_tracking: bool,
     lazy_server_del: bool,
     notifications: String,
@@ -40,6 +50,8 @@ struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
+            hz: 10,
+            snapshot_delay_us: 0,
             save: vec![(Duration::from_secs(60), 0)],
             memory: 0,
             policy: "noeviction",
@@ -49,6 +61,11 @@ impl Default for Settings {
             slow_limit: 128,
             latency_ms: 0,
             script_busy_ms: 5000,
+            script_timeout_ms: 1500,
+            script_heap: 64 * 1024 * 1024,
+            serve_stale: true,
+            min_replicas: 0,
+            max_replica_lag: 10,
             latency_tracking: true,
             lazy_server_del: false,
             notifications: String::new(),
@@ -100,7 +117,8 @@ impl Settings {
                 .ok_or(SYNTAX)?;
             return Ok(());
         }
-        if eq(name, b"latency-tracking") || eq(name, b"lazyfree-lazy-server-del") {
+        let stale = eq(name, b"replica-serve-stale-data") || eq(name, b"slave-serve-stale-data");
+        if eq(name, b"latency-tracking") || eq(name, b"lazyfree-lazy-server-del") || stale {
             let value = if eq(raw, b"yes") {
                 true
             } else if eq(raw, b"no") {
@@ -110,6 +128,8 @@ impl Settings {
             };
             if eq(name, b"latency-tracking") {
                 self.latency_tracking = value
+            } else if stale {
+                self.serve_stale = value
             } else {
                 self.lazy_server_del = value
             }
@@ -122,6 +142,20 @@ impl Settings {
             return Ok(());
         }
         let val = integer(raw)?;
+        if eq(name, b"hz") {
+            self.hz = u32::try_from(val)
+                .ok()
+                .filter(|v| (1..=500).contains(v))
+                .ok_or(SYNTAX)?;
+            return Ok(());
+        }
+        if eq(name, b"rdb-key-save-delay") {
+            self.snapshot_delay_us = u64::try_from(val)
+                .ok()
+                .filter(|&v| v <= 10_000_000)
+                .ok_or("ERR rdb-key-save-delay must be between 0 and 10000000 microseconds")?;
+            return Ok(());
+        }
         if eq(name, b"stream-node-max-entries") {
             self.stream_node_entries = usize::try_from(val).map_err(|_| SYNTAX)?;
             return Ok(());
@@ -160,6 +194,20 @@ impl Settings {
             self.tracking_limit = usize::try_from(val).map_err(|_| SYNTAX)?;
         } else if eq(name, b"slowlog-max-len") {
             self.slow_limit = usize::try_from(val).map_err(|_| SYNTAX)?;
+        } else if eq(name, b"min-replicas-to-write") || eq(name, b"min-slaves-to-write") {
+            self.min_replicas = usize::try_from(val).map_err(|_| SYNTAX)?;
+        } else if eq(name, b"min-replicas-max-lag") || eq(name, b"min-slaves-max-lag") {
+            self.max_replica_lag = u64::try_from(val).map_err(|_| SYNTAX)?;
+        } else if eq(name, b"rivet-script-timeout-ms") {
+            if !(1..=30_000).contains(&val) {
+                return Err(SYNTAX);
+            }
+            self.script_timeout_ms = val as u64;
+        } else if eq(name, b"rivet-script-heap-bytes") {
+            if !(1_048_576..=67_108_864).contains(&val) {
+                return Err(SYNTAX);
+            }
+            self.script_heap = val as u64;
         } else if eq(name, b"busy-reply-threshold") || eq(name, b"lua-time-limit") {
             self.script_busy_ms = u64::try_from(val).map_err(|_| SYNTAX)?;
         } else if eq(name, b"latency-monitor-threshold") {
@@ -169,8 +217,10 @@ impl Settings {
         }
         Ok(())
     }
-    fn values(&self) -> [(&'static str, String); 23] {
+    fn values(&self) -> [(&'static str, String); 30] {
         [
+            ("hz", self.hz.to_string()),
+            ("rdb-key-save-delay", self.snapshot_delay_us.to_string()),
             (
                 "save",
                 self.save
@@ -225,6 +275,17 @@ impl Settings {
             ("slowlog-max-len", self.slow_limit.to_string()),
             ("latency-monitor-threshold", self.latency_ms.to_string()),
             ("busy-reply-threshold", self.script_busy_ms.to_string()),
+            (
+                "replica-serve-stale-data",
+                if self.serve_stale { "yes" } else { "no" }.to_owned(),
+            ),
+            ("min-replicas-to-write", self.min_replicas.to_string()),
+            ("min-replicas-max-lag", self.max_replica_lag.to_string()),
+            ("rivet-script-heap-bytes", self.script_heap.to_string()),
+            (
+                "rivet-script-timeout-ms",
+                self.script_timeout_ms.to_string(),
+            ),
         ]
     }
     fn load(path: &Path, mut config: Self) -> io::Result<Self> {
@@ -325,6 +386,11 @@ pub(super) struct Sample {
     name: Bytes,
 }
 pub(super) struct Admin {
+    last_cron: Instant,
+    last_buffer_tick: Instant,
+    reply_peak_interval: Option<Duration>,
+    pub(super) script_debug: bool,
+    pub(super) snapshot_delay: std::sync::Arc<std::sync::atomic::AtomicU64>,
     snapshot_started: Instant,
     memory_ceiling: Option<u64>,
     settings: Settings,
@@ -332,10 +398,10 @@ pub(super) struct Admin {
     port: u16,
     slow: VecDeque<Reply>,
     next_id: i64,
-    latency: VecDeque<(i64, u64)>,
-    max_latency: u64,
+    latency: std::collections::BTreeMap<&'static str, timings::Event>,
     pub monitors: HashMap<u64, Peer>,
     pub commands: u64,
+    pub errors: std::sync::Arc<parking_lot::Mutex<ErrorStats>>,
     stats: Vec<Option<Box<timings::Timings>>>,
     pub clients: HashMap<u64, (SocketAddr, Peer)>,
     details: HashMap<u64, clients::Details>,
@@ -384,6 +450,19 @@ impl Admin {
                 .is_some_and(|(until, _)| until > Instant::now())
         })
     }
+    pub(super) fn serve_stale_data(&self) -> bool {
+        self.settings.serve_stale
+    }
+
+    pub(super) fn replica_guard(&self) -> (usize, u64) {
+        (self.settings.min_replicas, self.settings.max_replica_lag)
+    }
+    pub(super) fn script_limits(&self) -> (u64, Duration) {
+        (
+            self.settings.script_heap,
+            Duration::from_millis(self.settings.script_timeout_ms),
+        )
+    }
     pub(super) fn script_busy_ms(&self) -> u64 {
         self.settings.script_busy_ms
     }
@@ -403,19 +482,24 @@ impl Admin {
             None => settings,
         };
         Ok(Self {
+            last_cron: Instant::now(),
+            last_buffer_tick: Instant::now(),
+            reply_peak_interval: Some(Duration::from_secs(5)),
             snapshot_started: Instant::now(),
+            script_debug: false,
+            snapshot_delay: std::sync::Arc::new(settings.snapshot_delay_us.into()),
             memory_ceiling: None,
             settings,
             path: cfg.config_file.clone(),
             port: cfg.redis_bind.port(),
             slow: VecDeque::new(),
             next_id: 0,
-            latency: VecDeque::new(),
-            max_latency: 0,
+            latency: Default::default(),
             monitors: HashMap::new(),
             details: HashMap::new(),
             commands: 0,
             stats: Default::default(),
+            errors: Default::default(),
             clients: HashMap::new(),
             pause: None,
         })
@@ -431,21 +515,43 @@ impl Admin {
             .any(|(time, count)| elapsed >= *time && changes >= u128::from(*count))
     }
     pub fn begin(&mut self, s: &Session, r: &Request, now: i64) -> Option<Sample> {
-        if !s.authed || matches!(r.op, Op::Auth | Op::Hello | Op::Acl) {
+        if matches!(r.op, Op::Auth | Op::Hello) {
+            self.monitor((r.op, r.case), &r.args, now, s.db, s.addr, Some(s.id));
+            return None;
+        }
+        if !s.authed {
             return None;
         }
         self.commands = self.commands.saturating_add(1);
-        if !self.monitors.is_empty() && r.op != Op::Monitor {
+        if r.op != Op::Exec {
+            self.monitor((r.op, r.case), &r.args, now, s.db, s.addr, Some(s.id));
+        }
+        Some(Sample {
+            start: Instant::now(),
+            now,
+            addr: s.addr,
+            name: s.name.clone().unwrap_or_default(),
+        })
+    }
+    pub(super) fn monitor(
+        &self,
+        (op, case): (Op, super::wire::CommandCase),
+        args: &[Bytes],
+        now: i64,
+        db: usize,
+        source: impl std::fmt::Display,
+        exclude: Option<u64>,
+    ) {
+        if !self.monitors.is_empty() && !matches!(op, Op::Monitor | Op::Acl) {
             let mut line = format!(
                 "{}.{:06} [{} {}]",
                 now / 1000,
                 (now % 1000) * 1000,
-                s.db,
-                s.addr
+                db,
+                source
             );
-            for arg in
-                std::iter::once(r.op.name().as_bytes()).chain(r.args.iter().map(Bytes::as_ref))
-            {
+            let name = case.name(op);
+            for arg in std::iter::once(name.as_ref()).chain(logged_args(op, args)) {
                 line.push_str(" \"");
                 for &b in arg {
                     match b {
@@ -463,17 +569,11 @@ impl Admin {
             }
             let cost = line.len() + 80;
             for (id, peer) in &self.monitors {
-                if *id != s.id {
+                if Some(*id) != exclude {
                     peer.deliver(Reply::Status(line.clone()), cost);
                 }
             }
         }
-        Some(Sample {
-            start: Instant::now(),
-            now,
-            addr: s.addr,
-            name: s.name.clone().unwrap_or_default(),
-        })
     }
     pub fn finish(
         &mut self,
@@ -492,13 +592,20 @@ impl Admin {
             failed,
             || sample.now / 1000,
         ) {
-            self.log_slow(request.op, &request.args, us, sec, sample.addr, sample.name);
+            self.log_slow(
+                (request.op, request.case),
+                &request.args,
+                us,
+                sec,
+                sample.addr,
+                sample.name,
+            );
         }
     }
     pub(super) fn finish_simple<'a, const N: usize>(
         &mut self,
         s: &Session,
-        op: Op,
+        command: (Op, super::wire::CommandCase),
         args: impl FnOnce() -> [&'a [u8]; N],
         start: Instant,
         seconds: impl FnOnce() -> i64,
@@ -507,10 +614,11 @@ impl Admin {
         let finished = Instant::now();
         self.commands = self.commands.saturating_add(1);
         let us = micros(start, finished);
-        if let Some(sec) = self.record_timing(super::acl::stats_index(op, &[]), us, failed, seconds)
+        if let Some(sec) =
+            self.record_timing(super::acl::stats_index(command.0, &[]), us, failed, seconds)
         {
             self.log_slow(
-                op,
+                command,
                 &args(),
                 us,
                 sec,
@@ -529,9 +637,16 @@ impl Admin {
             stats.rejected = stats.rejected.saturating_add(1);
         }
     }
+    pub(super) fn deferred_failure(&mut self, op: Op) {
+        if let Some(index) = super::acl::stats_index(op, &[])
+            && let Some(Some(stats)) = self.stats.get_mut(index)
+        {
+            stats.errors = stats.errors.saturating_add(1);
+        }
+    }
     pub(super) fn finish_script_call(
         &mut self,
-        op: Op,
+        (op, case): (Op, super::wire::CommandCase),
         args: &[Bytes],
         start: Instant,
         failed: bool,
@@ -545,7 +660,7 @@ impl Admin {
                 now / 1000
             })
         {
-            self.log_slow(op, args, elapsed, sec, addr, Bytes::new());
+            self.log_slow((op, case), args, elapsed, sec, addr, Bytes::new());
         }
     }
 
@@ -576,22 +691,28 @@ impl Admin {
         }
         let sec = seconds();
         if latency {
-            self.max_latency = self.max_latency.max(ms);
-            if let Some((_, value)) = self.latency.back_mut().filter(|e| e.0 == sec) {
-                *value = (*value).max(ms);
-            } else {
-                if self.latency.len() == 160 {
-                    self.latency.pop_front();
-                }
-                self.latency.push_back((sec, ms));
-            }
+            self.latency.entry("command").or_default().record(sec, ms);
         }
         slow.then_some(sec)
+    }
+    pub(super) fn latency_clock(&self) -> Option<Instant> {
+        (self.settings.latency_ms > 0).then(Instant::now)
+    }
+    pub(super) fn expire_latency(&mut self, start: Option<Instant>, now: i64) {
+        if let Some(start) = start {
+            let ms = start.elapsed().as_millis() as u64;
+            if ms >= self.settings.latency_ms {
+                self.latency
+                    .entry("expire-cycle")
+                    .or_default()
+                    .record(now / 1000, ms);
+            }
+        }
     }
     #[cold]
     fn log_slow(
         &mut self,
-        op: Op,
+        (op, case): (Op, super::wire::CommandCase),
         arguments: &[impl AsRef<[u8]>],
         us: i64,
         sec: i64,
@@ -599,9 +720,8 @@ impl Admin {
         name: Bytes,
     ) {
         let count = arguments.len();
-        let mut args = vec![Reply::Bulk(op.name().to_ascii_uppercase().into())];
-        for arg in arguments.iter().take(if count > 31 { 30 } else { 31 }) {
-            let arg = arg.as_ref();
+        let mut args = vec![Reply::Bulk(case.name(op))];
+        for arg in logged_args(op, arguments).take(if count > 31 { 30 } else { 31 }) {
             let mut value = arg[..arg.len().min(128)].to_vec();
             if arg.len() > 128 {
                 value.extend_from_slice(format!("... ({} more bytes)", arg.len() - 128).as_bytes());
@@ -634,7 +754,7 @@ impl Admin {
             [cmd, rest @ ..] if eq(cmd, b"GET") && rest.len() < 2 => {
                 let n = rest.first().map(|s| integer(s)).transpose()?.unwrap_or(10);
                 if n < -1 {
-                    return Err(SYNTAX);
+                    return Err("ERR count should be greater than or equal to -1");
                 }
                 Ok(Reply::Array(
                     self.slow.iter().take(n as usize).cloned().collect(),
@@ -666,41 +786,148 @@ impl Admin {
             ));
         }
         match a {
+            [cmd, event] if eq(cmd, b"GRAPH") => {
+                let (&name, data) = self
+                    .latency
+                    .iter()
+                    .find(|(name, _)| eq(event, name.as_bytes()))
+                    .ok_or("ERR No samples available for the specified event")?;
+                let low = data.history.iter().map(|(_, ms)| *ms).min().unwrap();
+                let high = data.history.iter().map(|(_, ms)| *ms).max().unwrap();
+                let mut graph = format!(
+                    "{name} - high {high} ms, low {low} ms (all time high {} ms)\n",
+                    data.peak
+                );
+                for row in (0..4u128).rev() {
+                    for (_, ms) in &data.history {
+                        let lit = u128::from(ms - low) * 3 >= row * u128::from(high - low);
+                        graph.push(if lit { '#' } else { ' ' });
+                    }
+                    graph.push('\n');
+                }
+                Ok(Reply::Bulk(graph.into()))
+            }
+            [cmd] if eq(cmd, b"DOCTOR") => {
+                let report = if self.settings.latency_ms == 0 {
+                    "Latency monitoring is disabled.".to_owned()
+                } else if self.latency.is_empty() {
+                    format!(
+                        "No event reached the configured threshold of {} ms.",
+                        self.settings.latency_ms
+                    )
+                } else {
+                    self.latency
+                        .iter()
+                        .map(|(name, data)| {
+                            format!(
+                                "{name} reached {} ms in {} sampled seconds.",
+                                data.peak,
+                                data.history.len()
+                            )
+                        })
+                        .collect::<Vec<_>>()
+                        .join("\n")
+                };
+                Ok(Reply::Bulk(report.into()))
+            }
             [cmd] if eq(cmd, b"LATEST") => Ok(Reply::Array(
                 self.latency
-                    .back()
-                    .map(|(t, ms)| {
-                        Reply::Array(vec![
-                            Reply::text("command"),
+                    .iter()
+                    .filter_map(|(&name, data)| {
+                        let (t, ms) = data.history.back()?;
+                        Some(Reply::Array(vec![
+                            Reply::text(name),
                             Reply::Int(*t),
                             Reply::Int(*ms as i64),
-                            Reply::Int(self.max_latency as i64),
-                        ])
+                            Reply::Int(data.peak as i64),
+                        ]))
                     })
-                    .into_iter()
                     .collect(),
             )),
             [cmd, event] if eq(cmd, b"HISTORY") => Ok(Reply::Array(
                 self.latency
                     .iter()
-                    .filter(|_| eq(event, b"command"))
+                    .filter(|(name, _)| eq(event, name.as_bytes()))
+                    .flat_map(|(_, data)| &data.history)
                     .map(|(t, ms)| Reply::Array(vec![Reply::Int(*t), Reply::Int(*ms as i64)]))
                     .collect(),
             )),
             [cmd, events @ ..] if eq(cmd, b"RESET") => {
-                let reset = !self.latency.is_empty()
-                    && (events.is_empty() || events.iter().any(|e| eq(e, b"command")));
-                if reset {
-                    self.latency.clear();
-                    self.max_latency = 0;
-                }
-                Ok(Reply::Int(i64::from(reset)))
+                let old = self.latency.len();
+                self.latency.retain(|name, _| {
+                    !events.is_empty() && !events.iter().any(|e| eq(e, name.as_bytes()))
+                });
+                Ok(Reply::Int((old - self.latency.len()) as i64))
             }
             _ => Err(SYNTAX),
         }
     }
 }
+fn logged_args<T: AsRef<[u8]>>(op: Op, args: &[T]) -> impl Iterator<Item = &[u8]> {
+    let mut hidden = 0;
+    let mut keys = false;
+    let mut hello_name = false;
+    args.iter().enumerate().map(move |(index, value)| {
+        let arg = value.as_ref();
+        if hidden > 0 {
+            hidden -= 1;
+            return b"(redacted)".as_slice();
+        }
+        if op == Op::Auth {
+            return b"(redacted)";
+        }
+        if op == Op::Hello {
+            if hello_name {
+                hello_name = false;
+            } else if eq(arg, b"SETNAME") {
+                hello_name = true;
+            } else if eq(arg, b"AUTH") {
+                hidden = 2;
+            }
+        }
+        if op == Op::Migrate && index >= 5 && !keys {
+            if eq(arg, b"KEYS") {
+                keys = true;
+            } else if eq(arg, b"AUTH2") {
+                hidden = 2;
+            } else if eq(arg, b"AUTH") {
+                hidden = 1;
+            }
+        }
+        if op == Op::Acl && index > 0 {
+            return b"(redacted)";
+        }
+        if op == Op::Config
+            && index >= 2
+            && index.is_multiple_of(2)
+            && eq(args[0].as_ref(), b"set")
+            && [
+                b"requirepass".as_slice(),
+                b"masterauth",
+                b"masteruser",
+                b"tls-key-file-pass",
+                b"tls-client-key-file-pass",
+            ]
+            .iter()
+            .any(|name| eq(args[index - 1].as_ref(), name))
+        {
+            return b"(redacted)";
+        }
+        arg
+    })
+}
+
 impl Engine {
+    pub(super) fn pause_barrier(
+        &self,
+    ) -> Option<tokio::sync::watch::Sender<Option<(Instant, bool)>>> {
+        self.admin
+            .pause
+            .as_ref()
+            .filter(|p| p.receiver_count() != 0)
+            .cloned()
+    }
+
     pub(super) fn pause_for(
         &self,
         session: &Session,
@@ -710,28 +937,42 @@ impl Engine {
         let (until, writes) = (*pause.borrow())?;
         if !session.authed
             || until <= Instant::now()
-            || matches!(request.op, Op::Client | Op::Quit | Op::Auth | Op::Hello)
+            || writes && matches!(request.op, Op::Client | Op::Quit | Op::Auth | Op::Hello)
             || !super::arity(request.op, request.args.len())
-            || writes && {
-                let blocked = |r: &Request| match r.op {
-                    Op::Pfcount | Op::Publish | Op::Spublish => true,
-                    Op::Eval | Op::Evalsha | Op::Fcall | Op::Function => {
-                        self.requires_writable_db(r.op, &r.args)
+            || writes
+                && {
+                    let blocked = |r: &Request| match r.op {
+                        Op::Pfcount | Op::Publish | Op::Spublish => true,
+                        // Untagged scripts can reach writes even though replication
+                        // admission is deferred until the first mutating redis.call.
+                        Op::Eval | Op::Evalsha => {
+                            let source = r.args.first().and_then(|arg| {
+                                if r.op == Op::Eval {
+                                    Some(arg)
+                                } else {
+                                    self.scripts.get(arg.to_ascii_lowercase().as_slice())
+                                }
+                            });
+                            !source.is_some_and(|script| matches!(super::scripts::eval_body(script), Ok((_, Some(flags))) if flags.readonly))
+                        }
+                        Op::Fcall | Op::Function => self.requires_writable_db(r.op, &r.args),
+                        Op::Select
+                        | Op::Multi
+                        | Op::Discard
+                        | Op::Watch
+                        | Op::Unwatch
+                        | Op::Script => false,
+                        _ => !super::read_only(r.op),
+                    };
+                    if request.op == Op::Exec {
+                        !session
+                            .queue
+                            .as_ref()
+                            .is_some_and(|q| q.iter().any(blocked))
+                    } else {
+                        session.queue.is_some() || !blocked(request)
                     }
-                    Op::Select | Op::Multi | Op::Discard | Op::Watch | Op::Unwatch | Op::Script => {
-                        false
-                    }
-                    _ => !super::read_only(r.op),
-                };
-                if request.op == Op::Exec {
-                    !session
-                        .queue
-                        .as_ref()
-                        .is_some_and(|q| q.iter().any(blocked))
-                } else {
-                    session.queue.is_some() || !blocked(request)
                 }
-            }
         {
             return None;
         }
@@ -743,6 +984,16 @@ impl Engine {
         a: &[Bytes],
     ) -> Result<Reply, &'static str> {
         match a {
+            [cmd, fields @ ..] if eq(cmd, b"SETINFO") => {
+                if fields.len() != 2 {
+                    Err("ERR wrong number of arguments for 'client|setinfo' command")
+                } else {
+                    Err("ERR Unrecognized option for CLIENT SETINFO")
+                }
+            }
+            [cmd, value] if eq(cmd, b"NO-EVICT") && !eq(value, b"ON") && !eq(value, b"OFF") => {
+                Err(SYNTAX)
+            }
             [cmd, value] if eq(cmd, b"NO-TOUCH") => {
                 session.no_touch = if eq(value, b"ON") {
                     true
@@ -770,7 +1021,11 @@ impl Engine {
             [cmd] if eq(cmd, b"INFO") => self.client_list(session, &[], true),
             [cmd, args @ ..] if eq(cmd, b"LIST") => self.client_list(session, args, false),
             [cmd, duration, mode @ ..] if eq(cmd, b"PAUSE") && mode.len() <= 1 => {
-                let ms = u64::try_from(integer(duration)?).map_err(|_| SYNTAX)?;
+                let ms = u64::try_from(
+                    integer(duration)
+                        .map_err(|_| "ERR timeout is not an integer or out of range")?,
+                )
+                .map_err(|_| "ERR timeout is negative")?;
                 let writes = match mode {
                     [] => false,
                     [m] if eq(m, b"ALL") => false,
@@ -791,6 +1046,22 @@ impl Engine {
                             _ => (until, writes),
                         });
                     });
+                let now = self.now();
+                let end = self
+                    .admin
+                    .pause
+                    .as_ref()
+                    .and_then(|p| *p.borrow())
+                    .map(|(t, _)| {
+                        let ms = t
+                            .saturating_duration_since(Instant::now())
+                            .as_nanos()
+                            .div_ceil(1_000_000);
+                        now.saturating_add(i64::try_from(ms).unwrap_or(i64::MAX))
+                    });
+                for db in &mut self.dbs {
+                    db.pause_expiry(end, now);
+                }
                 Ok(Reply::ok())
             }
             [cmd, id, mode @ ..] if eq(cmd, b"UNBLOCK") => {
@@ -808,68 +1079,22 @@ impl Engine {
             [cmd] if eq(cmd, b"UNPAUSE") => {
                 if let Some(pause) = self.admin.pause.take() {
                     pause.send_replace(None);
+                    let now = self.now();
+                    for db in &mut self.dbs {
+                        db.pause_expiry(None, now);
+                    }
                 }
                 Ok(Reply::ok())
             }
-            [cmd, filters @ ..] if eq(cmd, b"KILL") && !filters.is_empty() => {
-                let mut skip = true;
-                let mut id = None;
-                let mut addr = None;
-                let legacy = filters.len() == 1;
-                if legacy {
-                    addr = Some(address(&filters[0])?);
-                    skip = false;
-                } else {
-                    let pairs = filters.chunks_exact(2);
-                    if !pairs.remainder().is_empty() {
-                        return Err(SYNTAX);
-                    }
-                    for p in pairs {
-                        if eq(&p[0], b"ID") {
-                            id = Some(u64::try_from(integer(&p[1])?).map_err(|_| SYNTAX)?);
-                        } else if eq(&p[0], b"ADDR") {
-                            addr = Some(address(&p[1])?);
-                        } else if eq(&p[0], b"SKIPME") {
-                            skip = if eq(&p[1], b"YES") {
-                                true
-                            } else if eq(&p[1], b"NO") {
-                                false
-                            } else {
-                                return Err(SYNTAX);
-                            };
-                        } else {
-                            return Err(SYNTAX);
-                        }
-                    }
-                }
-                let mut count = 0;
-                for (&cid, (endpoint, peer)) in &self.admin.clients {
-                    if id.is_some_and(|v| v != cid)
-                        || addr.is_some_and(|v| v != *endpoint)
-                        || skip && cid == session.id
-                    {
-                        continue;
-                    }
-                    if cid == session.id {
-                        session.quit = true;
-                    } else {
-                        peer.close.send_replace(true);
-                    }
-                    count += 1;
-                }
-                if legacy && count == 0 {
-                    return Err("ERR No such client");
-                }
-                Ok(if legacy {
-                    Reply::ok()
-                } else {
-                    Reply::Int(count)
-                })
-            }
+            [cmd, filters @ ..] if eq(cmd, b"KILL") => self.kill_clients(session, filters),
             _ => Err("ERR unknown CLIENT subcommand or invalid arguments"),
         }
     }
     pub(super) fn apply_runtime_settings(&mut self) {
+        self.admin.snapshot_delay.store(
+            self.admin.settings.snapshot_delay_us,
+            std::sync::atomic::Ordering::Relaxed,
+        );
         self.replication.ping_period = self.admin.settings.ping_period;
         for db in &mut self.dbs {
             db.stream_node_entries = self.admin.settings.stream_node_entries;
@@ -912,6 +1137,15 @@ impl Engine {
                     (
                         "hash-max-ziplist-entries",
                         self.admin.settings.collections.hash_entries.to_string(),
+                    ),
+                    (
+                        "slave-serve-stale-data",
+                        if self.admin.serve_stale_data() {
+                            "yes"
+                        } else {
+                            "no"
+                        }
+                        .into(),
                     ),
                     ("aof-use-rdb-preamble", "no".into()),
                     (
@@ -978,8 +1212,12 @@ impl Engine {
                         } else {
                             return Err(SYNTAX);
                         });
-                    } else {
-                        next.set(&pair[0], &pair[1])?;
+                    } else if let Err(reason) = next.set(&pair[0], &pair[1]) {
+                        return Ok(Reply::Error(format!(
+                            "ERR CONFIG SET failed (possibly related to argument '{}') - {}",
+                            String::from_utf8_lossy(&pair[0]),
+                            reason.strip_prefix("ERR ").unwrap_or(reason),
+                        )));
                     }
                 }
                 if self
@@ -1019,7 +1257,11 @@ impl Engine {
             [cmd] if eq(cmd, b"RESETSTAT") => {
                 self.admin.commands = 0;
                 self.admin.stats.clear();
+                *self.admin.errors.lock() = ErrorStats::default();
                 self.evicted_keys = 0;
+                for db in &mut self.dbs {
+                    db.expired_keys = 0;
+                }
                 self.released_functions.reset_stats();
                 for counters in self
                     .dbs
@@ -1050,18 +1292,18 @@ impl Engine {
                     .map(|_| Reply::ok())
                     .unwrap_or_else(|e| Reply::Error(format!("ERR config rewrite: {e}"))))
             }
+            [cmd, ..]
+                if ![b"GET".as_slice(), b"SET", b"RESETSTAT", b"REWRITE", b"HELP"]
+                    .iter()
+                    .any(|known| eq(cmd, known)) =>
+            {
+                Err("ERR unknown subcommand for CONFIG")
+            }
             _ => Err(SYNTAX),
         }
     }
 }
 type PauseReceiver = tokio::sync::watch::Receiver<Option<(Instant, bool)>>;
-fn address(b: &[u8]) -> Result<SocketAddr, &'static str> {
-    std::str::from_utf8(b)
-        .ok()
-        .and_then(|s| s.parse().ok())
-        .ok_or("ERR invalid client address")
-}
-
 #[cfg(test)]
 mod timing_tests {
     use super::*;
@@ -1082,11 +1324,32 @@ mod timing_tests {
         assert_eq!(admin.record_timing(None, 0, false, || panic!()), None);
         admin.settings.latency_ms = 1;
         assert_eq!(admin.record_timing(None, 1800, false, || 7200), None);
-        assert_eq!(admin.latency.back(), Some(&(7200, 1)));
+        assert_eq!(admin.latency["command"].history.back(), Some(&(7200, 1)));
         admin.settings.slow_us = 10;
         assert_eq!(admin.record_timing(None, 2600, false, || 7200), Some(7200));
-        assert_eq!(admin.latency.back(), Some(&(7200, 2)));
+        assert_eq!(admin.latency["command"].history.back(), Some(&(7200, 2)));
         admin.settings.slow_limit = 0;
         assert_eq!(admin.record_timing(None, 500, false, || panic!()), None);
+    }
+
+    #[test]
+    fn expiration_samples_have_independent_history_and_reset() {
+        let mut admin = Admin::new(&Config::default()).unwrap();
+        assert!(admin.latency_clock().is_none());
+        admin.settings.latency_ms = 1;
+        admin.expire_latency(Some(Instant::now() - Duration::from_millis(30)), 7000);
+        admin.record_timing(None, 4000, false, || 7);
+        let history = admin
+            .latency(&["HISTORY".into(), "expire-cycle".into()])
+            .unwrap();
+        assert!(
+            matches!(history, Reply::Array(rows) if matches!(&rows[..], [Reply::Array(pair)] if matches!(pair.as_slice(), [Reply::Int(7), Reply::Int(ms)] if *ms >= 30)))
+        );
+        assert_eq!(
+            admin.latency(&["RESET".into(), "expire-cycle".into()]),
+            Ok(Reply::Int(1))
+        );
+        assert_eq!(admin.latency.len(), 1);
+        assert_eq!(admin.latency["command"].peak, 4);
     }
 }

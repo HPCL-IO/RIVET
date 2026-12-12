@@ -3,7 +3,7 @@ use super::{
     acl::Registry,
     persist,
     scripts::Running,
-    wire::{Op, Request},
+    wire::{NamedRequest as Request, Op},
 };
 use bytes::Bytes;
 use parking_lot::Mutex;
@@ -29,6 +29,7 @@ struct Definition {
     name: String,
     directory: PathBuf,
     acl_file: PathBuf,
+    native_access_file: Option<PathBuf>,
     memory_bytes: u64,
     ops_per_second: u32,
     max_connections: usize,
@@ -125,6 +126,7 @@ impl Router {
             let manifest: Manifest = serde_json::from_slice(&data).map_err(io::Error::other)?;
             let mut files: Vec<PathBuf> = [
                 &cfg.acl_file,
+                &cfg.native_access_file,
                 &cfg.audit_log,
                 &cfg.snapshot,
                 &cfg.journal,
@@ -162,6 +164,7 @@ impl Router {
                 local.replica = Default::default();
                 local.password = None;
                 local.acl_file = Some(dir.join(&t.acl_file));
+                local.native_access_file = t.native_access_file.as_ref().map(|path| dir.join(path));
                 local.audit_log = Some(directory.join("audit.jsonl"));
                 local.snapshot = Some(directory.join("data.rvt"));
                 local.journal = Some(directory.join("effects.rvlog"));
@@ -169,6 +172,7 @@ impl Router {
                 local.max_clients = t.max_connections;
                 for path in [
                     &local.acl_file,
+                    &local.native_access_file,
                     &local.audit_log,
                     &local.snapshot,
                     &local.journal,

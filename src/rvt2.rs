@@ -17,6 +17,7 @@ pub const MAGIC: &[u8; 4] = b"RVT\x02";
 const HEADER: usize = 16;
 const AUTH: u8 = 1;
 const BATCH: u8 = 2;
+const CLUSTER_BATCH: u8 = 3;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Request {
@@ -27,8 +28,19 @@ pub struct Request {
 
 #[derive(Clone, PartialEq)]
 pub enum Command {
-    Auth { user: Bytes, password: Bytes },
-    Batch { epoch: Bytes, items: Vec<Item> },
+    Auth {
+        user: Bytes,
+        password: Bytes,
+    },
+    Batch {
+        epoch: Bytes,
+        items: Vec<Item>,
+    },
+    /// One cluster revision across all participating shards in database zero.
+    ClusterBatch {
+        epoch: Bytes,
+        items: Vec<Item>,
+    },
 }
 
 impl fmt::Debug for Command {
@@ -38,8 +50,12 @@ impl fmt::Debug for Command {
                 .debug_struct("Auth")
                 .field("user", user)
                 .finish_non_exhaustive(),
-            Self::Batch { epoch, items } => fmt
-                .debug_struct("Batch")
+            Self::Batch { epoch, items } | Self::ClusterBatch { epoch, items } => fmt
+                .debug_struct(if matches!(self, Self::ClusterBatch { .. }) {
+                    "ClusterBatch"
+                } else {
+                    "Batch"
+                })
                 .field("epoch", epoch)
                 .field("items", items)
                 .finish(),
@@ -86,7 +102,7 @@ pub fn frame_meta(input: &[u8]) -> io::Result<Option<(usize, u16)>> {
     }
     let minimum = match input[14] {
         AUTH => HEADER + 8,
-        BATCH => HEADER + 4,
+        BATCH | CLUSTER_BATCH => HEADER + 4,
         _ => return Err(invalid()),
     };
     if len < minimum || input[15] != 0 {
@@ -194,7 +210,11 @@ pub fn decode(input: &mut BytesMut) -> io::Result<Option<Request>> {
             };
             items.push(Item { key, expected, op });
         }
-        Command::Batch { epoch, items }
+        if kind == CLUSTER_BATCH {
+            Command::ClusterBatch { epoch, items }
+        } else {
+            Command::Batch { epoch, items }
+        }
     };
     fields.finish()?;
     Ok(Some(Request {
@@ -220,7 +240,7 @@ fn request_size(request: &Request) -> io::Result<usize> {
             add_size(&mut size, user.len())?;
             add_size(&mut size, password.len())?;
         }
-        Command::Batch { epoch, items } => {
+        Command::Batch { epoch, items } | Command::ClusterBatch { epoch, items } => {
             if epoch.len() > MAX_EPOCH || items.len() > MAX_ITEMS {
                 return Err(invalid_input());
             }
@@ -265,8 +285,13 @@ fn append_request(request: &Request, size: usize, out: &mut Vec<u8>) {
             put_blob(out, user);
             put_blob(out, password);
         }
-        Command::Batch { epoch, items } => {
-            out.extend_from_slice(&[BATCH, 0]);
+        Command::Batch { epoch, items } | Command::ClusterBatch { epoch, items } => {
+            let tag = if matches!(request.command, Command::ClusterBatch { .. }) {
+                CLUSTER_BATCH
+            } else {
+                BATCH
+            };
+            out.extend_from_slice(&[tag, 0]);
             out.put_u16(epoch.len() as u16);
             out.put_u16(items.len() as u16);
             out.extend_from_slice(epoch);

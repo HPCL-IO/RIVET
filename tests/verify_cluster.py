@@ -6,6 +6,7 @@ from contextlib import ExitStack
 import json
 import os
 from pathlib import Path
+import struct
 import subprocess
 import tempfile
 
@@ -14,7 +15,63 @@ from redis.exceptions import AskError, MovedError
 from redis.cluster import key_slot
 from verify_network import port, wait_for
 from verify_tracking import Wire
-from verify_native_topology import Client as Typed, batch, blob, item
+from verify_native_topology import Client as Typed, auth, batch, blob, frame, item
+
+
+def coordinated(seq, *items, epoch=b"", db=0):
+    body = struct.pack(">HH", len(epoch), len(items)) + epoch + b"".join(items)
+    return frame(seq, db, 3, body)
+
+
+def check_native(ports, clients, keys):
+    a, b, c = [k + b":\x00typed" for k in keys]
+    assert clients[0].set(a, b"2", px=120000)
+    expires = clients[0].pexpiretime(a)
+    epoch, start = clients[1].execute_command("RVCLUSTER", "CURSOR")
+    with Typed(ports[5]) as conn:
+        assert conn.request(coordinated(1)) == (epoch, [])
+        assert conn.request(coordinated(2, db=1))[1] == (0xffffffff, 1)
+        request = coordinated(
+            3, item(4, a, struct.pack(">q", -5), start),
+            item(2, b, blob(b"\x00\xfe"), 0),
+            item(1, a, expected=start + 1),
+            item(2, c, blob(b"1")),
+            item(4, c, struct.pack(">q", 3)),
+            item(1, b), epoch=epoch,
+        )
+        token, rows = conn.request(request)
+        assert token == epoch and [r[0] for r in rows] == [start + 1] * 6, rows
+        assert [r[2] for r in rows] == [-3, None, b"-3", None, 4, b"\x00\xfe"]
+        assert clients[0].pexpiretime(a) == expires
+        assert clients[0].execute_command("RVCLUSTER", "GET", b) == [epoch, start + 1, b"\x00\xfe"]
+        assert conn.request(request)[1] == (0, 3)
+        bad = coordinated(4, item(3, c), item(1, a, expected=start), epoch=epoch)
+        assert conn.request(bad)[1] == (1, 3)
+        assert conn.request(coordinated(5, item(3, a), epoch=b"wrong"))[1] == (0xffffffff, 3)
+        assert clients[2].get(c) == b"4"
+        clients[1].config_set("maxmemory", 1)
+        try:
+            full = coordinated(6, item(3, c), item(2, b, blob(b"x" * 4096)))
+            assert conn.request(full)[1] == (0xffffffff, 8)
+        finally:
+            clients[1].config_set("maxmemory", 0)
+        assert clients[1].get(b) == b"\x00\xfe" and clients[2].get(c) == b"4"
+        assert clients[0].execute_command("RVCLUSTER", "CURSOR") == [epoch, start + 1]
+        feed = clients[1].execute_command("RVCLUSTER", "CHANGES", epoch, start, 10)
+        assert len(feed) == 1 and set(feed[0][1][::2]) == {a, b, c}
+
+    def race(port):
+        with Typed(port) as conn:
+            return conn.request(coordinated(
+                7, item(3, a, expected=start + 1), item(3, b), item(3, c), epoch=epoch
+            ))[1]
+
+    with ThreadPoolExecutor(3) as pool:
+        answers = list(pool.map(race, ports[3:]))
+    assert answers.count((0, 3)) == 2 and [(start + 2, 3, None)] * 3 in answers
+    assert clients[0].execute_command("RVCLUSTER", "CURSOR") == [epoch, start + 2]
+    for client, key in zip(clients, [a, b, c]):
+        assert client.get(key) is None
 
 
 def verify(exe):
@@ -93,6 +150,7 @@ def verify(exe):
                 assert native.request(cross)[1] == (0xffffffff, 9)
                 assert cluster.get(local) == b"one" and cluster.get(remote) is None
                 assert native.request(batch(5, 0, item(3, local)))[1][0][1] == 3
+        check_native(ports, clients, keys)
         for i, k in enumerate(keys):
             assert cluster.set(k, str(i))
             assert clients[i].execute_command("CLUSTER", "KEYSLOT", k) == key_slot(k)
@@ -158,6 +216,9 @@ def verify(exe):
                 pass
             else:
                 raise AssertionError("ungranted cluster key visible")
+        with Typed(ports[4]) as limited:
+            assert limited.request(auth(1, b"x", b"keyreader")) == (b"", [])
+            assert limited.request(coordinated(2, item(1, keys[2]))) == (b"", (0, 6))
         previous = clients[0].execute_command("RVCLUSTER", "CURSOR")
 
         def independently(i):
@@ -207,6 +268,10 @@ def verify(exe):
         source, target = clients[0], clients[2]
         source.execute_command("CLUSTER", "SETSLOT", slot, "MIGRATING", ids[2])
         target.execute_command("CLUSTER", "SETSLOT", slot, "IMPORTING", ids[0])
+        with Typed(ports[4]) as native:
+            moving = coordinated(1, item(3, keys[1]), item(1, keys[0]))
+            assert native.request(moving)[1] == (0xffffffff, 9)
+            assert native.request(coordinated(2, item(1, keys[1])))[1][0][2] == b"1"
         new = keys[0] + b":else"
         try:
             source.get(new)
@@ -255,9 +320,20 @@ def verify(exe):
         assert target.pexpiretime(keys[0]) == expiry
         assert source.execute_command("CLUSTER", "COUNTKEYSINSLOT", slot) == 0
         assert target.execute_command("CLUSTER", "COUNTKEYSINSLOT", slot) == 10
+        with Typed(ports[3]) as native:
+            assert native.request(coordinated(1, item(1, keys[0])))[1][0][0] == version_before_move[1]
+            saved = keys[1] + b":durable"
+            commit = coordinated(2, item(2, saved, blob(b"saved")), item(2, keys[2], blob(b"25")))
+            reply = native.request(commit)
+            assert reply[1][0][0] == reply[1][1][0] == pre_move[1] + 1
+            pre_move = source.execute_command("RVCLUSTER", "CURSOR")
+            before = source.execute_command("RVCLUSTER", "CHANGES", epoch, revision, 4096)
         proc.kill()
         proc.wait(10)
         restarted = launch()
+        with Typed(ports[4]) as native:
+            recovered = coordinated(1, item(1, saved), item(1, keys[2]))
+            assert native.request(recovered) == (epoch, [(pre_move[1], 1, b"saved"), (pre_move[1], 1, b"25")])
         assert target.get(keys[0]) == b"-9" and target.pexpiretime(keys[0]) == expiry
         assert target.get(new) == b"imported" and clients[1].get(keys[1]) == b"1"
         assert clients[1].execute_command("RVCLUSTER", "CURSOR") == pre_move
@@ -296,7 +372,7 @@ def verify(exe):
             b"after restart" in data and b"cdc1." not in data and b"cdc2." not in data
         )
     print(
-        "Three primaries, RVT/2 slot checks, hash tags, MOVED/ASK, atomic migration, cross-shard rollback, concurrent Lua, batched feed and crash restart passed."
+        "Three primaries, RVT/2 routing, coordinated commits, revision guards, OOM rollback, hash tags, MOVED/ASK, atomic migration, cross-shard rollback, concurrent Lua, batched feed and crash restart passed."
     )
 
 

@@ -7,6 +7,7 @@ use bytes::Bytes;
 use hashbrown::{HashTable, hash_table};
 use imbl::Vector;
 use parking_lot::Mutex;
+use std::fmt::Write as _;
 use std::time::Instant;
 use std::{
     hash::{BuildHasher, Hasher, RandomState},
@@ -15,6 +16,31 @@ use std::{
 };
 
 const PAGE_LOAD: usize = 8;
+const SIZE_TYPES: [&str; 5] = [
+    "strings_sizes",
+    "lists_items",
+    "sets_items",
+    "zsets_items",
+    "hashes_items",
+];
+type Sizes = [[usize; usize::BITS as usize + 1]; 5];
+
+fn size_bin(size: usize) -> usize {
+    (usize::BITS - size.leading_zeros()) as usize
+}
+
+fn size_class(value: &Object) -> Option<(usize, usize)> {
+    let (kind, size) = match value {
+        Object::String(v) => (0, v.len()),
+        Object::List(v) => (1, v.len()),
+        Object::Set(v) => (2, v.len()),
+        Object::Sorted(v) => (3, v.len()),
+        Object::Hash(v) => (4, v.len()),
+        Object::HashWithExpiry(v) => (4, v.values.len()),
+        _ => return None,
+    };
+    Some((kind, size_bin(size)))
+}
 
 struct Row {
     hash: u64,
@@ -60,6 +86,7 @@ pub(in crate::server) struct Entries {
     pages: Vector<Arc<Page>>,
     hash_builder: RandomState,
     len: usize,
+    sizes: Option<Box<Sizes>>,
 }
 
 impl Entries {
@@ -72,6 +99,7 @@ impl Entries {
     pub fn clear(&mut self) {
         self.pages.clear();
         self.len = 0;
+        self.sizes = None;
     }
     pub(super) fn hash(&self, key: &[u8]) -> u64 {
         let mut hasher = self.hash_builder.build_hasher();
@@ -117,6 +145,7 @@ impl Entries {
         self.get(key).is_some()
     }
     pub fn get_mut(&mut self, key: &[u8]) -> Option<&mut Entry<Object>> {
+        self.sizes = None;
         if self.len == 0 {
             return None;
         }
@@ -154,6 +183,8 @@ impl Entries {
         clock: impl FnOnce() -> Instant,
     ) -> bool {
         let hash = self.hash(key);
+        let tracking_sizes = self.sizes.is_some();
+        let old_bin;
         match self.occupied_or_vacant(key, hash) {
             hash_table::Entry::Occupied(mut entry) => {
                 let row = entry.get_mut();
@@ -161,6 +192,7 @@ impl Entries {
                 else {
                     return false;
                 };
+                old_bin = tracking_sizes.then(|| size_bin(stored.len()));
                 if compact && !value.is_empty() {
                     let previous = std::mem::take(stored);
                     *stored = match previous.try_into_mut() {
@@ -181,6 +213,7 @@ impl Entries {
                 Access::observe(row.access.get_mut(), sequence, clock);
             }
             hash_table::Entry::Vacant(entry) => {
+                old_bin = None;
                 let mut access = None;
                 Access::observe(&mut access, sequence, clock);
                 entry.insert(Row::new(
@@ -200,6 +233,15 @@ impl Entries {
                 self.added();
             }
         }
+        if let Some(counts) = &mut self.sizes {
+            let bin = size_bin(value.len());
+            if old_bin != Some(bin) {
+                if let Some(old) = old_bin {
+                    counts[0][old] -= 1;
+                }
+                counts[0][bin] += 1;
+            }
+        }
         true
     }
     pub(super) fn put(
@@ -210,7 +252,8 @@ impl Entries {
         prior: Option<Access>,
         observation: Option<Observation>,
     ) -> Option<Entry<Object>> {
-        match self.occupied_or_vacant(key, hash) {
+        let next_size = self.sizes.as_ref().and_then(|_| size_class(&value.value));
+        let previous = match self.occupied_or_vacant(key, hash) {
             hash_table::Entry::Occupied(mut entry) => {
                 let row = entry.get_mut();
                 let previous = std::mem::replace(&mut row.value, value);
@@ -224,7 +267,19 @@ impl Entries {
                 self.added();
                 None
             }
+        };
+        if let Some(counts) = &mut self.sizes {
+            let old_size = previous.as_ref().and_then(|v| size_class(&v.value));
+            if old_size != next_size {
+                if let Some((kind, bin)) = old_size {
+                    counts[kind][bin] -= 1;
+                }
+                if let Some((kind, bin)) = next_size {
+                    counts[kind][bin] += 1;
+                }
+            }
         }
+        previous
     }
 
     fn split(&mut self) {
@@ -257,6 +312,11 @@ impl Entries {
             .remove()
             .0;
         self.len -= 1;
+        if let Some(counts) = &mut self.sizes
+            && let Some((kind, bin)) = size_class(&row.value.value)
+        {
+            counts[kind][bin] -= 1;
+        }
         if self.len == 0 {
             self.pages.clear();
         } else if self.pages.len() > 1 && self.len < self.pages.len().saturating_mul(PAGE_LOAD / 4)
@@ -284,6 +344,36 @@ impl Entries {
     }
     pub fn values(&self) -> impl ExactSizeIterator<Item = &Entry<Object>> {
         self.iter().map(|(_, v)| v)
+    }
+
+    pub fn write_sizes(&mut self, index: usize, out: &mut String) {
+        if self.len == 0 {
+            return;
+        }
+        if self.sizes.is_none() {
+            let mut sizes = Box::new([[0; usize::BITS as usize + 1]; 5]);
+            for (kind, bin) in self.values().filter_map(|v| size_class(&v.value)) {
+                sizes[kind][bin] += 1;
+            }
+            self.sizes = Some(sizes);
+        }
+        for (kind, bins) in SIZE_TYPES.iter().zip(self.sizes.as_ref().unwrap().iter()) {
+            let mut counts = bins.iter().enumerate().filter(|(_, n)| **n != 0).peekable();
+            if counts.peek().is_none() {
+                continue;
+            }
+            write!(out, "db{index}_distrib_{kind}:").unwrap();
+            for (i, (bin, count)) in counts.enumerate() {
+                if i != 0 {
+                    out.push(',');
+                }
+                let power = bin.saturating_sub(1);
+                let units = ["", "K", "M", "G", "T", "P", "E"];
+                let magnitude = if bin == 0 { 0 } else { 1usize << (power % 10) };
+                write!(out, "{magnitude}{}={count}", units[power / 10]).unwrap();
+            }
+            out.push_str("\r\n");
+        }
     }
 }
 

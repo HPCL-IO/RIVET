@@ -230,7 +230,7 @@ impl Index {
                 result.push((Reply::text("score"), Reply::Double(score)))
             }
             if !opt.no_content {
-                let object = &db.data.entries[&key].value;
+                let object = db.visible_value(&db.data.entries[&key].value);
                 let doc = &self.documents[&key];
                 let vscore = knn.as_ref().map(|k| {
                     (
@@ -243,7 +243,7 @@ impl Index {
                         ),
                     )
                 });
-                let values = project(object, doc, &self.schema, opt.fields.as_deref(), vscore);
+                let values = project(&object, doc, &self.schema, opt.fields.as_deref(), vscore);
                 let attrs = Reply::Map(
                     values
                         .into_iter()

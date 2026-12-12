@@ -15,6 +15,9 @@ pub(in crate::server) struct ReadRequest {
     pub block: Option<Option<Instant>>,
 }
 impl ReadRequest {
+    pub(in crate::server) fn waits_on_deletion(&self) -> bool {
+        self.group.is_some()
+    }
     pub(in crate::server) fn keys(&self) -> impl Iterator<Item = &Bytes> {
         self.targets.iter().map(|(k, _)| k)
     }
@@ -78,7 +81,11 @@ impl Db {
             args = tail;
         }
         if args.is_empty() || !args.len().is_multiple_of(2) {
-            return Err("ERR Unbalanced XREAD list of streams");
+            return Err(if group.is_some() {
+                "ERR Unbalanced 'xreadgroup' list of streams: for each stream key an ID or '>' must be specified."
+            } else {
+                "ERR Unbalanced 'xread' list of streams: for each stream key an ID, '+', or '$' must be specified."
+            });
         }
         let (keys, ids) = args.split_at(args.len() / 2);
         let mut targets = Vec::with_capacity(keys.len());
@@ -142,7 +149,8 @@ impl Db {
             let count = remaining.min(r.count);
             let mut include_empty = false;
             let rows = if let Some((name, owner)) = &r.group {
-                let mut s = s.clone();
+                let source = s;
+                let mut s = source.clone();
                 let group = s.groups.get_mut(name).unwrap();
                 let mut rows = Vec::new();
                 let mut changed = false;
@@ -163,19 +171,11 @@ impl Db {
                             .range((Excluded(group.last), Unbounded))
                             .take(count)
                         {
-                            group.last = id;
-                            group.read = group.read.and_then(|n| n.checked_add(1));
+                            source.advance_group(group, id);
                             if !r.no_ack {
                                 group.assign(id, owner, now, 1, now);
                             }
                             rows.push(entry(id, Some(fields)));
-                        }
-                        if !rows.is_empty() && group.read.is_none() && group.last >= s.max_deleted {
-                            group.read = Some(
-                                s.added
-                                    - s.entries.range((Excluded(group.last), Unbounded)).count()
-                                        as i64,
-                            );
                         }
                     }
                     Position::After(start) => {
@@ -212,7 +212,14 @@ impl Db {
                     changed = true;
                 }
                 if changed {
-                    self.write_group(key, s, new_consumer.then_some("xgroup-createconsumer"));
+                    if new_consumer || matches!(pos, Position::New) && !rows.is_empty() {
+                        self.write_group(key, s, new_consumer.then_some("xgroup-createconsumer"));
+                    } else {
+                        self.capture_value(key);
+                        if let Some(entry) = self.data.entries.get_mut(key) {
+                            entry.value = Object::Stream(Box::new(s));
+                        }
+                    }
                 }
                 rows
             } else {

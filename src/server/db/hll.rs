@@ -316,6 +316,21 @@ impl Db {
                 );
             }
             Ok(Reply::Int(i64::from(changed)))
+        } else if op == Op::Pfcount && a.len() == 1 {
+            let Some(value) = string(self.get(key))? else {
+                return Ok(Reply::Int(0));
+            };
+            regs.merge(&value, self.hll_simd)?;
+            if value[15] & 128 == 0 {
+                return Ok(Reply::Int(i64::from_le_bytes(
+                    value[8..16].try_into().unwrap(),
+                )));
+            }
+            let count = regs.count();
+            let mut encoded = value.to_vec();
+            encoded[8..16].copy_from_slice(&count.to_le_bytes());
+            self.update(key, Object::string(encoded.into()));
+            Ok(Reply::Int(count))
         } else {
             let mut limit = self.hll_sparse_bytes;
             for k in a {

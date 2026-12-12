@@ -57,14 +57,17 @@ def verify(server):
                     r.get("warm")
                     r.get("fixed")
                 assert r.object("freq", "warm") > r.object("freq", "cold")
-                before = r.info("memory")["used_memory"]
+                stats = r.info("memory")
+                before = stats["used_memory_dataset"]
+                assert stats["used_memory"] == before + stats["used_memory_overhead"]
+                assert stats["used_memory_overhead"] > 0
                 assert before == sum(
                     r.memory_usage(k) for k in ["cold", "warm", "fixed"]
                 )
                 r.config_set("maxmemory-policy", policy)
                 r.config_set("maxmemory", before)
                 assert r.set("next", "b" * 32)
-                assert r.info("memory")["used_memory"] <= before and r.dbsize() == 3
+                assert r.info("memory")["used_memory_dataset"] <= before and r.dbsize() == 3
                 if not policy.endswith("random"):
                     assert not r.exists("cold"), policy
                 if policy.startswith("volatile"):
@@ -76,7 +79,7 @@ def verify(server):
             r.flushall()
             r.set("num", "1")
             r.set("pad", "a" * 10)
-            total = r.info("memory")["used_memory"]
+            total = r.info("memory")["used_memory_dataset"]
             r.config_set("maxmemory-policy", "noeviction")
             r.config_set("maxmemory", total)
             expect_oom(lambda: r.set("more", "1"))
@@ -96,7 +99,7 @@ def verify(server):
             redis.Redis(port=rp, protocol=2) as r,
         ):
             wait_for(r.ping, [p])
-            assert r.info("memory")["used_memory"] == total
+            assert r.info("memory")["used_memory_dataset"] == total
             assert r.config_get("maxmemory-policy") == {
                 "maxmemory-policy": "noeviction"
             }

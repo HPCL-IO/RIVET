@@ -3,7 +3,7 @@ use super::{
     db::{self, Db},
     persist,
     tenants::Router,
-    wire::{Op, Reply, Request},
+    wire::{NamedRequest as Request, Op, Reply},
 };
 use bytes::Bytes;
 use parking_lot::Mutex;
@@ -77,6 +77,34 @@ pub(super) struct History {
     bytes: usize,
 }
 
+enum Route {
+    Local,
+    CrossSlot,
+    Moved(usize, u16),
+    Ask(usize, u16),
+    Retry,
+}
+
+const CRC16: [u16; 256] = {
+    let mut table = [0; 256];
+    let mut i = 0;
+    while i < 256 {
+        let mut crc = (i as u16) << 8;
+        let mut j = 0;
+        while j < 8 {
+            crc = if crc & 0x8000 != 0 {
+                (crc << 1) ^ 0x1021
+            } else {
+                crc << 1
+            };
+            j += 1;
+        }
+        table[i] = crc;
+        i += 1;
+    }
+    table
+};
+
 pub(super) fn slot(key: &[u8]) -> usize {
     let tag = key
         .iter()
@@ -89,14 +117,7 @@ pub(super) fn slot(key: &[u8]) -> usize {
         .unwrap_or(key);
     let mut crc = 0u16;
     for b in tag {
-        crc ^= (*b as u16) << 8;
-        for _ in 0..8 {
-            crc = if crc & 0x8000 != 0 {
-                (crc << 1) ^ 0x1021
-            } else {
-                crc << 1
-            };
-        }
+        crc = (crc << 8) ^ CRC16[usize::from(((crc >> 8) as u8) ^ *b)];
     }
     usize::from(crc) % SLOTS
 }
@@ -178,42 +199,67 @@ impl Local {
             return None;
         }
         let asking = std::mem::take(&mut session.asking);
-        self.check_slots(db, &keys(r), asking)
-    }
-    pub(super) fn accepts_native(&self, db: &Db, keys: &[&Bytes]) -> bool {
-        !self.state.fault.load(Ordering::Acquire) && self.check_slots(db, keys, false).is_none()
-    }
-    fn check_slots(&self, db: &Db, keys: &[&Bytes], asking: bool) -> Option<Reply> {
-        let first = keys.first()?;
-        let s = slot(first);
-        let owner = self.owner(s);
-        if keys.iter().any(|k| slot(k) != s) {
-            return Some(Reply::error(
+        match self.route(db, keys(r).into_iter(), asking) {
+            Route::Local => None,
+            Route::CrossSlot => Some(Reply::error(
                 "CROSSSLOT Keys in request do not hash to the same slot",
-            ));
+            )),
+            Route::Ask(s, node) => Some(self.moved(s, node, true)),
+            Route::Moved(s, node) => Some(self.moved(s, node, false)),
+            Route::Retry => Some(Reply::error(
+                "TRYAGAIN Multiple keys request during rehashing of slot",
+            )),
         }
+    }
+
+    pub(super) fn accepts_native(&self, db: &Db, items: &[crate::kernel::Item]) -> bool {
+        !self.state.fault.load(Ordering::Acquire)
+            && matches!(
+                self.route(db, items.iter().map(|i| &i.key), false),
+                Route::Local
+            )
+    }
+
+    fn route<'a>(
+        &self,
+        db: &Db,
+        mut keys: impl Iterator<Item = &'a Bytes> + Clone,
+        asking: bool,
+    ) -> Route {
+        let all = keys.clone();
+        let Some(first) = keys.next() else {
+            return Route::Local;
+        };
+        let s = slot(first);
+        if keys.any(|k| slot(k) != s) {
+            return Route::CrossSlot;
+        }
+        let owner = self.owner(s);
         if owner != self.index {
             if asking && self.state.importing[s].load(Ordering::Acquire) == self.index {
-                return None;
+                return Route::Local;
             }
-            return Some(self.moved(s, owner, false));
+            return Route::Moved(s, owner);
         }
         let dest = self.state.migrating[s].load(Ordering::Acquire);
         if dest != NONE {
-            let missing = keys
-                .iter()
-                .filter(|k| !db.data.entries.contains_key(k))
-                .count();
-            if missing == keys.len() {
-                return Some(self.moved(s, dest, true));
+            let mut missing = false;
+            let mut present = false;
+            for key in all {
+                if db.data.entries.contains_key(key) {
+                    present = true;
+                } else {
+                    missing = true;
+                }
+                if present && missing {
+                    return Route::Retry;
+                }
             }
-            if missing > 0 {
-                return Some(Reply::error(
-                    "TRYAGAIN Multiple keys request during rehashing of slot",
-                ));
+            if missing {
+                return Route::Ask(s, dest);
             }
         }
-        None
+        Route::Local
     }
 }
 

@@ -12,7 +12,22 @@ impl Db {
             return Ok(if len == 0 {
                 Reply::Null
             } else {
-                Reply::Bulk(self.data.entries.keys().nth(index(len)?).unwrap().clone())
+                let initial = self.data.entries.keys().nth(index(len)?).unwrap();
+                if self.expiry_pause.is_some() && self.visible_entry(initial).is_none() {
+                    let eligible = || {
+                        self.data
+                            .entries
+                            .keys()
+                            .filter(|key| self.visible_entry(key).is_some())
+                    };
+                    let available = eligible().count();
+                    if available > 0 {
+                        return Ok(Reply::Bulk(
+                            eligible().nth(index(available)?).unwrap().clone(),
+                        ));
+                    }
+                }
+                Reply::Bulk(initial.clone())
             });
         }
         let key = &args[0];

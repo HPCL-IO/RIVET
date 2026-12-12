@@ -1,4 +1,4 @@
-# RIVET server 0.4.0-rc.1
+# RIVET server 0.4.0-rc.2
 
 The full server accepts RESP2 and RESP3 on port 6379, plus RVT/1 and [RVT/2](RVT2.md) on port 6380. Both ports share the same keys, expirations and revision ring. RVT/1 uses the existing command set. RVT/2 supports atomic, typed batches with a separate protocol and error model. The [standalone server](NATIVE.md), embedded store and HTTP adapter each have their own tables.
 
@@ -134,7 +134,7 @@ RESP2 and RESP3 support binary bulk arguments, pipelined requests, typed replies
 | Discovery and administration | SCAN, HSCAN, SSCAN, KEYS, DBSIZE, SELECT, FLUSHDB, FLUSHALL, SAVE, LASTSAVE, TIME, INFO, PING, ECHO, QUIT, HELLO, AUTH, CLIENT ID / SETNAME / GETNAME / SETINFO / KILL / PAUSE / UNPAUSE / UNBLOCK / REPLY / TRACKING / TRACKINGINFO, COMMAND / COUNT / INFO |
 | Diagnostics | CONFIG GET / SET / RESETSTAT / REWRITE, SLOWLOG LEN / GET / RESET, LATENCY LATEST / HISTORY / RESET, MONITOR |
 
-Strings, hash fields, set members, Pub/Sub payloads and keys are binary-safe. SCAN-family commands accept MATCH and COUNT and complete in a single call. Lua 5.1 scripts can call the supported data operations and use KEYS and ARGV. The Lua environment includes `bit`, `cjson` and `cmsgpack`. Every execution runs with a 16 MiB heap and a 100 ms deadline, so a runaway script cannot stall the server. Script error semantics match Redis: writes performed before a runtime error are kept.
+Strings, hash fields, set members, Pub/Sub payloads and keys are binary-safe. SCAN-family commands accept MATCH and COUNT and complete in a single call. Lua 5.1 scripts can call the supported data operations and use KEYS and ARGV. The Lua environment includes `bit`, `cjson` and `cmsgpack`. Invocations default to a 64 MiB heap and a 1,500 ms deadline. Configure `rivet-script-heap-bytes` and `rivet-script-timeout-ms` with CONFIG SET. Use 16777216 and 100 to restore the previous limits. Tenant quotas can further reduce the heap. Library loading retains a separate 16 MiB and 100 ms ceiling. The only OS function is an elapsed-time `os.clock()`. Dynamic chunks run as text in the same restricted environment. A runtime error preserves writes made before the error.
 
 RIVET works as a standalone Redis for LiveKit: two LiveKit nodes sharing one RIVET register independently, and rooms created on one node can be listed and deleted through the other.
 
@@ -142,13 +142,15 @@ XREAD can wake multiple readers for the same stream entry. XREADGROUP assigns ne
 
 GEO stores each location as a sorted-set score. Radius and box searches scan the set and can return distances, coordinates or scores. BITFIELD supports signed and unsigned fields, scaled offsets and WRAP, SAT and FAIL overflow handling. Bitmap writes and SETRANGE can grow a value to 16 MiB. LCS permits up to 16,777,216 cells in its comparison table.
 
-Set `RIVET_CONFIG` to a dedicated configuration file to persist runtime settings. `CONFIG SET` updates `slowlog-log-slower-than` in microseconds, `slowlog-max-len` in entries, and `latency-monitor-threshold` in milliseconds. `CONFIG REWRITE` saves the settings for the next startup. `CLIENT KILL` accepts a client address or ID, ADDR and SKIPME filters. `CLIENT PAUSE` takes a timeout in milliseconds and an optional ALL or WRITE mode.
+Set `RIVET_CONFIG` to a dedicated configuration file to persist runtime settings. `CONFIG SET` updates `slowlog-log-slower-than` in microseconds, `slowlog-max-len` in entries, and `latency-monitor-threshold` in milliseconds. `CONFIG REWRITE` saves the settings for the next startup. `CLIENT KILL` accepts a client address or ID, ADDR and SKIPME filters. `CLIENT PAUSE` takes a timeout in milliseconds and an optional ALL or WRITE mode. During a write pause, reads observe key and hash-field deadlines. Expiration statistics, revision events and physical deletion resume when the pause ends. `RANDOMKEY` can return a physically retained key if every key has expired during the pause.
 
 ### Runtime compatibility settings
 
 `CONFIG SET` accepts Redis compact encoding thresholds for lists, hashes, sets and sorted sets. `list-max-listpack-size` controls packing and `list-compress-depth` keeps the selected number of nodes uncompressed at each end. `DEBUG OBJECT` shows the policy saved on each quicklist. Existing objects can retain a different policy after a configuration change. `HSCAN NOVALUES` returns field names without values.
 
 `UNLINK`, `FLUSHDB ASYNC` and `FLUSHALL ASYNC` detach data before asynchronous reclamation. `lazyfree-lazy-server-del` enables deferred release for server-side deletes. `INFO` reports pending and completed work. `CONFIG RESETSTAT` clears the completed count while queued work remains in progress. RIVET checks the projected size of a write against the memory limit. A write that would still exceed the limit after eviction can fail earlier than on Redis.
+
+The administrative SHUTDOWN command requires `RIVET_ENABLE_SHUTDOWN=1` on a single-namespace, unclustered server, command permission and unrestricted key access. The default is off. SHUTDOWN closes the connection, drains the listeners, writes a configured final snapshot and synchronizes the journal. SAVE requires a configured snapshot. NOSAVE skips the final snapshot and keeps journal synchronization. A successful request closes the connection without a reply. Verify the process exit code and logs for final storage errors. SHUTDOWN cannot be queued inside MULTI.
 
 `RIVET_ENABLE_DEBUG=1` enables administrator diagnostics in a standalone instance. Leave it disabled in production. `DEBUG SLEEP` blocks execution for up to ten seconds. `DEBUG PAUSE-CRON`, `SET-ACTIVE-EXPIRE`, `RELOAD` and `LOADAOF` alter execution or stored state. `DEBUG OBJECT` masks addresses. `DIGEST-VALUE` uses the RIVET serialization of the value and is intended for within-server comparisons.
 
@@ -171,13 +173,17 @@ redis.register_function{
 
 Call this function with `FCALL_RO available 1 inventory:42`. Both `FCALL` and `FCALL_RO` enforce the registered `no-writes` flag. `EVAL_RO` and `EVALSHA_RO` enforce the same restriction on scripts. An EVAL script that declares a shebang must include `flags=no-writes` for read-only execution.
 
-Snapshots and the effect journal keep the registered library sources. Startup runs each registration again. Store durable application state in database keys. `FUNCTION LOAD REPLACE` and `FUNCTION RESTORE` validate their entire input before replacing any library. Two-way library exchange was tested with Redis 8.0.4 and 8.10.5. The catalog accepts up to 4096 libraries and 8 MiB of source and accounts for source and Lua VM memory within a shared 64 MiB budget. Tenant memory quotas can lower this limit. Large asynchronous library flushes release their VMs in a background worker.
+Snapshots and the effect journal keep the registered library sources. Startup runs each registration again. Store durable application state in database keys. `FUNCTION LOAD REPLACE` and `FUNCTION RESTORE` validate their entire input before replacing any library. Two-way library exchange was tested with Redis 8.0.4 and 8.10.5. The catalog accepts up to 65,536 libraries and 8 MiB of source within a shared 64 MiB budget for source, registration indexes and active Lua VMs. Registration runs on load. Up to 32 small VMs are prewarmed on individual loads. Batch restore and recovery rebuild the catalog cold to make admission independent of load order. Other libraries keep only validated source and metadata until first use. That call reconstructs the private VM, verifies the registration and checks memory admission. A library keeps its local state on subsequent calls. A cold call may return OOM if the remaining budget cannot admit its VM. Tenant memory quotas can lower this limit. Large asynchronous library flushes release their VMs in a background worker.
 
 Inspect a running call with `FUNCTION STATS` on a second established connection. Use `SCRIPT KILL` for EVAL or `FUNCTION KILL` for FCALL before its first write. A call that has already issued a write returns `UNKILLABLE` to the control connection and keeps its original deadline. `redis.set_repl` controls effect propagation per call. The AOF flag includes the effect in the journal. A full snapshot captures the live database.
 
 ### Persistence and Pub/Sub
 
-A standalone primary with `RIVET_SNAPSHOT` and no fixed `RIVET_JOURNAL` can switch logging on with `CONFIG SET appendonly yes`. It writes the current state and subsequent effects to the snapshot path with `.appendonly.rvlog` appended. Restart with the same snapshot path to recover this log automatically. `CONFIG SET appendonly no` checkpoints the database before retiring the derived log. Use `appendfsync` for the runtime flush policy. RIVET uses a binary journal with its own recovery format. Redis AOF interchange and `BGREWRITEAOF` are unsupported.
+A standalone primary with `RIVET_SNAPSHOT` and no fixed `RIVET_JOURNAL` can switch logging on with `CONFIG SET appendonly yes`. It writes the current state and subsequent effects to the snapshot path with `.appendonly.rvlog` appended. Restart with the same snapshot path to recover this log automatically. `CONFIG SET appendonly no` checkpoints the database before retiring the derived log. Use `appendfsync` for the runtime flush policy. RIVET uses a binary journal with its own recovery format. The native binary format supports recovery with RIVET's journal tools.
+
+`BGREWRITEAOF` captures a standalone primary's current tables and expiry times. A background worker writes and flushes a compact, atomic baseline in RIVET journal format. With a configured snapshot, the path is the snapshot name plus `.rewrite.rvlog`. With only an explicit journal, the same suffix is appended to the journal name. A process with neither setting keeps its rewrite in a private temporary directory. Storage-key encryption applies to the baseline. A rewrite requested while a background snapshot is running starts after that snapshot finishes and captures the data at that point. `INFO persistence` reports `aof_rewrite_scheduled`, `aof_rewrite_in_progress`, `aof_last_bgrewrite_status` and the number of completed rewrites in `aof_rewrites`.
+
+The active journal continues accepting writes during a rewrite and retains its complete history for point-in-time recovery and incremental backups. Its size can continue to grow. An authorized `DEBUG LOADAOF` on a standalone primary reloads the complete active journal, including writes committed after the background capture. With appendonly disabled it reloads the last published compact baseline. A corrupt source returns an error and preserves the live dataset.
 
 A Redis follower can use legacy `SYNC` on a dedicated RESP2 connection to a standalone primary. The initial Redis RDB must fit the 16 MiB frame and contain supported values. The connection then carries committed changes and heartbeats. Private catalog changes or unrepresentable values require a fresh snapshot. Redis `PSYNC` and offsets for partial resynchronization are unsupported. These readers do not count toward native `WAIT` acknowledgements. See the [stock Redis replica check](tests/verify_redis_sync.py).
 
@@ -201,7 +207,7 @@ The command creates a new snapshot and refuses to replace an existing file. It p
 
 #### Asynchronous replication
 
-Start a follower with `RIVET_REPLICAOF=primary-host:6379` or issue `REPLICAOF primary-host 6379` at runtime. Both endpoints run RIVET. A follower serves reads and rejects client writes. `REPLICAOF NO ONE` promotes its current state. `CONFIG REWRITE` saves the runtime role to `RIVET_CONFIG`, which takes precedence over the startup target on restart. An upstream link uses `RIVET_REPL_USER` and `RIVET_REPL_PASSWORD_FILE` or `RIVET_REPL_PASSWORD`. The local server password supplies the default upstream password. Set `RIVET_REPL_TLS_CA` to verify a TLS primary and `RIVET_REPL_TLS_NAME` to override the verified hostname. Mutual TLS uses `RIVET_REPL_TLS_CERT` and `RIVET_REPL_TLS_KEY`.
+Start a follower with `RIVET_REPLICAOF=primary-host:6379` or issue `REPLICAOF primary-host 6379` at runtime. Both endpoints run RIVET. A follower serves reads and rejects client writes. By default reads continue when its upstream link is down. Set `replica-serve-stale-data no` to reject data reads and PING during a disconnect. Management commands remain available, and a typed RVT/2 batch returns `Unavailable` until the link is up or the follower is promoted. The legacy setting name `slave-serve-stale-data` addresses the same switch. `REPLICAOF NO ONE` promotes its current state. `CONFIG REWRITE` saves the runtime role to `RIVET_CONFIG`, which takes precedence over the startup target on restart. An upstream link uses `RIVET_REPL_USER` and `RIVET_REPL_PASSWORD_FILE` or `RIVET_REPL_PASSWORD`. The local server password supplies the default upstream password. Set `RIVET_REPL_TLS_CA` to verify a TLS primary and `RIVET_REPL_TLS_NAME` to override the verified hostname. Mutual TLS uses `RIVET_REPL_TLS_CERT` and `RIVET_REPL_TLS_KEY`.
 
 A separate connection transfers an initial cut of all databases, TTLs and function libraries. The primary continues serving writes while a worker streams the captured index roots. The follower decodes the copy off the live engine lock and switches to it after validation. A follower with a local journal records the replacement in one local journal frame. Each node can use its own storage key. A subsequent transfer applies a whole command, Lua invocation or transaction at one replication revision. Each sender retains up to 8,192 batches and 32 MiB of changes. A reconnect catches up from its last applied revision when the sender still retains it. A missing range, a new sender history or a follower process restart starts a full transfer. A follower can serve downstream followers over the same protocol.
 
@@ -253,7 +259,9 @@ The native port accepts a versioned preface after the optional TLS handshake. Us
 
 Each batch selects one database from 0 through 15. A single engine lock covers validation and publication. Operations in the batch see earlier writes. A failed operation cancels the planned writes. The planner checks the entire encoded result size before publication. The server uses database savepoints when eviction must be considered. A journal commit covers the batch. Watchers, invalidations, replication, key notifications and persistence see the resulting changes through the shared store. Readers can observe a committed value through any protocol.
 
-| RVT/2 operation | Required command permission | Behavior |
+The native session has its own authentication state and no command queue, watches or subscriptions. A [native access file](ACCESS.md) controls typed actions independently of Redis command permissions. Without a native access file the server compiles the following defaults from account rules.
+
+| RVT/2 operation | Default permission mapping | Behavior |
 |---|---|---|
 | GET | GET | Read binary bytes and revision |
 | DOT | GET | Return the dot product of stored and supplied binary32 vectors |
@@ -261,7 +269,7 @@ Each batch selects one database from 0 through 15. A single engine lock covers v
 | ADD | INCRBY | Change an integer and retain the TTL |
 | DELETE | DEL | Remove the key if present |
 
-A revision guard also requires read permission on its key. Switching databases requires SELECT. On a multi-tenant listener, authenticate with `tenant/user` as the first request. Each item consumes one unit of the tenant's operation budget. A connection stays bound to its tenant. Replicas reject writes. In cluster mode use database zero and local keys in one accepted slot. A batch that needs forwarding returns `Unavailable`. The client is responsible for routing.
+A revision guard also requires read permission on its key. Switching databases requires SELECT. On a multi-tenant listener, authenticate with `tenant/user` as the first request. Each item consumes one unit of the tenant's operation budget. A connection stays bound to its tenant. Replicas reject writes. In local cluster mode use database zero. Kind 2 accepts keys in a single local slot and returns `Unavailable` if forwarding is needed. [Kind 3](RVT2.md#coordinated-batches) accepts keys from multiple shards through any participant. Use `rivet-cli --rvt2 --cluster EPOCH` to read its epoch.
 
 Set `RIVET_RESP=off` before starting the process to omit port 6379. Legacy RVT/1 commands, including administrative commands, remain available under their usual ACLs. Live socket handoff requires both listeners and does not transfer RVT/2 sessions. Drain RVT/2 connections before attempting a live upgrade. Command counters and MONITOR describe the command dispatcher. Use [protocol measurements](benches/RVT2.md) to measure native batches directly.
 
@@ -354,7 +362,15 @@ The reader accepts RDB versions 5 through 15. It reads strings, lists, sets, has
 
 Streams use object types 15, 19 and 21 according to their metadata. Imports also accept types 26 and 27 with default producer settings, no producer records and no unowned pending entries. Conversion preserves entries, consumer groups, pending ownership including references to deleted entries, delivery counts and consumer clocks. Hash field expiry imports types 22 through 25 and exports type 24 with absolute field deadlines. Lua libraries are validated, installed and emitted as Redis FUNCTION2 records. Unsupported encodings stop conversion before the destination file is published.
 
-`DUMP key` and `RESTORE key ttl payload [REPLACE] [ABSTTL]` use the same object encodings and a Redis-compatible version and checksum footer. A TTL of zero creates a persistent key. RESTORE validates the entire value before replacing an existing key. Encoded payloads must fit the protocol frame limit. The decoded-object budgets are 64 MiB for RESTORE and 256 MiB for files.
+`DUMP key` and `RESTORE key ttl payload [REPLACE] [ABSTTL] [IDLETIME seconds | FREQ frequency]` use the same object encodings and a Redis-compatible version and checksum footer. A TTL of zero creates a persistent key. RESTORE validates the entire value before replacing an existing key. IDLETIME sets the restored key's idle time and FREQ accepts an access count between 0 and 255. Encoded payloads must fit the protocol frame limit. The decoded-object budgets are 64 MiB for RESTORE and 256 MiB for files.
+
+### Transfer keys from a running server
+
+Set `RIVET_MIGRATE_TARGETS` on the source to a comma-separated list of numeric destination endpoints, for example `127.0.0.1:6389,[::1]:6389`. The list defaults to empty. The standalone primary accepts `MIGRATE host port key database timeout [COPY] [REPLACE] [AUTH password | AUTH2 user password] [KEYS key ...]` over its command listeners. Use an empty string for the positional key with KEYS. The destination transport is plain RESP over TCP. Use a trusted private link or a secured local tunnel for remote transfers.
+
+The source user needs the MIGRATE command and read permission on every key. Moving a key also requires write permission. The destination user needs SELECT and RESTORE. COPY retains the source keys, REPLACE permits replacement at the destination, and missing source keys are skipped. A request may include up to 1,024 keys and 64 MiB of serialized keys and values. An individual RESTORE must fit the destination's frame limit. The source serializes commands during the transfer. The connection deadline is capped at 30 seconds.
+
+The server sends each value with its absolute expiration and waits for every RESTORE acknowledgement before removing any source key. A destination error or lost acknowledgement preserves all the source keys. Earlier acknowledged keys may already exist at the destination. Inspect both endpoints before retrying with REPLACE. Unauthenticated connections can be reused for ten seconds. INFO STATS reports their number in `migrate_cached_sockets`. Transfers with AUTH or AUTH2 use a fresh connection.
 
 Use `tools/migrate.py` with Python and redis-py 8.2.0. It migrates strings, hashes, sets, lists, sorted sets and streams with their exact absolute expiration times, and works with Redis 7 or later. Choose a maintenance window, drain clients and stop writes for the duration of copying and verification. Synchronize host clocks.
 
@@ -384,6 +400,7 @@ python tests/verify_functions.py --server target/release/rivet-server --disposab
 python tests/verify_elements.py --server target/release/rivet-server --cli target/release/rivet-cli
 python tests/verify_list_revisions.py --server target/release/rivet-server
 python tests/verify_lazyfree.py --server target/release/rivet-server
+python tests/verify_pause_expiry.py --server target/release/rivet-server
 python tests/verify_swapdb.py --server target/release/rivet-server
 python tests/verify_compact_hash_set.py --server target/release/rivet-server --reference /path/to/redis-server
 python tests/verify_redis_sync.py --server target/release/rivet-server --redis-server /path/to/redis-server
@@ -411,6 +428,18 @@ The functions test replaces all libraries on its disposable reference server. It
 On Linux, build with `cargo build --release --features uring-network,client` and set `RIVET_NETWORK_BACKEND=io_uring` to run both TCP listeners on kernel completion rings. Each listener owns an I/O thread. The RESP, RVT/1 and RVT/2 session handlers, TLS settings and connection quotas are shared with the default Tokio backend. The OS must permit creation of an io_uring instance.
 
 When the process is pinned to a single CPU or has `TOKIO_WORKER_THREADS=1`, the standalone binary runs its I/O and connection tasks on the current thread. A dedicated deployment can set `RIVET_NETWORK_POLL_US` from 0 to 1000. Two reads within that interval start a burst. During a burst the single-threaded reactor checks for more work for up to the configured interval after each read. It sleeps between bursts. The default of 0 uses ordinary OS wakeups. Sustained load can consume the entire dedicated CPU with polling enabled. The setting applies to current-thread runtimes. See [measured load and latency](benches/RESP_RYZEN.md).
+
+## Connection administration
+
+`CLIENT INFO` and `CLIENT LIST` report the local and peer addresses, socket descriptor when available, current database, command, queue lengths, input allocation, reply capacity and peak, and an estimate of connection memory. A worker lends an input buffer to connections with complete requests. A fragmented request retains a private buffer. The server grows it as bytes arrive and preserves unread data when reclaiming excess space. The `hz` setting controls the background maintenance frequency for each namespace (1 through 500 Hz, default 10).
+
+`RESET` switches a RESP connection to RESP2 and database zero, restores the default authentication state, and clears pending transactions, watches, subscriptions, client tracking, monitor mode and reply suppression. The connection keeps its library name and version. `CLIENT KILL` accepts ID, peer address, local address, username, connection type and minimum age filters.
+
+`SLOWLOG GET` and `MONITOR` preserve the spelling of incoming Redis commands. Monitoring includes commands issued from Lua and marks their source with `lua`. Authentication values in `AUTH`, `HELLO AUTH`, `MIGRATE AUTH` / `AUTH2` and sensitive `CONFIG SET` fields are redacted in emitted records. `LATENCY HISTORY`, `LATEST`, `GRAPH`, `DOCTOR` and `RESET` expose command and active-expiration measurements above the configured threshold.
+
+With DEBUG enabled, `DEBUG DIGEST` hashes the public databases and `DEBUG DIGEST-VALUE key ...` returns individual object digests. A stock Redis comparison covers strings, lists, sets, sorted sets, hashes and streams, including key and hash-field expiration markers. Run `python tests/verify_debug_digest.py --server /path/to/rivet-server` with `redis-server` on the path.
+
+Seven Redis 8.0.4 administration suites matched 124 of 152 reference passes at the RC2 development cut. The previous cut matched 65. Three suites completed with every reference pass. The remaining runs encountered runtime configuration differences, a Lua execution deadline and the incremental allocation of incomplete bulk requests. [Per-suite results and source archive digest](tests/results/redis-admin-0.4.0-rc2.json)
 
 ## Client caching and keyspace notifications
 
@@ -474,11 +503,11 @@ For replayable messages, publish using `XADD news * message payload` and read wi
 
 ### Memory limits and key activity
 
-Configure `maxmemory` in bytes and `maxmemory-policy` with CONFIG SET. A zero budget is unlimited. The budget covers live key bytes, serialized value size and a fixed 32-byte entry charge in the 16 user databases. The ring, connection buffers, runtime and allocator overhead account for additional process memory. `MEMORY USAGE key` and `INFO memory` use the same accounting.
+Configure `maxmemory` in bytes and `maxmemory-policy` with CONFIG SET. A zero budget is unlimited. The budget covers live key bytes, serialized value size and a fixed 32-byte entry charge in the 16 user databases. The ring, connection buffers, runtime and allocator overhead account for additional process memory. `MEMORY USAGE key` follows the dataset accounting. INFO reports the eviction budget's usage in `used_memory_dataset`. The `used_memory` estimate also includes the engine and the allocated database structures in `used_memory_overhead`. Linux glibc builds expose a separate process-level allocator sample as `allocator_allocated` on non-tenant endpoints.
 
 Supported policies are `noeviction`, `allkeys-lru`, `allkeys-lfu`, `allkeys-random`, `volatile-lru`, `volatile-lfu`, `volatile-random` and `volatile-ttl`. The server ranks all eligible keys when it needs space. A command's changed keys are protected. An allocation that cannot fit returns OOM and restores its writes and candidate evictions. LFU uses unsampled reference counts for the running process. Activity counters restart with the process.
 
-`UNLINK` and `FLUSHDB ASYNC` / `FLUSHALL ASYNC` detach keys immediately. A bounded background worker releases large indexed collections and flushed batches. `CONFIG SET lazyfree-lazy-server-del yes` also enables this for internal deletions and replacements. `INFO MEMORY` reports queued objects in `lazyfree_pending_objects` and completed background releases in `lazyfreed_objects`. Flushes still visit keys to preserve revisions, indexes and notifications. Retained history and active snapshots retain their own references. When the worker queue is full the caller releases the retired objects synchronously.
+`UNLINK` and `FLUSHDB ASYNC` / `FLUSHALL ASYNC` detach keys immediately. A bounded background worker releases large indexed collections and flushed batches. `CONFIG SET lazyfree-lazy-server-del yes` also enables this for internal deletions and replacements. `INFO MEMORY` reports queued objects in `lazyfree_pending_objects` and completed background releases in `lazyfreed_objects`. Top-level synchronous flushes wait for their background releases to finish before replying. A synchronous flush inside a transaction releases keys on the executing thread. Flushes still visit keys to preserve revisions, indexes and notifications. Retained history and active snapshots retain their own references. When the worker queue is full the caller releases the retired objects synchronously.
 
 Use `OBJECT FREQ key`, `OBJECT IDLETIME key`, `OBJECT ENCODING key`, `RVHOTKEYS count` and `RVBIGKEYS count` to inspect key activity and size. The last two return key/value pairs in descending rank.
 ### Change-data capture

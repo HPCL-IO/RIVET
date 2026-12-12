@@ -1,6 +1,6 @@
 use super::{
-    Arguments, MAX_ARGS, Op, Reply, Request, StringFrame, chunk_data, double_text, elements,
-    framed, pairs, payload, string_fields,
+    Arguments, CommandCase, MAX_ARGS, NamedRequest as Request, Op, Reply, StringFrame, chunk_data,
+    double_text, elements, framed, pairs, payload, string_fields,
 };
 use bytes::{BufMut, Bytes, BytesMut};
 use std::{io, ops::Range};
@@ -44,7 +44,7 @@ pub(super) fn request(buf: &mut BytesMut) -> io::Result<Option<Request>> {
         .get(code.wrapping_sub(1) as usize)
         .copied()
         .unwrap_or(Op::Unknown);
-    framed::<BinaryArgs>(buf, 3, argc, op, code == 0)
+    framed::<BinaryArgs>(buf, 3, argc, op, code == 0, CommandCase::UPPER)
 }
 
 pub(super) fn bytes(out: &mut Vec<u8>, tag: u8, data: &[u8]) {

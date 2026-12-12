@@ -129,3 +129,133 @@ fn reply_limit_precedes_commit() {
     assert!(table.get(b"x").is_none());
     assert!(table.get(b"y").is_none());
 }
+
+#[test]
+fn only_valid_effective_writes_reach_the_commit_hook() {
+    let mut s = store();
+    s.execute(b"", &[Item::new("a", Add(10))]).unwrap();
+    for items in [
+        vec![
+            Item::new("a", Put("1".into())),
+            Item::new("b", Put("2".into())),
+        ],
+        vec![
+            Item::new("a", Delete),
+            Item::new("b", Add(2)),
+            Item::new("b", Get),
+        ],
+    ] {
+        let err = s.execute_with_commit(b"epoch", &items, |before, after| {
+            assert_eq!((before, after), (1, 3));
+            Err(Fault::Unavailable)
+        });
+        assert_eq!(err, Err(Failure::global(Fault::Unavailable)));
+        assert_eq!(s.revision(), 1);
+        assert_eq!(s.events().len(), 1);
+        assert_eq!(s.get(b"a").unwrap().value, "10");
+        assert!(s.get(b"b").is_none());
+    }
+    let rejected = [Item::new("a", Add(1)), Item::new("b", Get).at(1)];
+    assert_eq!(
+        s.execute_with_commit(b"epoch", &rejected, |_, _| panic!())
+            .unwrap_err()
+            .fault,
+        Fault::Conflict
+    );
+    s.execute_with_commit(
+        b"",
+        &[Item::new("a", Get), Item::new("b", Delete)],
+        |_, _| panic!(),
+    )
+    .unwrap();
+    let mut committed = None;
+    s.execute_with_commit(b"", &[Item::new("a", Add(1))], |lo, hi| {
+        committed = Some((lo, hi));
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(committed, Some((1, 2)));
+    assert_eq!(s.get(b"a").unwrap().value, "11");
+}
+
+#[test]
+fn snapshot_requires_a_consistent_contiguous_suffix() {
+    use std::collections::{HashMap, VecDeque};
+    let mut s = store();
+    s.execute(
+        b"",
+        &[
+            Item::new("old", Add(1)),
+            Item::new("a", Add(2)),
+            Item::new("a", Delete),
+            Item::new("b", Add(3)),
+        ],
+    )
+    .unwrap();
+    let entries: HashMap<_, _> = s.entries().map(|(k, v)| (k.clone(), v.clone())).collect();
+    let history: VecDeque<_> = s.events().cloned().collect();
+    let cap = NonZeroUsize::new(2).unwrap();
+    let restore = |live, events| Store::from_snapshot(cap, "epoch".into(), 4, live, events);
+    let mut restored = restore(entries.clone(), history.clone()).unwrap();
+    assert_eq!(restored.events().len(), 2);
+    assert_eq!(restored.get(b"old"), s.get(b"old"));
+    assert!(restored.get(b"a").is_none());
+    restored.set_history_capacity(NonZeroUsize::MIN);
+    restored.set_history_capacity(cap);
+    assert!(restored.changes_since(2).is_err());
+    assert_eq!(restored.changes_since(3).unwrap().count(), 1);
+    let mut broken = history.clone();
+    broken[0].revision = 1;
+    assert!(matches!(
+        restore(entries.clone(), broken),
+        Err(Fault::Invalid)
+    ));
+    let mut duplicate = entries.clone();
+    duplicate.insert("clone".into(), entries[&Bytes::from_static(b"old")].clone());
+    assert!(matches!(
+        restore(duplicate, history.clone()),
+        Err(Fault::Invalid)
+    ));
+    let mut mismatch = entries.clone();
+    mismatch.get_mut(b"b".as_slice()).unwrap().value = "bad".into();
+    assert!(matches!(
+        restore(mismatch, history.clone()),
+        Err(Fault::Invalid)
+    ));
+    let mut stale = entries;
+    stale.insert(
+        "a".into(),
+        rivet_kv::Entry {
+            revision: 2,
+            value: "2".into(),
+        },
+    );
+    assert!(matches!(restore(stale, history), Err(Fault::Invalid)));
+}
+
+#[test]
+fn exhausted_revision_does_not_commit() {
+    let mut s = Store::from_snapshot(
+        NonZeroUsize::MIN,
+        "epoch".into(),
+        u64::MAX,
+        Default::default(),
+        [rivet_kv::Change {
+            key: "gone".into(),
+            value: None,
+            revision: u64::MAX,
+        }]
+        .into(),
+    )
+    .unwrap();
+    for op in [Put("v".into()), Add(1)] {
+        assert_eq!(
+            s.execute_with_commit(b"", &[Item::new("k", op)], |_, _| panic!())
+                .unwrap_err()
+                .fault,
+            Fault::Overflow
+        );
+    }
+    assert_eq!(s.revision(), u64::MAX);
+    assert_eq!(s.entries().len(), 0);
+}

@@ -1,7 +1,6 @@
 //! Legacy request semantics and the optional policies shared with native
 //! sessions. Typed table execution does not depend on these command shapes.
 use super::*;
-use crate::kernel::{Failure, Fault, Item, Operation};
 
 impl Engine {
     fn execute_legacy_transaction(
@@ -17,52 +16,22 @@ impl Engine {
             return self.exec_for_redis(s, commands, now);
         }
         // MULTI retains successful effects of commands preceding a runtime error.
-        Reply::Array(commands.iter().map(|r| self.command(s, r, now)).collect())
+        Reply::Array(
+            commands
+                .iter()
+                .map(|r| self.queued_command(s, r, now))
+                .collect(),
+        )
     }
 
-    /// Existing ACL files also govern typed requests on shared tables. Resolve
-    /// access before touching keys, including keys inspected only by a guard.
-    pub(super) fn check_native_access(
-        &self,
-        s: &Session,
-        db: usize,
-        items: &[Item],
-    ) -> Result<(), Failure> {
-        if !s.authed {
-            return Err(Failure::global(Fault::Auth));
-        }
-        if self.acl.unrestricted_default(&s.user) {
-            return Ok(());
-        }
-        let allows = |op, args: &[Bytes]| {
-            self.acl
-                .check(&s.user, op, args, "toplevel", s.addr)
-                .is_ok()
-        };
-        if !self.acl.enabled(&s.user)
-            || (s.db != db && !allows(Op::Select, &[db.to_string().into()]))
-        {
-            return Err(Failure::global(Fault::Denied));
-        }
-        for (index, item) in items.iter().enumerate() {
-            let keys = std::slice::from_ref(&item.key);
-            let op = match item.op {
-                Operation::Get | Operation::Dot(_) => Op::Get,
-                Operation::Put(_) => Op::Set,
-                Operation::Delete => Op::Del,
-                Operation::Add(_) => Op::Incrby,
-            };
-            if !allows(op, keys)
-                || (item.expected.is_some() && op != Op::Get && !allows(Op::Get, keys))
-            {
-                return Err(Failure {
-                    index,
-                    fault: Fault::Denied,
-                });
-            }
-        }
-        Ok(())
+    pub(super) fn queued_command(&mut self, s: &mut Session, r: &Request, now: i64) -> Reply {
+        let observed = self.admin.begin(s, r, now);
+        let reply = self.command(s, r, now);
+        self.admin
+            .finish(observed, r, Instant::now(), reply.error_message().is_some());
+        reply
     }
+
     fn queue_oom(&self, session: &Session) -> bool {
         let (max, policy) = self.admin.memory_limit();
         // MULTI ROLLBACK checks the staged database atomically at EXEC.
@@ -79,7 +48,7 @@ impl Engine {
         use Op::*;
         let op = r.op;
         let a = &r.args;
-        if !s.authed && !matches!(op, Auth | Hello | Quit) {
+        if !s.authed && !matches!(op, Auth | Hello | Quit | Reset) {
             return smallvec::smallvec![Reply::error("NOAUTH Authentication required")];
         }
         if op == Unknown || !arity(op, a.len()) {
@@ -91,6 +60,42 @@ impl Engine {
             } else {
                 arity_reply(op)
             }];
+        }
+        if op == Reset {
+            if self.replication.downstream(s.id) {
+                return smallvec::smallvec![Reply::error(
+                    "ERR can only reset normal client connections"
+                )];
+            }
+            self.hub.cleanup(&s.members, s.id);
+            s.members = Default::default();
+            self.forget_tracking(s.id);
+            self.admin.monitors.remove(&s.id);
+            self.unwatch(s);
+            s.queue = None;
+            s.queued_bytes = 0;
+            s.dirty = false;
+            s.rollback = false;
+            s.no_touch = false;
+            s.reply_off = false;
+            s.skip_next = false;
+            s.asking = false;
+            s.name = None;
+            s.db = 0;
+            s.last_journal = 0;
+            s.last_replication = 0;
+            s.replication_stream = None;
+            if s.format != Format::Native {
+                s.format = Format::Resp2;
+            }
+            self.tracking.format(s.id, s.format);
+            self.acl.unbind(s.id);
+            s.user = Bytes::from_static(b"default");
+            s.authed = self.acl.default_open();
+            if s.authed {
+                self.acl.bind(s.id, &s.user);
+            }
+            return smallvec::smallvec![Reply::Simple("RESET")];
         }
         if let Some(c) = &self.cluster
             && let Some(reply) = c.redirect(&self.dbs[s.db], s, r)
@@ -117,6 +122,14 @@ impl Engine {
         } else {
             self.now()
         };
+        if !self.can_accept_writes() && self.requires_writable_db(op, a) {
+            if s.queue.is_some() {
+                s.dirty = true;
+            }
+            return smallvec::smallvec![Reply::error(
+                "NOREPLICAS Not enough good replicas to write."
+            )];
+        }
         if self.readonly_replica(op, a) {
             if s.queue.is_some() {
                 s.dirty = true;
@@ -125,7 +138,37 @@ impl Engine {
                 "READONLY You can't write against a read only replica.",
             )];
         }
+        if self.stale_replica() && !self.allows_stale(op, a) {
+            if s.queue.is_some() {
+                s.dirty = true;
+            }
+            return smallvec::smallvec![Reply::error(super::replication::MASTERDOWN)];
+        }
         let reply = match op {
+            Shutdown | Save if s.queue.is_some() => {
+                s.dirty = true;
+                Reply::error("ERR Command not allowed inside a transaction")
+            }
+            Shutdown => {
+                let save = match a.as_slice() {
+                    [] => true,
+                    [flag] if eq(flag, b"NOSAVE") => false,
+                    [flag] if eq(flag, b"SAVE") && self.snapshot.is_some() => true,
+                    [flag] if eq(flag, b"SAVE") => {
+                        return smallvec::smallvec![Reply::error(
+                            "ERR snapshot path not configured"
+                        )];
+                    }
+                    _ => return smallvec::smallvec![Reply::error(SYNTAX)],
+                };
+                if let Some(stop) = self.shutdown.take()
+                    && stop.send(save).is_ok()
+                {
+                    s.quit = true;
+                    return Replies::new();
+                }
+                Reply::error("ERR SHUTDOWN is disabled")
+            }
             Quit => {
                 s.quit = true;
                 Reply::ok()
@@ -142,9 +185,11 @@ impl Engine {
                 s.queued_bytes = 0;
                 Reply::ok()
             }
-            Discard | Exec if s.queue.is_none() => {
-                Reply::error("ERR EXEC or DISCARD without MULTI")
-            }
+            Discard | Exec if s.queue.is_none() => Reply::error(if op == Exec {
+                "ERR EXEC without MULTI"
+            } else {
+                "ERR DISCARD without MULTI"
+            }),
             Discard => {
                 s.queue = None;
                 self.unwatch(s);
@@ -170,6 +215,13 @@ impl Engine {
                     .find_map(|r| self.acl.audit(s, r.op, &r.args, "requested").err())
                 {
                     Reply::Error(format!("MISCONF administrator audit log: {err}"))
+                } else if self.stale_replica()
+                    && commands.iter().any(|r| !self.allows_stale(r.op, &r.args))
+                {
+                    Reply::Error(format!(
+                        "EXECABORT Transaction discarded because of: {}",
+                        super::replication::MASTERDOWN
+                    ))
                 } else if invalid {
                     Reply::NullArray
                 } else if commands
@@ -177,6 +229,14 @@ impl Engine {
                     .any(|r| self.readonly_replica(r.op, &r.args))
                 {
                     Reply::error("READONLY You can't write against a read only replica.")
+                } else if !self.can_accept_writes()
+                    && commands
+                        .iter()
+                        .any(|r| self.requires_writable_db(r.op, &r.args))
+                {
+                    Reply::error(
+                        "EXECABORT Transaction discarded because of: NOREPLICAS Not enough good replicas to write.",
+                    )
                 } else if self.queue_oom(s) && commands.iter().any(|cmd| queue_allocates(cmd.op)) {
                     Reply::error(
                         "EXECABORT OOM command not allowed when used memory > 'maxmemory'.",
@@ -199,7 +259,7 @@ impl Engine {
                     Acl | Hello
                         | Auth
                         | Unwatch
-                        | Save
+                        | Bgrewriteaof
                         | Bgsave
                         | Cluster
                         | Rvcluster
@@ -207,6 +267,7 @@ impl Engine {
                         | Readonly
                         | Readwrite
                         | Rvtrigger
+                        | Migrate
                         | Sync
                         | Rvrepl
                 ) || (s.rollback
@@ -258,7 +319,7 @@ impl Engine {
         s: &mut Session,
         r: &mut Request,
     ) -> (Replies, Option<blocking::Waiting>) {
-        if let Some(reply) = self.execute_simple(s, r.op, &r.args) {
+        if let Some(reply) = self.execute_simple(s, r) {
             return (smallvec::smallvec![reply], None);
         }
         self.execute_full(s, r)
@@ -312,16 +373,61 @@ impl Engine {
             }
         }
         let now = self.now();
-        let observed = self.admin.begin(s, r, now);
+        let queuing = s.queue.is_some()
+            && !matches!(
+                op,
+                Op::Exec | Op::Discard | Op::Multi | Op::Watch | Op::Quit | Op::Reset
+            );
+        let permitted = arity(op, r.args.len())
+            && (s.authed || matches!(op, Op::Hello | Op::Auth | Op::Quit | Op::Reset));
+        let observed = if queuing || !permitted {
+            None
+        } else {
+            self.admin.begin(s, r, now)
+        };
         let stream_revision = self
             .replication
             .has_redis_readers()
             .then(|| self.dbs[initial].data.revision);
+        self.replication.allow_script_hint = stream_revision.is_some()
+            && s.queue.is_none()
+            && matches!(op, Op::Eval | Op::Evalsha | Op::Fcall);
         self.tracking_writer = Some(s.id);
+        let resumed = (op == Op::Client
+            && s.queue.is_none()
+            && matches!(&r.args[..], [c] if eq(c, b"UNPAUSE")))
+        .then(|| self.pause_barrier())
+        .flatten();
+        let flush = (matches!(op, Op::Flushdb | Op::Flushall)
+            && s.queue.is_none()
+            && (r.args.is_empty() || matches!(&r.args[..], [flag] if eq(flag, b"SYNC"))))
+        .then(|| {
+            let (completion, receiver) = db::lazyfree::Completion::start();
+            let range = if op == Op::Flushall {
+                0..16
+            } else {
+                initial..initial + 1
+            };
+            for db in &mut self.dbs[range.clone()] {
+                db.flush_completion = Some(completion.clone());
+            }
+            (range, receiver)
+        });
         let replies = self.dispatch(s, r, now);
+        self.replication.allow_script_hint = false;
+        let flush = flush.map(|(range, receiver)| {
+            for db in &mut self.dbs[range] {
+                db.flush_completion = None;
+            }
+            receiver
+        });
         let finished = Instant::now();
-        self.admin.observe_client(s, op, finished);
-        if !arity(op, r.args.len()) || !s.authed && !matches!(op, Op::Hello | Op::Auth | Op::Quit) {
+        if op == Op::Exec && observed.is_some() {
+            self.admin
+                .monitor((op, r.case), &r.args, now, s.db, s.addr, Some(s.id));
+        }
+        self.admin.observe_client(s, r, finished);
+        if !permitted || queuing && replies.iter().any(|r| r.error_message().is_some()) {
             self.admin.reject(op, &r.args);
         } else {
             self.admin.finish(
@@ -353,7 +459,12 @@ impl Engine {
         if stream_revision.is_some() {
             if !completed.is_empty() {
                 self.replication.discard_redis_batch();
-            } else if matches!(op, Op::Flushall | Op::Flushdb | Op::Swapdb)
+            } else if (matches!(op, Op::Flushall | Op::Flushdb | Op::Swapdb)
+                || op == Op::Mset
+                    && stream_revision.is_some_and(|before| {
+                        self.dbs[initial].data.revision
+                            == before.wrapping_add((r.args.len() / 2) as u64)
+                    }))
                 && matches!(replies.as_slice(), [Reply::Simple("OK")])
             {
                 let mut args = vec![Bytes::from(op.name().to_ascii_uppercase())];
@@ -367,7 +478,7 @@ impl Engine {
             && reply.error_message().is_none()
         {
             self.replication
-                .redis_hint(initial, r, reply, self.dbs[initial].lazy_server_del);
+                .redis_hint(initial, r, reply, &self.dbs[initial]);
         }
         let committed = match self.commit_request(op, initial, &mut completed) {
             Ok(revision) => revision,
@@ -386,6 +497,37 @@ impl Engine {
         }
         if self.replication.revision != before {
             s.last_replication = self.replication.revision;
+        }
+        if let Some(resumed) = resumed
+            && matches!(replies.as_slice(), [Reply::Simple("OK")])
+            && resumed.receiver_count() != 0
+        {
+            let (tx, rx) = tokio::sync::oneshot::channel();
+            tokio::spawn(async move {
+                resumed.closed().await;
+                let _ = tx.send((Reply::ok(), 0));
+            });
+            return (
+                Replies::new(),
+                Some(blocking::Waiting {
+                    response: Some(rx),
+                    deadline: None,
+                    empty: Reply::Null,
+                }),
+            );
+        }
+        if let Some(mut receiver) = flush
+            && matches!(replies.as_slice(), [Reply::Simple("OK")])
+            && receiver.try_recv().is_err()
+        {
+            return (
+                Replies::new(),
+                Some(blocking::Waiting {
+                    response: Some(receiver),
+                    deadline: None,
+                    empty: Reply::Null,
+                }),
+            );
         }
         if let Some((condition, deadline)) = wait
             && matches!(replies.as_slice(), [Reply::Int(_)])
@@ -465,7 +607,7 @@ impl Engine {
     }
 }
 
-fn queue_allocates(op: Op) -> bool {
+pub(super) fn queue_allocates(op: Op) -> bool {
     use Op::*;
     matches!(
         op,
@@ -491,4 +633,35 @@ fn queue_allocates(op: Op) -> bool {
             | Restore
             | Copy
     )
+}
+
+impl Session {
+    pub(super) fn busy_command(&mut self, r: &Request, release_watches: &mut bool) -> Reply {
+        match r.op {
+            Op::Multi if self.queue.is_none() && r.args.is_empty() => {
+                self.dirty = false;
+                self.queued_bytes = 0;
+                self.rollback = false;
+                self.queue = Some(Vec::new());
+                Reply::ok()
+            }
+            Op::Exec | Op::Discard if self.queue.is_some() && r.args.is_empty() => {
+                self.queue = None;
+                self.queued_bytes = 0;
+                self.dirty = false;
+                *release_watches = true;
+                if r.op == Op::Exec {
+                    Reply::error(
+                        "EXECABORT Transaction discarded because of: BUSY RIVET is busy running a script.",
+                    )
+                } else {
+                    Reply::ok()
+                }
+            }
+            _ => {
+                self.dirty |= self.queue.is_some();
+                Reply::error("BUSY RIVET is busy running a script.")
+            }
+        }
+    }
 }

@@ -4,6 +4,22 @@ use db::Object;
 use parking_lot::MutexGuard;
 use std::io::{Read, Write};
 
+mod native;
+
+enum ApplyError {
+    Capacity(&'static str),
+    Unavailable(String),
+}
+
+impl From<ApplyError> for String {
+    fn from(error: ApplyError) -> Self {
+        match error {
+            ApplyError::Capacity(reason) => reason.into(),
+            ApplyError::Unavailable(reason) => reason,
+        }
+    }
+}
+
 #[derive(Serialize, Deserialize)]
 struct Effect {
     node: u16,
@@ -20,6 +36,23 @@ struct Decision {
 type Engines<'a> = Vec<MutexGuard<'a, Engine>>;
 const FILE: &str = "pending.rvc";
 const AAD: &[u8] = b"RIVET cluster commit v1";
+
+/// Select only commands whose complete key set is fixed by argument position.
+/// Script execution, patterns and database-wide operations need the full view.
+fn named_keys(commands: &[Request]) -> Option<HashSet<&Bytes>> {
+    let mut keys = HashSet::new();
+    for request in commands {
+        match request.op {
+            Op::Mget | Op::Del | Op::Unlink | Op::Exists => keys.extend(request.args.iter()),
+            Op::Mset | Op::Msetnx => keys.extend(request.args.iter().step_by(2)),
+            Op::Get | Op::Set | Op::Incr | Op::Incrby | Op::Decr | Op::Decrby | Op::Append => {
+                keys.insert(request.args.first()?);
+            }
+            _ => return None,
+        }
+    }
+    Some(keys)
+}
 
 fn nodes(state: &State) -> io::Result<Vec<Arc<Mutex<Engine>>>> {
     state
@@ -352,12 +385,31 @@ impl Local {
         }) {
             return Err("READONLY a participant is following a primary".into());
         }
+        if engines.iter().any(|e| {
+            !e.can_accept_writes()
+                && commands
+                    .iter()
+                    .any(|cmd| e.requires_writable_db(cmd.op, &cmd.args))
+        }) {
+            return Err("NOREPLICAS Not enough good replicas to write.".into());
+        }
         for engine in &mut engines {
             engine.dbs[0].expire_due(now, usize::MAX);
             engine.commit_journal().map_err(|e| e.to_string())?;
-            let db = &engine.dbs[0];
-            for (k, v) in &db.data.entries {
-                scratch.store(k, v.value.clone(), db.deadlines.get(k).copied());
+        }
+        if let Some(keys) = named_keys(&commands) {
+            for k in keys {
+                let db = &engines[usize::from(self.owner(slot(k)))].dbs[0];
+                if let Some(v) = db.data.entries.get(k) {
+                    scratch.store(k, v.value.clone(), db.deadlines.get(k).copied());
+                }
+            }
+        } else {
+            for engine in &engines {
+                let db = &engine.dbs[0];
+                for (k, v) in &db.data.entries {
+                    scratch.store(k, v.value.clone(), db.deadlines.get(k).copied());
+                }
             }
         }
         if let Some((epoch, pairs)) = guard {
@@ -550,9 +602,12 @@ impl Local {
             }
         }
     }
-    fn apply(&self, engines: &mut Engines<'_>, mut decision: Decision) -> Result<(), String> {
-        getrandom::fill(&mut decision.id).map_err(|e| e.to_string())?;
-        let before: Vec<_> = engines.iter().map(|e| e.live_bytes()).collect();
+    fn apply(&self, engines: &mut Engines<'_>, mut decision: Decision) -> Result<(), ApplyError> {
+        getrandom::fill(&mut decision.id).map_err(|e| ApplyError::Unavailable(e.to_string()))?;
+        let before: Vec<_> = engines
+            .iter()
+            .map(|e| (e.admin.memory_limit().0 != 0).then(|| e.live_bytes()))
+            .collect();
         for e in engines.iter_mut() {
             e.dbs[0].begin_transaction();
         }
@@ -560,6 +615,7 @@ impl Local {
             effect(&mut engines[usize::from(change.node)], change);
         }
         let failed = engines.iter_mut().zip(before).find_map(|(e, size)| {
+            let size = size?;
             let cap = e.admin.memory_limit().0;
             if decision.ownership.is_some()
                 && cap > 0
@@ -575,7 +631,7 @@ impl Local {
             for e in engines {
                 e.dbs[0].end_transaction(false);
             }
-            return Err(msg.into());
+            return Err(ApplyError::Capacity(msg));
         }
         decision.effects.clear();
         for (node, e) in engines.iter().enumerate() {
@@ -595,7 +651,9 @@ impl Local {
             if self.state.directory.join(FILE).exists() {
                 self.state.fault.store(true, Ordering::Release);
             }
-            return Err(format!("MISCONF cluster decision: {error}"));
+            return Err(ApplyError::Unavailable(format!(
+                "MISCONF cluster decision: {error}"
+            )));
         }
         for e in engines.iter_mut() {
             e.dbs[0].end_transaction(true);
@@ -605,7 +663,9 @@ impl Local {
         }
         if let Err(e) = finish(&self.state, engines, &decision) {
             self.state.fault.store(true, Ordering::Release);
-            return Err(format!("CLUSTERDOWN cluster decision needs recovery: {e}"));
+            return Err(ApplyError::Unavailable(format!(
+                "CLUSTERDOWN cluster decision needs recovery: {e}"
+            )));
         }
         Ok(())
     }

@@ -2,7 +2,7 @@ use super::{
     Engine, ServerTls, Session,
     pubsub::{Delivery, Peer},
     tenants::Router,
-    wire::{self, Format, Op, Reply, Request},
+    wire::{self, Format, NamedRequest as Request, Op, Reply},
 };
 use bytes::{Buf, BufMut, Bytes, BytesMut};
 use parking_lot::Mutex;
@@ -15,9 +15,12 @@ use tokio::{
     task::JoinSet,
     time::{self, timeout},
 };
+mod buffers;
 mod v2;
 #[derive(Clone)]
 pub struct Config {
+    pub migrate_targets: Vec<SocketAddr>,
+    pub enable_shutdown: bool,
     pub enable_debug: bool,
     pub resp_enabled: bool,
     pub observability: super::Observability,
@@ -39,6 +42,7 @@ pub struct Config {
     pub storage_key_file: Option<PathBuf>,
     pub config_file: Option<PathBuf>,
     pub acl_file: Option<PathBuf>,
+    pub native_access_file: Option<PathBuf>,
     pub audit_log: Option<PathBuf>,
     pub snapshot_interval: Duration,
     pub max_clients: usize,
@@ -46,6 +50,7 @@ pub struct Config {
 impl Default for Config {
     fn default() -> Self {
         Self {
+            enable_shutdown: false,
             enable_debug: false,
             resp_enabled: true,
             tier_directory: None,
@@ -67,9 +72,11 @@ impl Default for Config {
             storage_key_file: None,
             config_file: None,
             acl_file: None,
+            native_access_file: None,
             audit_log: None,
             snapshot_interval: Duration::from_secs(60),
             max_clients: 4096,
+            migrate_targets: Vec::new(),
         }
     }
 }
@@ -137,6 +144,14 @@ pub(super) async fn listen_router(
     ready: impl FnOnce() -> io::Result<()>,
 ) -> io::Result<()> {
     let (stop, _) = watch::channel(false);
+    let (request_stop, mut requested) = tokio::sync::oneshot::channel();
+    let allow_shutdown = cfg.enable_shutdown
+        && cfg.tenants_file.is_none()
+        && router.root.engine.lock().cluster.is_none();
+    if allow_shutdown {
+        router.root.engine.lock().shutdown = Some(request_stop);
+    }
+    let mut save_on_exit = true;
     let mut tasks = JoinSet::new();
     let activity = if !cfg.network_poll.is_zero()
         && tokio::runtime::Handle::current().runtime_flavor()
@@ -186,6 +201,7 @@ pub(super) async fn listen_router(
                 activity.clone(),
             );
             id = id.max(seed.id);
+            client.descriptor = i64::from(std::os::fd::AsRawFd::as_raw_fd(&stream));
             client.restore = Some(super::handoff::sessions::Restore {
                 seed,
                 registered,
@@ -236,20 +252,36 @@ pub(super) async fn listen_router(
             result = handoff.request(), if !draining => { result?; continue; }
             _ = time::sleep(Duration::from_millis(5)), if draining => continue,
             _ = &mut shutdown => break,
+            request = &mut requested, if allow_shutdown => {
+                save_on_exit = request.unwrap_or(true);
+                break;
+            }
             _ = expire.tick() => {
+                let mut period = Duration::from_secs(1);
                 for endpoint in router.endpoints() {
-                    let Some(mut engine) = endpoint.engine.try_lock() else { continue };
+                    let Some(mut engine) = endpoint.engine.try_lock() else { period = period.min(expire.period()); continue };
+                    let (interval, due) = engine.admin.cron();
+                    period = period.min(interval);
+                    if !due { continue; }
                     engine.replication.redis_heartbeat();
+                    engine.migration.prune();
                     if engine.cron_paused { continue; }
+                    engine.admin.maintain_buffers();
                     engine.run_trigger()?;
                     let now = engine.now();
                     if engine.active_expire {
+                        let started = engine.admin.latency_clock();
                         for space in &mut engine.dbs {
                             space.expire_due(now, 128);
                         }
+                        engine.admin.expire_latency(started, now);
                     }
                     let mut completed = engine.wake_waiters(true, 0, now);
                     engine.commit_waiters(&mut completed)?;
+                }
+                if period != expire.period() {
+                    expire = time::interval_at(time::Instant::now() + period, period);
+                    expire.set_missed_tick_behavior(time::MissedTickBehavior::Skip);
                 }
                 continue;
             }
@@ -284,7 +316,23 @@ pub(super) async fn listen_router(
         let mut shutdown = stop.subscribe();
         let tls = tls.as_ref().map(|receiver| receiver.borrow().clone());
         id += 1;
-        let client = Client::new(native, id, conn.1, &handoff, activity.clone());
+        let mut client = Client::new(native, id, conn.1, &handoff, activity.clone());
+        match &conn.0 {
+            super::listener::Stream::Tcp(socket) => {
+                client.local = socket.local_addr().ok();
+                #[cfg(unix)]
+                {
+                    client.descriptor = i64::from(std::os::fd::AsRawFd::as_raw_fd(socket));
+                }
+                #[cfg(windows)]
+                {
+                    client.descriptor =
+                        std::os::windows::io::AsRawSocket::as_raw_socket(socket) as i64;
+                }
+            }
+            #[cfg(all(target_os = "linux", feature = "uring-network"))]
+            super::listener::Stream::Ring(_) => {}
+        }
         tasks.spawn(async move {
             let _permit = limit;
             let stream = conn.0;
@@ -307,12 +355,15 @@ pub(super) async fn listen_router(
     while tasks.join_next().await.is_some() {}
     for endpoint in router.endpoints() {
         let db = &endpoint.engine;
+        db.lock().admin.snapshot_delay.store(0, Ordering::Relaxed);
         if endpoint.save {
             let pending = db.lock().snapshot_job.clone();
             if let Some(mut job) = pending {
                 let _ = job.wait_for(Option::is_some).await;
             }
-            db.lock().save()?;
+            if save_on_exit {
+                db.lock().save()?;
+            }
         }
         db.lock().sync_journal()?;
     }
@@ -426,6 +477,11 @@ fn drain_buffered(
             let Ok(Some(frame)) = wire::string_frame(&input[read..], native) else {
                 break;
             };
+            strings.case = if native {
+                wire::CommandCase::UPPER
+            } else {
+                wire::CommandCase::capture(&input[read + 8..read + 11])
+            };
             if let Some(value) = frame.value {
                 consume(input, read);
                 read = 0;
@@ -437,6 +493,7 @@ fn drain_buffered(
                     Err([key, value]) => {
                         return Buffered::Request(Request {
                             op: Op::Set,
+                            case: strings.case,
                             args: smallvec::smallvec![key, value],
                         });
                     }
@@ -465,10 +522,11 @@ fn drain_buffered(
         consume(input, read);
     }
     for _ in 0..remaining {
-        let mut request = match wire::request(input, native) {
+        let mut request = match wire::request_named(input, native) {
             Ok(Some(request)) => request,
             Ok(None) => return Buffered::Done,
             Err(error) => {
+                engine.admin.errors.lock().record("ERR Protocol error");
                 wire::encode(
                     &Reply::Error(format!("ERR Protocol error: {error}")),
                     session.format,
@@ -483,8 +541,12 @@ fn drain_buffered(
         {
             return Buffered::Request(request);
         }
+        let op = request.op;
         let (replies, waiting) = engine.execute(session, &mut request);
         debug_assert!(waiting.is_none());
+        for reply in &replies {
+            super::admin::ErrorStats::response(&engine.admin.errors, reply, op, session.format);
+        }
         match replies.as_slice() {
             [reply] if small_reply(reply) => wire::encode(reply, session.format, output),
             _ => return Buffered::Replies(replies),
@@ -615,6 +677,8 @@ async fn poll_after_io(activity: Arc<NetworkActivity>, mut stop: watch::Receiver
 }
 
 struct Client {
+    local: Option<SocketAddr>,
+    descriptor: i64,
     activity: Option<Arc<NetworkActivity>>,
     native: bool,
     id: u64,
@@ -634,6 +698,8 @@ impl Client {
     ) -> Self {
         Self {
             activity,
+            local: None,
+            descriptor: -1,
             native,
             id,
             addr,
@@ -670,7 +736,6 @@ async fn connection(
         }
     }
     let mut input = BytesMut::with_capacity(8192);
-    let mut previous_read = 0;
     let mut first = None;
     let mut typed_first = None;
     let endpoint = if typed && router.shared() {
@@ -697,7 +762,7 @@ async fn connection(
     } else if router.shared() && client.fresh() {
         let read = async {
             loop {
-                if let Some(request) = wire::request(&mut input, native)? {
+                if let Some(request) = wire::request_named(&mut input, native)? {
                     return Ok::<_, io::Error>(request);
                 }
                 let mut buffer = (&mut input).limit(8192);
@@ -750,7 +815,10 @@ async fn connection(
     };
     let db = endpoint.engine.clone();
     let control = (&endpoint.running, &endpoint.acl);
-    let cluster = endpoint.engine.lock().cluster.clone();
+    let (cluster, errors) = {
+        let engine = endpoint.engine.lock();
+        (engine.cluster.clone(), engine.admin.errors.clone())
+    };
     let (tx, mut pushes) = mpsc::channel::<Delivery>(256);
     let (close, mut slow) = watch::channel(false);
     let peer = Peer {
@@ -758,17 +826,23 @@ async fn connection(
         close,
         budget: Arc::new(Semaphore::new(16 * 1024 * 1024)),
     };
+    let buffers = Arc::new(super::admin::Buffers::default());
     let authed = {
         let mut engine = acquire(&db).await;
         engine.admin.open_client(id, addr, peer.clone(), native);
-        engine.tracking.format(
-            id,
-            if native {
-                Format::Native
-            } else {
-                Format::Resp2
-            },
-        );
+        engine
+            .admin
+            .attach_socket(id, client.local, client.descriptor, buffers.clone());
+        if !typed {
+            engine.tracking.format(
+                id,
+                if native {
+                    Format::Native
+                } else {
+                    Format::Resp2
+                },
+            );
+        }
         engine.connections += 1;
         engine.total_connections += 1;
         let open = engine.acl.default_open();
@@ -777,6 +851,23 @@ async fn connection(
         }
         open
     };
+    if typed {
+        let mut s = super::native::NativeSession {
+            id,
+            addr,
+            db: 0,
+            authed,
+            user: Bytes::from_static(b"default"),
+            engine: db,
+        };
+        return tokio::select! {
+            biased;
+            _=stop.changed()=>Ok(()),
+            _=slow.changed()=>Ok(()),
+            r=v2::run(&mut stream,&endpoint,&mut s,input,typed_first,client.activity.as_deref())=>r,
+        };
+    }
+    let mut release_watches = false;
     let mut s = ConnectionSession {
         engine: db.clone(),
         session: Session {
@@ -808,14 +899,6 @@ async fn connection(
             dirty: false,
         },
     };
-    if typed {
-        return tokio::select! {
-            biased;
-            _=stop.changed()=>Ok(()),
-            _=slow.changed()=>Ok(()),
-            r=v2::run(&mut stream,&endpoint,&mut s,input,typed_first,client.activity.as_deref())=>r,
-        };
-    }
     #[cfg(unix)]
     let links = client.links;
     #[cfg(unix)]
@@ -838,7 +921,8 @@ async fn connection(
         stream.write_u8(b'G').await?;
     }
     let result = async {
-        let mut output = Vec::with_capacity(8192);
+        let mut output = Vec::with_capacity(1024);
+        let mut query = buffers::Query::default();
         loop {
             #[cfg(unix)]
             let freezing = phase.as_mut().is_some_and(|p| {
@@ -881,7 +965,6 @@ async fn connection(
                             {
                                 let extra = read_available(&mut stream, &mut input).await?;
                                 if extra > 0 {
-                                    previous_read = (previous_read + extra).min(8192);
                                     activity.received();
                                     continue;
                                 }
@@ -902,32 +985,47 @@ async fn connection(
             for _ in 0..128 {
                 if s.quit || flush_batch || output.len() >= 65536 { break; }
                 let initial=first.is_some();
-                let mut r = match first.take().map(|r|Ok(Some(r))).unwrap_or_else(||wire::request(&mut input, native)) {
+                let mut r = match first.take().map(|r|Ok(Some(r))).unwrap_or_else(||wire::request_named(&mut input, native)) {
                     Ok(Some(r)) => r,
                     Ok(None) => break,
                     Err(error) => {
+                        errors.lock().record("ERR Protocol error");
                         wire::encode(&Reply::Error(format!("ERR Protocol error: {error}")), s.format, &mut output);
                         s.quit = true;
                         break;
                     }
                 };
                 processed += 1;
+                if r.op == Op::Client {
+                    let argv = r.op.name().len() + r.args.iter().map(Bytes::len).sum::<usize>();
+                    buffers.observe(&input, &output, argv);
+                }
                 let skip = std::mem::take(&mut s.skip_next);
                 let reply_on = r.op == Op::Client && matches!(&r.args[..], [cmd, mode] if cmd.eq_ignore_ascii_case(b"REPLY") && mode.eq_ignore_ascii_case(b"ON"));
                 let mut observation = router.telemetry.as_ref().map(|t| t.observe(r.op, s.format));
                 if endpoint.name.is_some() && matches!(r.op, Op::Rvrepl | Op::Replicaof | Op::Sync | Op::Debug) {
+                    errors.lock().record("NOPERM replication control is disabled in tenant namespaces");
                     if s.queue.is_some() {s.dirty=true;}
                     if !s.reply_off && !skip {wire::encode(&Reply::error("NOPERM replication control is disabled in tenant namespaces"),s.format,&mut output);}continue;
                 }
+                if endpoint.name.is_some() && r.op == Op::Migrate {
+                    if s.queue.is_some() {s.dirty=true;}
+                    let reason = "NOPERM outbound migration is disabled in tenant namespaces";
+                    errors.lock().record(reason);
+                    if !s.reply_off && !skip {wire::encode(&Reply::error(reason),s.format,&mut output);}continue;
+                }
                 if let Some(tenant)=&endpoint.name && let Err(error)=super::tenants::qualify(&mut r,tenant) {
+                    errors.lock().record(error);
                     if !s.reply_off && !skip {wire::encode(&Reply::error(error),s.format,&mut output);}continue;
                 }
                 if let Some(rate)=&endpoint.rate && !initial && r.op!=Op::Quit
                     && let Err(error)=rate.take() {
+                    errors.lock().record(error);
                     if s.queue.is_some() {s.dirty=true;}
                     if !s.reply_off && !skip {wire::encode(&Reply::error(error),s.format,&mut output);}continue;
                 }
                 let redis_sync = r.op == Op::Sync;
+                let command = r.op;
                 let immediate = s.authed && s.queue.is_none()
                     && (s.format != Format::Resp2 || s.members.count() == 0)
                     && matches!(r.op, Op::Script | Op::Function) && r.args.len() == 1;
@@ -943,20 +1041,25 @@ async fn connection(
                         }
                     };
                     (smallvec::smallvec![reply],None)
-                } else { 'execute: loop {
+                } else { let mut previous_pause = None; 'execute: loop {
                     let coordinated=cluster.as_ref().filter(|c|c.coordinated(&s,&r)).cloned();
-                    let run_on_worker = coordinated.is_some() || (runs_lua(&r) && s.queue.is_none()) || (r.op == Op::Exec && s.queue.as_ref().is_some_and(|q| q.iter().any(runs_lua)));
+                    let run_on_worker = coordinated.is_some() || ((r.op == Op::Migrate || runs_lua(&r)) && s.queue.is_none()) || (r.op == Op::Exec && s.queue.as_ref().is_some_and(|q| q.iter().any(runs_lua)));
                     let mut paused = {
                         let mut attempts = 0;
                         let mut engine = loop {
-                            if let Some(engine) = db.try_lock() { break engine; }
+                            if let Some(mut engine) = db.try_lock() {
+                                if std::mem::take(&mut release_watches) {
+                                    engine.unwatch(&mut s);
+                                }
+                                break engine;
+                            }
                             if s.authed && control.0.busy() {
                                 break 'execute (smallvec::smallvec![match control.1.check(&s.user, r.op, &r.args, "toplevel", s.addr) {
                                     Err(reason) => {
                                         let _ = control.1.audit(&s,r.op,&r.args,"denied");
                                         Reply::Error(reason)
                                     }
-                                    Ok(()) => Reply::error("BUSY RIVET is busy running a script."),
+                                    Ok(()) => s.busy_command(&r, &mut release_watches),
                                 }], None);
                             }
                             if attempts < 4 {
@@ -966,6 +1069,7 @@ async fn connection(
                                 time::sleep(Duration::from_millis(1)).await;
                             }
                         };
+                        drop(previous_pause.take());
                         match engine.pause_for(&s, &r) {
                             Some(paused) => Some(paused),
                             None if run_on_worker => None,
@@ -991,10 +1095,14 @@ async fn connection(
                         _ = stop.changed() => return Ok(()),
                         _ = slow.changed() => return Ok(()),
                     }
+                    previous_pause = Some(paused.1);
                 }};
                 if let Some(obs) = &mut observation { obs.failed = replies.iter().any(super::observability::failed); }
-                let replies_enabled = !s.reply_off && !s.skip_next && (!skip || reply_on && matches!(replies.as_slice(), [Reply::Simple("OK")]));
+                let reset = command == Op::Reset && matches!(replies.as_slice(), [Reply::Simple("RESET")]);
+                if reset { while pushes.try_recv().is_ok() {} }
+                let replies_enabled = !s.reply_off && !s.skip_next && (reset || !skip || reply_on && matches!(replies.as_slice(), [Reply::Simple("OK")]));
                 for reply in replies {
+                    super::admin::ErrorStats::response(&errors,&reply,command,s.format);
                     if redis_sync || replies_enabled || matches!(reply, Reply::Push(_)) { wire::encode(&reply, s.format, &mut output); }
                     if redis_sync && matches!(reply, Reply::Bulk(_)) {
                         // Legacy SYNC uses a length-prefixed RDB without the RESP bulk terminator.
@@ -1041,6 +1149,10 @@ async fn connection(
                             } => {
                                 let (reply, revision) = result.map_err(io::Error::other)?;
                                 s.last_journal = s.last_journal.max(revision);
+                                if let Some(error) = reply.error_message() {
+                                    acquire(&db).await.admin.deferred_failure(command);
+                                    errors.lock().record(&error);
+                                }
                                 if let Some(obs) = &mut observation {obs.failed = super::observability::failed(&reply);}
                                 if replies_enabled { wire::encode(&reply, s.format, &mut output); }
                                 break;
@@ -1055,6 +1167,10 @@ async fn connection(
                                 } else {
                                     engine.acknowledgements(s.last_journal,s.last_replication)
                                 };
+                                if let Some(error) = reply.error_message() {
+                                    engine.admin.deferred_failure(command);
+                                    errors.lock().record(&error);
+                                }
                                 if let Some(obs) = &mut observation {obs.failed=super::observability::failed(&reply);}
                                 if replies_enabled { wire::encode(&reply, s.format, &mut output); }
                                 break;
@@ -1082,9 +1198,10 @@ async fn connection(
                 }
             }
             if !output.is_empty() {
+                buffers.observe(&input, &output, 0);
                 write(&mut stream, &output).await?;
-                if output.capacity() > 1024 * 1024 {
-                    output = Vec::with_capacity(8192);
+                if output.capacity() > 32 * 1024 {
+                    output = Vec::with_capacity(16 * 1024);
                 } else {
                     output.clear();
                 }
@@ -1106,10 +1223,8 @@ async fn connection(
             }
             if s.quit { break; }
             if processed == 128 && !input.is_empty() { continue; }
-            if input.is_empty() {
-                input.reserve(previous_read);
-            }
-            let mut read_buffer = (&mut input).limit(8192);
+            query.prepare(&mut input);
+            buffers.observe(&input, &output, 0);
             let wake_for_upgrade=async {
                 #[cfg(unix)]
                 {super::handoff::sessions::changed(&mut phase).await}
@@ -1120,15 +1235,19 @@ async fn connection(
                 _ = wake_for_upgrade => continue,
                 _ = stop.changed() => break,
                 _ = slow.changed() => break,
+                _ = buffers.changed.notified() => {
+                    let (trim_query, trim_reply) = buffers.trim();
+                    if trim_query { query.trim(&mut input); }
+                    if trim_reply { output.shrink_to(1024); }
+                }
                 delivery = pushes.recv() => {
                     if let Some(delivery) = delivery {
                         wire::encode(&delivery.value, s.format, &mut output);
                         write(&mut stream, &output).await?;
                     }
                 }
-                count = stream.read_buf(&mut read_buffer) => {
-                    previous_read = count?;
-                    if previous_read == 0 { break; }
+                count = query.read(&mut stream, &mut input) => {
+                    if count? == 0 { break; }
                     if let Some(activity) = &client.activity {
                         activity.received();
                     }
@@ -1212,6 +1331,7 @@ mod tests {
                 Format::Resp2
             };
             let mut settings = Request {
+                case: wire::CommandCase::UPPER,
                 op: Op::Config,
                 args: smallvec::smallvec![
                     "SET".into(),

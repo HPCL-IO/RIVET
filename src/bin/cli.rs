@@ -28,6 +28,10 @@ fn main() -> io::Result<()> {
             v2 = true;
             continue;
         }
+        if opt == "--cluster" {
+            options.cluster = true;
+            continue;
+        }
         if opt == "--stdin" {
             options.stdin = true;
             continue;
@@ -50,13 +54,13 @@ fn main() -> io::Result<()> {
     let command = args.next();
     if command.as_deref() == Some("--help") || command.is_none() {
         println!(
-            "rivet-cli [--addr HOST:PORT] [--tls-ca ROOTS.pem] [--tls-name HOST] [--tls-cert CERT.pem --tls-key KEY.pem] COMMAND [ARG ...]\nUses native RVT/1 by default. Set RIVET_PASSWORD to authenticate.\nRVT/2: --rvt2 [--db N] [--epoch HEX] [--if-rev N] [--stdin] EPOCH|GET|REV|PUT|DELETE|ADD|DOT [ARG ...]. See NATIVE.md."
+            "rivet-cli [--addr HOST:PORT] [--tls-ca ROOTS.pem] [--tls-name HOST] [--tls-cert CERT.pem --tls-key KEY.pem] COMMAND [ARG ...]\nUses native RVT/1 by default. Set RIVET_PASSWORD to authenticate.\nRVT/2: --rvt2 [--db N | --cluster] [--epoch HEX] [--if-rev N] [--stdin] EPOCH|GET|REV|PUT|DELETE|ADD|DOT [ARG ...]. See NATIVE.md."
         );
         return Ok(());
     }
     if !v2 && options != v2::Options::default() {
         return Err(io::Error::other(
-            "--db, --epoch, --if-rev and --stdin require --rvt2",
+            "--db, --cluster, --epoch, --if-rev and --stdin require --rvt2",
         ));
     }
     let command = command.unwrap();

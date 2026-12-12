@@ -1,10 +1,11 @@
-use super::{Db, Object};
+use super::{Db, Object, Reply};
 use bytes::Bytes;
 use std::sync::{
     Arc, OnceLock,
     atomic::{AtomicU64, Ordering},
     mpsc::{SyncSender, sync_channel},
 };
+use tokio::sync::oneshot;
 
 const BATCH_SIZE: usize = 64;
 
@@ -26,9 +27,27 @@ impl Counters {
     }
 }
 
+pub(in crate::server) struct Completion(Option<oneshot::Sender<(Reply, u64)>>);
+
+impl Completion {
+    pub(in crate::server) fn start() -> (Arc<Self>, oneshot::Receiver<(Reply, u64)>) {
+        let (tx, rx) = oneshot::channel();
+        (Arc::new(Self(Some(tx))), rx)
+    }
+}
+impl Drop for Completion {
+    fn drop(&mut self) {
+        if let Some(tx) = self.0.take() {
+            let _ = tx.send((Reply::ok(), 0));
+        }
+    }
+}
+
 struct Job {
     values: Vec<Object>,
+    released_keys: u64,
     counters: Arc<Counters>,
+    _completion: Option<Arc<Completion>>,
 }
 
 fn worker() -> Option<&'static SyncSender<Job>> {
@@ -40,7 +59,7 @@ fn worker() -> Option<&'static SyncSender<Job>> {
                 .name("rivet-lazyfree".into())
                 .spawn(move || {
                     for job in receiver {
-                        let count = job.values.len() as u64;
+                        let count = job.released_keys;
                         drop(job.values);
                         job.counters.freed.fetch_add(count, Ordering::Relaxed);
                         job.counters.pending.fetch_sub(count, Ordering::Relaxed);
@@ -68,18 +87,20 @@ fn expensive(value: &Object) -> bool {
 }
 
 impl Db {
-    fn schedule_release(&mut self, values: Vec<Object>) {
+    fn schedule_release(&mut self, values: Vec<Object>, key_removal: bool) {
         if values.is_empty() {
             return;
         }
         let Some(sender) = worker() else { return };
         let counters = self.release_counters.get_or_insert_with(Default::default);
-        let count = values.len() as u64;
+        let count = if key_removal { values.len() as u64 } else { 0 };
         counters.pending.fetch_add(count, Ordering::Relaxed);
         if sender
             .try_send(Job {
                 values,
+                released_keys: count,
                 counters: Arc::clone(counters),
+                _completion: self.flush_completion.clone(),
             })
             .is_err()
         {
@@ -89,7 +110,7 @@ impl Db {
     pub(super) fn release_value(&mut self, value: Object) {
         if expensive(&value) {
             self.history_release_until = self.data.revision;
-            self.schedule_release(vec![value]);
+            self.schedule_release(vec![value], true);
         }
     }
     pub(super) fn append_revision(&mut self, key: Bytes, value: Option<Object>) -> u64 {
@@ -104,7 +125,7 @@ impl Db {
             } else if let Some(old) = self.data.events.pop_front().and_then(|change| change.value)
                 && expensive(&old)
             {
-                self.schedule_release(vec![old]);
+                self.schedule_release(vec![old], false);
             }
         }
         self.data.append(key, value)
@@ -113,6 +134,8 @@ impl Db {
         if let Some(pending) = &mut self.invalidations {
             pending.push(None);
         }
+        let blocking = self.flush_completion.is_some();
+        let asynchronous = asynchronous || blocking;
         let keys: Vec<_> = self.data.entries.keys().cloned().collect();
         let mut batch = Vec::new();
         for key in keys {
@@ -121,12 +144,12 @@ impl Db {
             {
                 self.history_release_until = self.data.revision;
                 batch.push(object);
-                if batch.len() == BATCH_SIZE {
-                    self.schedule_release(std::mem::take(&mut batch));
+                if !blocking && batch.len() == BATCH_SIZE {
+                    self.schedule_release(std::mem::take(&mut batch), true);
                 }
             }
         }
-        self.schedule_release(batch);
+        self.schedule_release(batch, true);
     }
 }
 

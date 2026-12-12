@@ -30,6 +30,9 @@ pub(in crate::server) struct Targets<'a> {
 pub(in crate::server) fn legacy(op: Op, name: &str) -> (bool, i64, i64, i64, Vec<&'static str>) {
     let categories = metadata::categories(name).to_vec();
     let specs = metadata::specs(name);
+    if op == Op::Migrate {
+        return (true, 3, 3, 1, categories);
+    }
     if matches!(op, Op::Sort | Op::SortRo) {
         return (true, 1, 1, 1, categories);
     }
@@ -177,6 +180,16 @@ pub(in crate::server) fn targets<'a>(
         ..Default::default()
     };
     match op {
+        Op::Migrate => {
+            let request = crate::server::migration::Plan::parse(args).map_err(|_| ())?;
+            let access = if request.copy {
+                Access::Read
+            } else {
+                Access::Both
+            };
+            out.keys
+                .extend(request.keys.iter().map(|key| (key, access)));
+        }
         Op::Rvcluster
             if args
                 .first()

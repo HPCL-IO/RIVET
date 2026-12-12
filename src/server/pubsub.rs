@@ -213,6 +213,7 @@ impl Hub {
             .is_some_and(|cmd| eq(cmd, b"SHARDCHANNELS") || eq(cmd, b"SHARDNUMSUB"));
         let channels = if shards { &self.shards } else { &self.channels };
         match a {
+            [cmd] if eq(cmd, b"HELP") => super::subcommand_help("pubsub"),
             [cmd, rest @ ..] if eq(cmd, b"NUMSUB") || eq(cmd, b"SHARDNUMSUB") => Reply::Array(
                 rest.iter()
                     .flat_map(|k| {

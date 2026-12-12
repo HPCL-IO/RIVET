@@ -111,6 +111,7 @@ pub async fn run(
         ));
     }
     let mut authorized = cfg.password.is_none();
+    let mut current_db = 0;
     loop {
         let input = tokio::select! {
             biased;
@@ -153,7 +154,13 @@ pub async fn run(
                 failure(id, Fault::Auth)
             }
         } else if authorized {
-            router.execute(id, database, bytes, memory).await?
+            let response = router
+                .execute(id, database, bytes, memory, current_db)
+                .await?;
+            if response.result.is_ok() {
+                current_db = usize::from(database);
+            }
+            response
         } else {
             failure(id, Fault::Auth)
         };

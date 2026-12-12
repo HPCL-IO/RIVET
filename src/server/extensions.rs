@@ -1,7 +1,7 @@
 use super::{
     Engine, Session,
     db::{Db, Object, SYNTAX, WRONG, integer},
-    wire::{MAX_ARGS, MAX_FRAME, Op, Reply, Request},
+    wire::{MAX_ARGS, MAX_FRAME, NamedRequest as Request, Op, Reply},
 };
 use bytes::Bytes;
 use serde::{Deserialize, Serialize};

@@ -8,6 +8,7 @@ use std::{
     num::NonZeroUsize,
 };
 
+pub mod access;
 mod vector;
 pub use vector::dot;
 
@@ -124,6 +125,82 @@ impl Store {
             epoch,
         }
     }
+    /// Restore a validated snapshot. The retained changes must be a contiguous
+    /// suffix of the supplied history, including the most recent mutation.
+    pub fn from_snapshot(
+        capacity: NonZeroUsize,
+        epoch: Bytes,
+        revision: Revision,
+        entries: HashMap<Bytes, Entry>,
+        mut events: VecDeque<Change<Bytes>>,
+    ) -> Result<Self, Fault> {
+        if epoch.is_empty() || epoch.len() > MAX_EPOCH || (events.is_empty() && revision != 0) {
+            return Err(Fault::Invalid);
+        }
+        let before = revision
+            .checked_sub(events.len() as u64)
+            .ok_or(Fault::Invalid)?;
+        let mut live = std::collections::HashSet::with_capacity(entries.len());
+        for (key, entry) in &entries {
+            if entry.revision == 0 || entry.revision > revision || !live.insert(entry.revision) {
+                return Err(Fault::Invalid);
+            }
+            if entry.revision > before {
+                let change = &events[(entry.revision - before - 1) as usize];
+                if change.key != key || change.value.as_ref() != Some(&entry.value) {
+                    return Err(Fault::Invalid);
+                }
+            }
+        }
+        let mut seen = std::collections::HashSet::new();
+        for (i, change) in events.iter().enumerate().rev() {
+            if change.revision != before + i as u64 + 1 {
+                return Err(Fault::Invalid);
+            }
+            if seen.insert(&change.key)
+                && entries.get(&change.key).map(|e| e.revision)
+                    != change.value.as_ref().map(|_| change.revision)
+            {
+                return Err(Fault::Invalid);
+            }
+        }
+        events.drain(..events.len().saturating_sub(capacity.get()));
+        Ok(Self {
+            state: State {
+                entries,
+                events,
+                capacity: capacity.get(),
+                revision,
+            },
+            epoch,
+        })
+    }
+
+    /// Resize the retained suffix without recreating events that already expired.
+    pub fn set_history_capacity(&mut self, capacity: NonZeroUsize) {
+        let events = &mut self.state.events;
+        events.drain(..events.len().saturating_sub(capacity.get()));
+        self.state.capacity = capacity.get();
+    }
+
+    pub fn entries(&self) -> impl ExactSizeIterator<Item = (&Bytes, &Entry)> {
+        self.state.entries.iter()
+    }
+    pub fn events(&self) -> impl ExactSizeIterator<Item = &Change<Bytes>> {
+        self.state.events.iter()
+    }
+
+    /// Call the persistence hook after validation, immediately before publishing
+    /// effective writes. On an error the store and its change ring remain intact.
+    pub fn execute_with_commit(
+        &mut self,
+        epoch: &[u8],
+        items: &[Item],
+        commit: impl FnOnce(Revision, Revision) -> Result<(), Fault>,
+    ) -> Result<Vec<Outcome>, Failure> {
+        execute_with_commit(self, epoch, items, commit)
+    }
+
     pub fn epoch(&self) -> &Bytes {
         &self.epoch
     }
@@ -155,8 +232,10 @@ impl Store {
 }
 
 /// Table backends share the planner. They own indexing, persistence and
-/// concurrent publication policy. Each applied mutation allocates one revision.
+/// concurrent publication policy. Local stores number individual mutations.
+/// A coordinated cluster decision has a single durable feed revision.
 pub(crate) trait Table {
+    const GROUP_REVISION: bool = false;
     fn epoch(&self) -> &Bytes;
     fn revision(&self) -> Revision;
     fn version(&self, key: &Bytes) -> Revision;
@@ -270,6 +349,15 @@ pub(crate) fn execute<T: Table>(
     epoch: &[u8],
     items: &[Item],
 ) -> Result<Vec<Outcome>, Failure> {
+    execute_with_commit(table, epoch, items, |_, _| Ok(()))
+}
+
+fn execute_with_commit<T: Table>(
+    table: &mut T,
+    epoch: &[u8],
+    items: &[Item],
+    commit: impl FnOnce(Revision, Revision) -> Result<(), Fault>,
+) -> Result<Vec<Outcome>, Failure> {
     if items.len() > MAX_ITEMS || epoch.len() > MAX_EPOCH {
         return Err(Failure::global(Fault::TooLarge));
     }
@@ -329,10 +417,11 @@ pub(crate) fn execute<T: Table>(
     let mut cursor = table.revision();
     // After preflight this whole class of writes is infallible. No overlay,
     // reads or per-key guard lookup is needed, even for duplicate keys.
-    if simple_puts {
-        cursor
+    if simple_puts && !T::GROUP_REVISION {
+        let next = cursor
             .checked_add(items.len() as u64)
             .ok_or(Failure::global(Fault::Overflow))?;
+        commit(cursor, next).map_err(Failure::global)?;
         for item in items {
             let Operation::Put(ref bytes) = item.op else {
                 unreachable!()
@@ -383,7 +472,15 @@ pub(crate) fn execute<T: Table>(
         };
         let mut revision = current.as_ref().map_or(0, |e| e.revision);
         if item.op.writes() && (!matches!(item.op, Operation::Delete) || exists) {
-            cursor = cursor.checked_add(1).ok_or_else(|| fail(Fault::Overflow))?;
+            cursor = if T::GROUP_REVISION {
+                table
+                    .revision()
+                    .checked_add(1)
+                    .filter(|v| *v <= i64::MAX as u64)
+            } else {
+                cursor.checked_add(1)
+            }
+            .ok_or_else(|| fail(Fault::Overflow))?;
             revision = cursor;
         }
         let value = match &item.op {
@@ -413,6 +510,9 @@ pub(crate) fn execute<T: Table>(
             return Err(fail(Fault::TooLarge));
         }
         outcomes.push(Outcome { revision, value });
+    }
+    if !pending.writes.is_empty() {
+        commit(table.revision(), cursor).map_err(Failure::global)?;
     }
     for m in pending.writes {
         table.apply(m.key, m.update, input_size);

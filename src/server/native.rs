@@ -1,13 +1,34 @@
 //! Native execution on the full server. The engine lock serializes the
 //! snapshot, validation, publication, and persistence of a whole batch.
-use super::{Engine, Session};
+use super::Engine;
 use crate::kernel::{Failure, Fault, Item, Outcome};
 use bytes::Bytes;
+use parking_lot::Mutex;
+use std::{net::SocketAddr, sync::Arc};
+
+/// A native connection never owns command queues, subscriptions or watches.
+pub(super) struct NativeSession {
+    pub(super) id: u64,
+    pub(super) addr: SocketAddr,
+    pub(super) db: usize,
+    pub(super) authed: bool,
+    pub(super) user: Bytes,
+    pub(super) engine: Arc<Mutex<Engine>>,
+}
+
+impl Drop for NativeSession {
+    fn drop(&mut self) {
+        let mut engine = self.engine.lock();
+        engine.acl.unbind(self.id);
+        engine.admin.close_client(self.id);
+        engine.connections -= 1;
+    }
+}
 
 impl Engine {
     pub(super) fn execute_native(
         &mut self,
-        s: &mut Session,
+        s: &mut NativeSession,
         db: usize,
         epoch: &Bytes,
         items: &[Item],
@@ -22,15 +43,17 @@ impl Engine {
             if db != 0 {
                 return Err(global(Fault::Invalid));
             }
-            let keys: Vec<_> = items.iter().map(|item| &item.key).collect();
-            if !cluster.accepts_native(&self.dbs[db], &keys) {
+            if !cluster.accepts_native(&self.dbs[db], items) {
                 return Err(global(Fault::Unavailable));
             }
         }
         if self.replication.upstream.is_some() && writes {
             return Err(global(Fault::ReadOnly));
         }
-        if self.journal_ok().is_err() {
+        if self.stale_replica()
+            || (writes && !self.can_accept_writes())
+            || self.journal_ok().is_err()
+        {
             return Err(global(Fault::Unavailable));
         }
         s.db = db;
@@ -64,12 +87,9 @@ impl Engine {
         }
         self.tracking_writer = Some(s.id);
         let mut completed = self.wake_waiters(before.is_some(), db, now);
-        let committed = self.commit_waiters(&mut completed);
+        let committed = self.publish_waiters(&mut completed);
         self.tracking_writer = None;
         if committed.is_err() {
-            for (tx, _) in completed {
-                let _ = tx.send((super::Reply::error("MISCONF commit failed"), 0));
-            }
             return Err(global(Fault::Unavailable));
         }
         result

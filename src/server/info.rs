@@ -2,20 +2,76 @@ use super::{Engine, Reply, eq};
 use bytes::Bytes;
 use std::fmt::Write;
 
+#[cfg(unix)]
+fn cpu_times(out: &mut String) {
+    for (who, suffix) in [
+        (libc::RUSAGE_SELF, ""),
+        (libc::RUSAGE_CHILDREN, "_children"),
+    ] {
+        let mut usage = std::mem::MaybeUninit::uninit();
+        if unsafe { libc::getrusage(who, usage.as_mut_ptr()) } == 0 {
+            let usage = unsafe { usage.assume_init() };
+            for (kind, time) in [("user", usage.ru_utime), ("sys", usage.ru_stime)] {
+                writeln!(
+                    out,
+                    "used_cpu_{kind}{suffix}:{}.{:06}\r",
+                    time.tv_sec, time.tv_usec
+                )
+                .unwrap();
+            }
+        }
+    }
+}
+
+#[cfg(windows)]
+fn cpu_times(out: &mut String) {
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetCurrentProcess() -> *mut std::ffi::c_void;
+        fn GetProcessTimes(
+            process: *mut std::ffi::c_void,
+            creation: *mut u64,
+            exit: *mut u64,
+            kernel: *mut u64,
+            user: *mut u64,
+        ) -> i32;
+    }
+    let (mut creation, mut exit, mut kernel, mut user) = (0, 0, 0, 0);
+    if unsafe {
+        GetProcessTimes(
+            GetCurrentProcess(),
+            &mut creation,
+            &mut exit,
+            &mut kernel,
+            &mut user,
+        )
+    } != 0
+    {
+        for (kind, ticks) in [("sys", kernel), ("user", user)] {
+            writeln!(
+                out,
+                "used_cpu_{kind}:{}.{:06}\r",
+                ticks / 10_000_000,
+                ticks % 10_000_000 / 10
+            )
+            .unwrap();
+        }
+    }
+}
+
 impl Engine {
     pub(super) fn info(&mut self, sections: &[Bytes], now: i64) -> Reply {
-        let all = sections.is_empty()
-            || sections.iter().any(|s| {
-                [b"ALL".as_slice(), b"DEFAULT", b"EVERYTHING"]
-                    .iter()
-                    .any(|name| eq(s, name))
-            });
-        let include = |name: &[u8]| all || sections.iter().any(|s| eq(s, name));
+        let all = sections
+            .iter()
+            .any(|s| eq(s, b"all") || eq(s, b"everything"));
+        let default = sections.is_empty() || sections.iter().any(|s| eq(s, b"default"));
+        let named = |name: &[u8]| sections.iter().any(|s| eq(s, name));
+        let include = |name: &[u8]| all || default || named(name);
         let mut out = String::new();
         if include(b"server") {
             write!(
                 out,
-                "# Server\r\nrivet_version:{}\r\nrun_id:{}\r\nredis_mode:{}\r\nuptime_in_seconds:{}\r\n",
+                "# Server\r\nrivet_version:{0}\r\nredis_version:{0}\r\nrun_id:{1}\r\nredis_mode:{2}\r\nuptime_in_seconds:{3}\r\n",
                 env!("CARGO_PKG_VERSION"),String::from_utf8_lossy(&self.replication.id),
                 if self.cluster.is_some(){"cluster"}else{"standalone"}, self.started.elapsed().as_secs()
             )
@@ -25,9 +81,14 @@ impl Engine {
             let clients = self.tracking.counts().0;
             let blocked = self.dbs.iter().map(|db| db.blocked.len()).sum::<usize>()
                 + self.admin.paused_count();
+            let (keys, deletion) = self
+                .dbs
+                .iter()
+                .map(|db| db.blocked.key_counts())
+                .fold((0, 0), |(a, b), (c, d)| (a + c, b + d));
             write!(
                 out,
-                "# Clients\r\nconnected_clients:{}\r\nmaxclients:{}\r\nblocked_clients:{}\r\ntracking_clients:{clients}\r\n",
+                "# Clients\r\nconnected_clients:{}\r\nmaxclients:{}\r\nblocked_clients:{}\r\ntotal_blocking_keys:{keys}\r\ntotal_blocking_keys_on_nokey:{deletion}\r\ntracking_clients:{clients}\r\n",
                 self.connections, self.max_clients, blocked
             )
             .unwrap();
@@ -42,24 +103,56 @@ impl Engine {
                 .fold(self.released_functions.counters(), |(a, b), (p, f)| {
                     (a.saturating_add(p), b.saturating_add(f))
                 });
+            let dataset = self.live_bytes();
+            let overhead =
+                (size_of::<Engine>() + self.dbs.capacity() * size_of::<super::db::Db>()) as u64;
+            let used = dataset.saturating_add(overhead);
             write!(
                 out,
-                "# Memory\r\nused_memory:{}\r\nmaxmemory:{limit}\r\nmaxmemory_policy:{policy}\r\nused_memory_vm_functions:{}\r\nlazyfree_pending_objects:{pending}\r\nlazyfreed_objects:{freed}\r\nmem_not_counted_for_evict:0\r\n",
-                self.live_bytes(), self.functions.vm_bytes()
+                "# Memory\r\nused_memory:{used}\r\nused_memory_dataset:{dataset}\r\nused_memory_overhead:{overhead}\r\nmaxmemory:{limit}\r\nmaxmemory_policy:{policy}\r\nused_memory_vm_functions:{}\r\nlazyfree_pending_objects:{pending}\r\nlazyfreed_objects:{freed}\r\nmem_not_counted_for_evict:0\r\n",
+                self.functions.vm_bytes()
             )
             .unwrap();
+            write!(
+                out,
+                "used_memory_lua:{}\r\nnumber_of_cached_scripts:{}\r\n",
+                self.script_bytes,
+                self.scripts.len()
+            )
+            .unwrap();
+            #[cfg(all(target_os = "linux", target_env = "gnu"))]
+            if self.tenant_rate.is_none() {
+                // SAFETY: mallinfo2 returns a process snapshot by value with
+                // no arguments and no ownership transfer.
+                let stats = unsafe { libc::mallinfo2() };
+                let allocated = stats.uordblks.saturating_add(stats.hblkhd);
+                write!(out, "allocator_allocated:{allocated}\r\n").unwrap();
+            }
         }
         if include(b"stats") {
+            let expired = self
+                .dbs
+                .iter()
+                .map(|db| db.expired_keys)
+                .fold(0_u64, u64::saturating_add);
             let (_, items, keys, prefixes) = self.tracking.counts();
             write!(
                 out,
-                "# Stats\r\ntotal_connections_received:{}\r\ntotal_commands_processed:{}\r\nevicted_keys:{}\r\ntracking_total_items:{items}\r\ntracking_total_keys:{keys}\r\ntracking_total_prefixes:{prefixes}\r\n",
+                "# Stats\r\ntotal_connections_received:{}\r\ntotal_commands_processed:{}\r\nevicted_keys:{}\r\nexpired_keys:{expired}\r\ntracking_total_items:{items}\r\ntracking_total_keys:{keys}\r\ntracking_total_prefixes:{prefixes}\r\n",
                 self.total_connections, self.admin.commands, self.evicted_keys
+            )
+            .unwrap();
+            writeln!(
+                out,
+                "total_error_replies:{}\r",
+                self.admin.errors.lock().total
             )
             .unwrap();
             if let Some(tier) = &self.dbs[0].tier {
                 out.push_str(&tier.info());
             }
+            self.migration.prune();
+            writeln!(out, "migrate_cached_sockets:{}\r", self.migration.len()).unwrap();
         }
         if include(b"cluster") {
             write!(
@@ -84,6 +177,8 @@ impl Engine {
             )
             .unwrap();
             write!(out, "aof_enabled:{}\r\n", i32::from(self.journal.is_some())).unwrap();
+            write!(out, "aof_rewrite_in_progress:{}\r\naof_last_bgrewrite_status:{}\r\naof_rewrites:{}\r\naof_rewrite_scheduled:{}\r\n",
+                i32::from(self.rewrite.in_progress()), if self.rewrite.last_ok() {"ok"} else {"err"}, self.rewrite.completed(), i32::from(self.rewrite.scheduled())).unwrap();
             if let Some(log) = &self.journal {
                 write!(
                     out,
@@ -93,7 +188,16 @@ impl Engine {
                 .unwrap();
             }
         }
-        if include(b"commandstats") {
+        if include(b"cpu") {
+            out.push_str("# CPU\r\n");
+            #[cfg(any(unix, windows))]
+            cpu_times(&mut out);
+        }
+        if include(b"errorstats") {
+            out.push_str("# Errorstats\r\n");
+            self.admin.errors.lock().write(&mut out);
+        }
+        if all || named(b"commandstats") {
             out.push_str("# Commandstats\r\n");
             self.admin.command_stats(&mut out);
         }
@@ -106,12 +210,11 @@ impl Engine {
                 .iter_mut()
                 .enumerate()
             {
-                db.expire_due(now, usize::MAX);
                 if !db.data.entries.is_empty() {
                     let ttl = db
                         .deadlines
                         .values()
-                        .map(|v| (*v - now) as u128)
+                        .map(|v| v.saturating_sub(now).max(0) as u128)
                         .sum::<u128>()
                         .checked_div(db.deadlines.len() as u128)
                         .unwrap_or(0);
@@ -123,6 +226,15 @@ impl Engine {
                     )
                     .unwrap();
                 }
+            }
+        }
+        if include(b"keysizes") {
+            out.push_str("# Keysizes\r\n");
+            for (i, db) in self.dbs[..super::functions::CATALOG_DB]
+                .iter_mut()
+                .enumerate()
+            {
+                db.data.entries.write_sizes(i, &mut out);
             }
         }
         Reply::Bulk(out.into())

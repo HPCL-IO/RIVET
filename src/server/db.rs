@@ -8,6 +8,8 @@ mod crdt;
 use compact::{HashFields, Members};
 pub(super) mod data_commands;
 mod decimal;
+mod deferred_expiry;
+pub(super) mod digest;
 mod elements;
 pub(in crate::server) mod entries;
 pub(super) mod field_expiry;
@@ -64,7 +66,7 @@ static SMALL_INTS: [std::sync::OnceLock<Bytes>; 10_000] =
     [const { std::sync::OnceLock::new() }; 10_000];
 
 impl Object {
-    fn counter(n: i64) -> Self {
+    pub(super) fn counter(n: i64) -> Self {
         Self::string(match SMALL_INTS.get(n as usize) {
             Some(slot) => slot.get_or_init(|| n.to_string().into()).clone(),
             None => n.to_string().into(),
@@ -163,7 +165,10 @@ impl StringPair for &[Bytes; 2] {
 }
 
 pub(super) struct Db {
+    expiry_pause: Option<(i64, i64)>,
+    pub(in crate::server) expired_keys: u64,
     history_release_until: u64,
+    pub(in crate::server) flush_completion: Option<Arc<lazyfree::Completion>>,
     pub(in crate::server) lazy_server_del: bool,
     pub(in crate::server) release_counters: Option<Arc<lazyfree::Counters>>,
     pub(in crate::server) stream_node_entries: usize,
@@ -197,6 +202,7 @@ pub(super) struct Db {
     pub(super) invalidations: Option<Vec<Option<(Bytes, bool)>>>,
     pub(super) key_events: Option<Vec<super::notifications::Event>>,
     pub(super) notice_cause: super::notifications::Cause,
+    pub(super) script_sort: bool,
     pub(super) script_reads: Option<std::collections::HashSet<Bytes>>,
     pub(super) cluster_keys: Option<std::collections::HashSet<Bytes>>,
 }
@@ -301,7 +307,10 @@ impl Db {
     }
     pub fn new(capacity: usize, epoch: Bytes) -> Self {
         Self {
+            expiry_pause: None,
+            expired_keys: 0,
             history_release_until: 0,
+            flush_completion: None,
             lazy_server_del: false,
             release_counters: None,
             stream_node_entries: 100,
@@ -339,6 +348,7 @@ impl Db {
             invalidations: None,
             key_events: None,
             notice_cause: Default::default(),
+            script_sort: false,
             script_reads: None,
             cluster_keys: None,
             transaction: None,
@@ -604,14 +614,23 @@ impl Db {
         Some(removed.value)
     }
     pub fn expire_key(&mut self, k: &Bytes, now: i64) {
+        self.expire_for_command(k, now, None);
+    }
+    fn expire_for_command(&mut self, k: &Bytes, now: i64, command: Option<(Op, &[Bytes])>) {
         self.record_access(k);
+        if self.defer_expiry(now) {
+            return;
+        }
         if !self.deadlines.is_empty() && self.deadlines.get(k).is_some_and(|d| *d <= now) {
             self.delete_because(k, super::notifications::Cause::Expired);
         } else if self.field_due.first().is_some_and(|(at, _)| *at <= now) {
-            self.expire_fields(k, now);
+            self.expire_fields(k, now, command);
         }
     }
     pub fn expire_due(&mut self, now: i64, max: usize) {
+        if self.defer_expiry(now) {
+            return;
+        }
         for _ in 0..max {
             let Some((at, key)) = self.field_due.first() else {
                 break;
@@ -633,10 +652,10 @@ impl Db {
         }
     }
     fn get(&self, k: &Bytes) -> Option<&Object> {
-        self.data.entries.get(k).map(|v| &v.value)
+        self.visible_entry(k).map(|v| &v.value)
     }
     fn ttl(&self, k: &Bytes, now: i64) -> i64 {
-        if !self.data.entries.contains_key(k) {
+        if self.visible_entry(k).is_none() {
             return -2;
         }
         self.deadlines.get(k).map(|v| v - now).unwrap_or(-1)
@@ -847,7 +866,7 @@ impl Db {
             return Ok(Reply::Array(valid));
         }
         if let Some(k) = a.first() {
-            self.expire_key(k, now);
+            self.expire_for_command(k, now, Some((op, &a[1..])));
         }
         if (self.script_reads.is_some() || self.key_events.is_some())
             && super::read_only(op)
@@ -894,11 +913,13 @@ impl Db {
             | Jsonarrpop | Jsonarrtrim | Jsonarrindex | Jsonarrlen | Jsonobjkeys | Jsonobjlen
             | Jsonresp | Jsondebug => self.json_command(op, a, now),
             Rvget if a.len() == 1 => {
-                let entry = self.data.entries.get(&a[0]);
+                let entry = self.visible_entry(&a[0]);
                 Ok(Reply::Array(vec![
                     Reply::Bulk(self.epoch.clone()),
                     Reply::Int(entry.map_or(0, |v| v.revision as i64)),
-                    entry.map(|v| v.value.reply()).unwrap_or(Reply::Null),
+                    entry
+                        .map(|v| self.visible_value(&v.value).reply())
+                        .unwrap_or(Reply::Null),
                 ]))
             }
             Rvlease if a.len() == 2 => {
@@ -1161,8 +1182,15 @@ impl Db {
                         self.data
                             .entries
                             .iter()
-                            .filter(|(key, _)| a.get(1).is_none_or(|pat| glob(pat, key)))
-                            .map(|(key, e)| (Reply::Bulk(key.clone()), e.value.reply()))
+                            .filter(|(key, _)| {
+                                !self.hidden_key(key) && a.get(1).is_none_or(|pat| glob(pat, key))
+                            })
+                            .map(|(key, e)| {
+                                (
+                                    Reply::Bulk(key.clone()),
+                                    self.visible_value(&e.value).reply(),
+                                )
+                            })
                             .collect(),
                     ),
                 ]))
@@ -1171,7 +1199,11 @@ impl Db {
             Keys if a.len() == 1 => {
                 self.expire_due(now, usize::MAX);
                 Ok(collection(
-                    self.data.entries.keys().filter(|k| glob(&a[0], k)).cloned(),
+                    self.data
+                        .entries
+                        .keys()
+                        .filter(|k| !self.hidden_key(k) && glob(&a[0], k))
+                        .cloned(),
                 ))
             }
             Scan if !a.is_empty() => {
@@ -1184,7 +1216,8 @@ impl Db {
                         .entries
                         .iter()
                         .filter(|(k, e)| {
-                            glob(pat, k)
+                            !self.hidden_key(k)
+                                && glob(pat, k)
                                 && kind.is_none_or(|t| {
                                     e.value.name().as_bytes().eq_ignore_ascii_case(t)
                                 })

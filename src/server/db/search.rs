@@ -352,6 +352,23 @@ impl Index {
             self.documents.insert(key.clone(), doc);
         }
     }
+    pub(in crate::server) fn visible<'a>(&'a self, db: &Db) -> std::borrow::Cow<'a, Self> {
+        let mut view = std::borrow::Cow::Borrowed(self);
+        if let Some((_, now)) = db.expiry_pause {
+            for (_, key) in db.due.iter().take_while(|(at, _)| *at <= now) {
+                if self.documents.contains_key(key) {
+                    view.to_mut().update(key, None);
+                }
+            }
+            for (_, key) in db.field_due.iter().take_while(|(at, _)| *at <= now) {
+                if self.documents.contains_key(key) {
+                    let value = db.visible_entry(key).map(|e| db.visible_value(&e.value));
+                    view.to_mut().update(key, value.as_deref());
+                }
+            }
+        }
+        view
+    }
     pub(in crate::server) fn rebuild(schema: Schema, db: &Db) -> Self {
         let mut index = Self::new(schema);
         let mut ordered: Vec<_> = db.data.entries.iter().collect();

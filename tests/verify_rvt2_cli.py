@@ -55,6 +55,8 @@ def verify(binary, cli, root, openssl):
     ca = ["--tls-ca", str(root / "server-ca.crt")]
     identity = ["--tls-cert", str(root / "client-a.crt"), "--tls-key", str(root / "client-a.key")]
     with server(binary, root, acl) as address:
+        assert b"Unsupported" in call(cli, address, "--cluster", "EPOCH", fail=True)
+        assert b"database zero" in call(cli, address, "--cluster", "--db", "1", "EPOCH", fail=True)
         def cmd(*args, **kwargs):
             return call(cli, address, *args, **kwargs)
 

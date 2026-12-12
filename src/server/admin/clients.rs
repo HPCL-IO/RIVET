@@ -1,8 +1,50 @@
 use super::{Admin, Bytes, Engine, Peer, Reply, SYNTAX, Session, SocketAddr, eq, integer};
 use crate::server::wire::{Format, Op};
-use std::{collections::HashSet, fmt::Write, time::Instant};
+use std::sync::{
+    Arc,
+    atomic::{AtomicUsize, Ordering::Relaxed},
+};
+use std::{
+    collections::HashSet,
+    fmt::Write,
+    time::{Duration, Instant},
+};
+
+#[derive(Default)]
+pub(in crate::server) struct Buffers {
+    pub(in crate::server) changed: tokio::sync::Notify,
+    trim: AtomicUsize,
+    input: AtomicUsize,
+    free: AtomicUsize,
+    output: AtomicUsize,
+    capacity: AtomicUsize,
+    peak: AtomicUsize,
+    argv: AtomicUsize,
+}
+impl Buffers {
+    pub(in crate::server) fn trim(&self) -> (bool, bool) {
+        let flags = self.trim.swap(0, Relaxed);
+        (flags & 1 != 0, flags & 2 != 0)
+    }
+    pub(in crate::server) fn observe(
+        &self,
+        input: &bytes::BytesMut,
+        output: &Vec<u8>,
+        argv: usize,
+    ) {
+        self.input.store(input.len(), Relaxed);
+        self.free.store(input.capacity() - input.len(), Relaxed);
+        self.output.store(output.len(), Relaxed);
+        self.capacity.store(output.capacity(), Relaxed);
+        if output.len() > self.peak.load(Relaxed) {
+            self.peak.store(output.len(), Relaxed);
+        }
+        self.argv.store(argv, Relaxed);
+    }
+}
 
 pub(super) struct Details {
+    subcommand: Option<String>,
     opened: Instant,
     active: Instant,
     name: Bytes,
@@ -15,9 +57,75 @@ pub(super) struct Details {
     watched: usize,
     format: Format,
     operation: Op,
+    local: Option<SocketAddr>,
+    descriptor: i64,
+    io: Option<Arc<Buffers>>,
+    push_budget: usize,
+    multi_bytes: usize,
 }
 
 impl Admin {
+    pub(in crate::server) fn cron(&mut self) -> (Duration, bool) {
+        let period = Duration::from_nanos(1_000_000_000 / u64::from(self.settings.hz));
+        let elapsed = self.last_cron.elapsed();
+        if elapsed < period {
+            return (period, false);
+        }
+        self.last_cron +=
+            elapsed - Duration::from_nanos((elapsed.as_nanos() % period.as_nanos()) as u64);
+        (period, true)
+    }
+
+    pub(in crate::server) fn maintain_buffers(&mut self) {
+        let now = Instant::now();
+        if now.duration_since(self.last_buffer_tick) < Duration::from_millis(100) {
+            return;
+        }
+        self.last_buffer_tick = now;
+        for d in self.details.values() {
+            let Some(b) = &d.io else {
+                continue;
+            };
+            let pending = b.input.load(Relaxed);
+            let free = b.free.load(Relaxed);
+            let idle = now.duration_since(d.active);
+            let trim_input = free > 0
+                && (pending == 0 && idle >= Duration::from_secs(2)
+                    || free > 32768 && pending.saturating_mul(2) < free);
+            let trim_output = self
+                .reply_peak_interval
+                .is_some_and(|period| idle >= period)
+                && b.capacity.load(Relaxed) > 1024;
+            if self
+                .reply_peak_interval
+                .is_some_and(|period| idle >= period)
+            {
+                b.peak.store(b.output.load(Relaxed), Relaxed);
+            }
+            let flags = usize::from(trim_input) | usize::from(trim_output) << 1;
+            if flags != 0 && b.trim.fetch_or(flags, Relaxed) == 0 {
+                b.changed.notify_one();
+            }
+        }
+    }
+    pub(in crate::server) fn reply_peak_interval(
+        &mut self,
+        value: &Bytes,
+    ) -> Result<Reply, &'static str> {
+        self.reply_peak_interval = if eq(value, b"never") {
+            None
+        } else if eq(value, b"reset") {
+            Some(Duration::from_secs(5))
+        } else {
+            Some(Duration::from_millis(
+                u64::try_from(integer(value)?)
+                    .ok()
+                    .filter(|n| *n > 0)
+                    .ok_or(SYNTAX)?,
+            ))
+        };
+        Ok(Reply::ok())
+    }
     pub(in crate::server) fn open_client(
         &mut self,
         id: u64,
@@ -26,10 +134,12 @@ impl Admin {
         native: bool,
     ) {
         let now = Instant::now();
+        let push_budget = peer.budget.available_permits();
         self.clients.insert(id, (addr, peer));
         self.details.insert(
             id,
             Details {
+                subcommand: None,
                 opened: now,
                 active: now,
                 name: Bytes::new(),
@@ -46,6 +156,11 @@ impl Admin {
                     Format::Resp2
                 },
                 operation: Op::Unknown,
+                local: None,
+                descriptor: -1,
+                io: None,
+                push_budget,
+                multi_bytes: 0,
             },
         );
     }
@@ -53,13 +168,37 @@ impl Admin {
         self.clients.remove(&id);
         self.details.remove(&id);
     }
-    pub(in crate::server) fn observe_client(&mut self, s: &Session, op: Op, now: Instant) {
+    pub(in crate::server) fn attach_socket(
+        &mut self,
+        id: u64,
+        local: Option<SocketAddr>,
+        fd: i64,
+        buffers: Arc<Buffers>,
+    ) {
+        if let Some(details) = self.details.get_mut(&id) {
+            details.local = local;
+            details.descriptor = fd;
+            details.io = Some(buffers);
+        }
+    }
+    pub(in crate::server) fn observe_client(
+        &mut self,
+        s: &Session,
+        r: &crate::server::Request,
+        now: Instant,
+    ) {
+        let op = r.op;
         self.observe(
             s,
             op,
             now,
             super::super::transactions::single_db_operation(op),
         );
+        if crate::server::acl::has_subcommand(op)
+            && let Some(d) = self.details.get_mut(&s.id)
+        {
+            d.subcommand = Some(crate::server::acl::name(op, &r.args));
+        }
     }
 
     pub(in crate::server) fn observe(
@@ -72,7 +211,9 @@ impl Admin {
         if let Some(d) = self.details.get_mut(&s.id) {
             d.active = now;
             let previous = std::mem::replace(&mut d.operation, op);
+            d.subcommand = None;
             d.multi = s.queue.as_ref().map(Vec::len);
+            d.multi_bytes = s.queued_bytes;
             if previous != Op::Unknown && single_db {
                 return;
             }
@@ -94,7 +235,7 @@ impl Admin {
     ) -> Result<Reply, &'static str> {
         if !value.iter().all(u8::is_ascii_graphic) {
             return Err(
-                "ERR Library name and version must contain printable characters without spaces",
+                "ERR Library name and version cannot contain spaces, newlines or control characters",
             );
         }
         if let Some(d) = self.details.get_mut(&id) {
@@ -121,6 +262,105 @@ fn field(value: &[u8]) -> String {
 }
 
 impl Engine {
+    pub(super) fn kill_clients(
+        &mut self,
+        s: &mut Session,
+        args: &[Bytes],
+    ) -> Result<Reply, &'static str> {
+        if args.is_empty() {
+            return Err("ERR wrong number of arguments for 'client|kill' command");
+        }
+        let legacy = args.len() == 1;
+        let mut skip = !legacy;
+        let (mut id, mut remote, mut local, mut kind, mut user, mut age) =
+            (None, None, None, None, None, None);
+        if legacy {
+            remote = Some(&args[0]);
+        } else {
+            let pairs = args.chunks_exact(2);
+            if !pairs.remainder().is_empty() {
+                return Err(SYNTAX);
+            }
+            for p in pairs {
+                if eq(&p[0], b"ID") {
+                    id = Some(
+                        integer(&p[1])
+                            .ok()
+                            .filter(|v| *v > 0)
+                            .ok_or("ERR client-id should be greater than 0")?
+                            as u64,
+                    );
+                } else if eq(&p[0], b"ADDR") {
+                    remote = Some(&p[1]);
+                } else if eq(&p[0], b"LADDR") {
+                    local = Some(&p[1]);
+                } else if eq(&p[0], b"USER") {
+                    if !self.acl.has_user(&p[1]) {
+                        return Err("ERR No such user");
+                    }
+                    user = Some(&p[1]);
+                } else if eq(&p[0], b"MAXAGE") {
+                    let value = integer(&p[1])?;
+                    if value < 0 {
+                        return Err("ERR MAXAGE should be greater than 0");
+                    }
+                    age = Some(value as u64);
+                } else if eq(&p[0], b"TYPE") {
+                    kind = Some(client_type(&p[1]).ok_or("ERR Unknown client type")?);
+                } else if eq(&p[0], b"SKIPME") {
+                    if eq(&p[1], b"YES") {
+                        skip = true;
+                    } else if eq(&p[1], b"NO") {
+                        skip = false;
+                    } else {
+                        return Err(SYNTAX);
+                    }
+                } else {
+                    return Err(SYNTAX);
+                }
+            }
+        }
+        let mut count = 0;
+        for (&cid, (addr, peer)) in &self.admin.clients {
+            let Some(d) = self.admin.details.get(&cid) else {
+                continue;
+            };
+            let class = if self.replication.downstream(cid) {
+                &b"replica"[..]
+            } else if d.subscriptions.iter().sum::<usize>() > 0 {
+                b"pubsub"
+            } else {
+                b"normal"
+            };
+            if skip && cid == s.id
+                || id.is_some_and(|v| v != cid)
+                || remote.is_some_and(|v| v.as_ref() != addr.to_string().as_bytes())
+                || local.is_some_and(|v| {
+                    d.local
+                        .is_none_or(|a| v.as_ref() != a.to_string().as_bytes())
+                })
+                || kind.is_some_and(|k| k != class)
+                || user.is_some_and(|u| *u != d.user)
+                || age.is_some_and(|v| d.opened.elapsed().as_secs() < v)
+            {
+                continue;
+            }
+            if cid == s.id {
+                s.quit = true;
+            } else {
+                peer.close.send_replace(true);
+            }
+            count += 1;
+        }
+        if legacy && count == 0 {
+            return Err("ERR No such client");
+        }
+        Ok(if legacy {
+            Reply::ok()
+        } else {
+            Reply::Int(count)
+        })
+    }
     pub(super) fn client_list(
         &self,
         s: &Session,
@@ -133,13 +373,7 @@ impl Engine {
         if let [opt, value, tail @ ..] = rest
             && eq(opt, b"TYPE")
         {
-            kind = Some(
-                [b"normal".as_slice(), b"pubsub", b"replica", b"master"]
-                    .into_iter()
-                    .find(|k| eq(value, k))
-                    .or_else(|| eq(value, b"slave").then_some(b"replica".as_slice()))
-                    .ok_or(SYNTAX)?,
-            );
+            kind = Some(client_type(value).ok_or(SYNTAX)?);
             rest = tail;
         }
         if !rest.is_empty() {
@@ -151,7 +385,7 @@ impl Engine {
             }
         }
         let mut output = String::new();
-        for (&id, (addr, _)) in &self.admin.clients {
+        for (&id, (addr, peer)) in &self.admin.clients {
             if own && id != s.id || !ids.is_empty() && !ids.contains(&id) {
                 continue;
             }
@@ -185,17 +419,45 @@ impl Engine {
                     "client|list".into()
                 }
             } else {
-                d.operation.name().to_ascii_lowercase()
+                d.subcommand
+                    .clone()
+                    .unwrap_or_else(|| d.operation.name().to_ascii_lowercase())
             };
             let resp = match d.format {
                 Format::Resp2 => "2",
                 Format::Resp3 => "3",
                 Format::Native => "rvt1",
             };
-            writeln!(output, "id={id} addr={addr} name={} age={} idle={} flags={flags} db={} sub={sub} psub={psub} ssub={ssub} multi={} watch={} cmd={cmd} user={} resp={resp} lib-name={} lib-ver={}",
+            let counters = d.io.as_deref();
+            let (qbuf, free, obl, rbs, rbp, argv) = counters.map_or((0, 0, 0, 0, 0, 0), |v| {
+                (
+                    v.input.load(Relaxed),
+                    v.free.load(Relaxed),
+                    v.output.load(Relaxed),
+                    v.capacity.load(Relaxed),
+                    v.peak.load(Relaxed),
+                    v.argv.load(Relaxed),
+                )
+            });
+            let oll = peer.tx.max_capacity() - peer.tx.capacity();
+            let omem = d
+                .push_budget
+                .saturating_sub(peer.budget.available_permits());
+            let total =
+                std::mem::size_of::<Session>() + qbuf + free + rbs + omem + d.multi_bytes + argv;
+            let events = if obl > 0 || oll > 0 { "rw" } else { "r" };
+            let local = d.local.map(|v| v.to_string()).unwrap_or_default();
+            writeln!(output, "id={id} addr={addr} laddr={local} fd={} name={} age={} idle={} flags={flags} db={} sub={sub} psub={psub} ssub={ssub} multi={} watch={} qbuf={qbuf} qbuf-free={free} argv-mem={argv} multi-mem={} rbs={rbs} rbp={rbp} obl={obl} oll={oll} omem={omem} tot-mem={total} events={events} cmd={cmd} user={} redir={} resp={resp} lib-name={} lib-ver={}",
+                d.descriptor,
                 field(&d.name), d.opened.elapsed().as_secs(), if id == s.id {0} else {d.active.elapsed().as_secs()},
-                d.db, d.multi.map_or(-1, |n| n as i64), d.watched, field(&d.user), field(&d.library), field(&d.version)).unwrap();
+                d.db, d.multi.map_or(-1, |n| n as i64), d.watched, d.multi_bytes, field(&d.user), self.tracking.redirect_id(id), field(&d.library), field(&d.version)).unwrap();
         }
         Ok(Reply::Bulk(output.into()))
     }
+}
+fn client_type(value: &[u8]) -> Option<&'static [u8]> {
+    [b"normal".as_slice(), b"pubsub", b"replica", b"master"]
+        .into_iter()
+        .find(|k| eq(value, k))
+        .or_else(|| eq(value, b"slave").then_some(&b"replica"[..]))
 }

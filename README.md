@@ -118,10 +118,11 @@ flowchart LR
     subgraph standalone["rivet-native"]
         direct["RVT/2 · 6380"] --> owners["Per-database owners<br/>Typed batch planner"]
         owners --> ram[("In-memory tables")]
+        owners --> disk["Optional per-database journals and checkpoints"]
     end
 ```
 
-The full server selects the native protocol by a four-byte preface. RVT/2 reaches the typed planner without creating a command name, a Redis argument list or a MULTI queue. The full server enforces its access rules and publishes a committed change to all readers. Setting `RIVET_RESP=off` closes the RESP listener at startup while preserving RVT/1, RVT/2 and the shared storage services.
+The full server selects the native protocol by a four-byte preface. RVT/2 reaches the typed planner without creating a command name, a Redis argument list or a MULTI queue. The full server supports [separate native permission rules](ACCESS.md) and publishes a committed change to all readers. [Coordinated RVT/2 batches](RVT2.md#coordinated-batches) commit across local shards with one revision. Setting `RIVET_RESP=off` closes the RESP listener at startup while preserving RVT/1, RVT/2 and the shared storage services.
 
 The dedicated executable builds with only the `native-server` feature. Each database belongs to one owner. On Linux the scheduler distributes owners across available NUMA nodes. The [embedded API](LIBRARY.md#typed-binary-tables) and both RVT/2 servers use the same batch planner. Each process owns its own data.
 
@@ -129,7 +130,7 @@ The dedicated executable builds with only the `native-server` feature. Each data
 |---|---|---|
 | `rivet-server` | Mixed clients, transactions, replication, TLS or recovery | Shared databases 0–15 with optional snapshot and journal |
 | `RIVET_RESP=off rivet-server` | The same services with a native-only listener | The same full databases and durability settings |
-| [`rivet-native`](NATIVE.md) | Dedicated, partitioned RVT/2 workloads | Independent volatile databases, no persistence |
+| [`rivet-native`](NATIVE.md) | Dedicated, partitioned RVT/2 workloads | Independent databases with optional durable journals and checkpoints |
 | `kernel::Store` | In-process batches with binary keys | Caller-owned memory and synchronization |
 
 ## Performance
@@ -178,7 +179,7 @@ RC5 matched **1,794 of 2,288 passing Redis 8.0.4 assertions (78.41%)** in the 93
 | Kubernetes reconciliation, Windows service lifecycle and Unix upgrades | [Kubernetes](SERVER.md#kubernetes-operator) · [Operation and upgrades](SERVER.md#unix-process-upgrades) |
 | Compatibility results, workload comparisons and reproduction | [Verification](VERIFICATION.md) |
 
-The source tree and local 0.4.0-rc.1 packages include these features. The downloadable v0.2.0 release predates them. See the [local release guide](RELEASING.md) to build, package and verify this version.
+The source tree and local 0.4.0-rc.2 packages include these features. The downloadable v0.2.0 release predates them. See the [local release guide](RELEASING.md) to build, package and verify this version.
 
 ## Quick start
 

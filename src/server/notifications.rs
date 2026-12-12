@@ -24,6 +24,9 @@ pub(super) enum Cause {
     #[default]
     Update,
     Command(Op),
+    Put,
+    Add,
+    Delete,
     Expired,
     FieldExpired,
     HashFields {
@@ -84,6 +87,9 @@ impl Db {
         let previous = std::mem::replace(&mut self.notice_cause, why);
         let removed = self.delete(key);
         self.notice_cause = previous;
+        if removed && matches!(why, Cause::Expired) {
+            self.expired_keys = self.expired_keys.saturating_add(1);
+        }
         removed
     }
     pub(super) fn notice(&mut self, key: &Bytes, new: Option<&Object>, deadline: Option<i64>) {
@@ -156,6 +162,9 @@ impl Db {
                 );
                 return;
             }
+            Cause::Put => Set,
+            Cause::Add => Incrby,
+            Cause::Delete => Del,
             Cause::Command(cmd) => cmd,
         };
         match cmd {

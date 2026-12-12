@@ -1,6 +1,6 @@
 [package]
 name = "rivet-kv"
-version = "0.4.0-rc.1"
+version = "0.4.0-rc.2"
 edition = "2024"
 authors = ["RIVET team"]
 publish = false
@@ -20,8 +20,8 @@ resolver = "3"
 default = []
 client = ["rvt2", "dep:smallvec", "dep:rustls", "dep:zeroize"]
 rvt2 = ["dep:tokio", "dep:smallvec"]
-native-server = ["rvt2", "dep:getrandom", "dep:libc", "dep:zeroize", "dep:subtle"]
-server = ["rvt2", "dep:hashbrown", "dep:rust-stemmers", "dep:reqwest", "dep:windows-service", "dep:wasmi", "dep:wasmparser", "dep:ring", "dep:ciborium", "dep:serde_json", "dep:serde_json_path", "dep:chacha20poly1305", "dep:rustls", "dep:tokio-rustls", "dep:zeroize", "dep:smallvec", "dep:getrandom", "dep:tokio", "dep:mlua", "dep:sha1", "dep:imbl", "dep:tempfile", "dep:bincode", "dep:serde", "bytes/serde", "imbl/serde", "dep:rustc_apfloat", "dep:num-bigint"]
+native-server = ["rvt2", "dep:ring", "dep:getrandom", "dep:libc", "dep:zeroize", "dep:subtle"]
+server = ["rvt2", "dep:libc", "dep:hashbrown", "dep:rust-stemmers", "dep:reqwest", "dep:windows-service", "dep:wasmi", "dep:wasmparser", "dep:ring", "dep:ciborium", "dep:serde_json", "dep:serde_json_path", "dep:chacha20poly1305", "dep:rustls", "dep:tokio-rustls", "dep:zeroize", "dep:smallvec", "dep:getrandom", "dep:tokio", "dep:mlua", "dep:sha1", "dep:imbl", "dep:tempfile", "dep:bincode", "dep:serde", "bytes/serde", "imbl/serde", "dep:rustc_apfloat", "dep:num-bigint"]
 http = ["dep:actix-web", "dep:serde", "dep:serde_json", "dep:utoipa", "dep:utoipa-actix-web"]
 uring = ["dep:io-uring"]
 uring-network = ["server", "dep:tokio-uring"]

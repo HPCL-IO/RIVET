@@ -9,6 +9,7 @@ mod debug;
 mod debug_reload;
 mod encryption;
 mod native;
+mod native_access;
 pub use db::rdb::{export_file as export_rdb, import_file as import_rdb};
 pub mod extensions;
 mod functions;
@@ -19,6 +20,7 @@ mod journal;
 mod journal_tests;
 mod listener;
 mod memory;
+mod migration;
 mod notifications;
 mod observability;
 pub use observability::Observability;
@@ -42,7 +44,7 @@ mod triggers;
 use self::{
     db::{ARITY, Db, SYNTAX, eq, integer},
     pubsub::{Hub, Membership, Peer},
-    wire::{Format, Op, Reply, Request},
+    wire::{Format, NamedRequest as Request, Op, Reply},
 };
 use bytes::Bytes;
 pub use journal::{Fsync, recover_journal, recover_with_key};
@@ -60,6 +62,8 @@ use std::{
 pub use tls::ServerTls;
 pub use transport::{Config, serve, serve_ready, serve_with_tls};
 struct Engine {
+    migration: migration::Connections,
+    shutdown: Option<tokio::sync::oneshot::Sender<bool>>,
     debug_enabled: bool,
     cron_paused: bool,
     active_expire: bool,
@@ -94,6 +98,7 @@ struct Engine {
     connections: usize,
     total_connections: u64,
     max_clients: usize,
+    rewrite: journal::RewriteState,
     journal: Option<journal::Journal>,
     runtime_log: Option<PathBuf>,
     runtime_fsync: Fsync,
@@ -145,6 +150,7 @@ impl Engine {
         let mut nonce = [0u8; 16];
         getrandom::fill(&mut nonce).map_err(std::io::Error::other)?;
         let mut e = Self {
+            shutdown: None,
             debug_enabled: cfg.enable_debug,
             cron_paused: false,
             active_expire: true,
@@ -175,6 +181,7 @@ impl Engine {
             hub: Hub::default(),
             tracking: Default::default(),
             tracking_writer: None,
+            migration: migration::Connections::new(&cfg.migrate_targets),
             acl: Arc::new(acl::Registry::new(cfg)?),
             tenant_rate: None,
             snapshot: cfg.snapshot.clone(),
@@ -192,6 +199,7 @@ impl Engine {
             connections: 0,
             total_connections: 0,
             max_clients: cfg.max_clients,
+            rewrite: journal::RewriteState::new(cfg),
             journal: None,
             runtime_log: journal::runtime_path(cfg)?,
             runtime_fsync: cfg.journal_fsync,
@@ -264,19 +272,19 @@ impl Engine {
         self.commit_journal()?;
         Ok(())
     }
-    fn cache_script(&mut self, s: &Bytes) -> Result<Bytes, &'static str> {
+    fn cache_script(&mut self, s: &Bytes) -> Result<Bytes, String> {
         let sha = scripts::digest(s);
         if !self.scripts.contains_key(&sha) {
             if self
                 .tenant_remaining()
                 .is_some_and(|free| s.len() as u64 > free)
             {
-                return Err("OOM script source exceeds the tenant memory quota");
+                return Err("OOM script source exceeds the tenant memory quota".into());
             }
-            if self.script_bytes + s.len() > 8 * 1024 * 1024 || self.scripts.len() >= 4096 {
-                return Err("ERR script cache full");
+            if self.script_bytes + s.len() > 8 * 1024 * 1024 || self.scripts.len() >= 65_536 {
+                return Err("ERR script cache full".into());
             }
-            scripts::validate(s).map_err(|_| "ERR invalid Lua source")?;
+            scripts::validate(s).map_err(scripts::error_message)?;
             self.scripts.insert(sha.clone(), s.clone());
             self.script_bytes += s.len();
         }
@@ -300,10 +308,27 @@ impl Engine {
         let flags = (limit > 0 && matches!(r.op, Op::Fcall | Op::FcallRo))
             .then(|| self.functions.flags(&r.args[0]))
             .flatten();
-        let allow_oom = flags.is_some_and(|flags| {
-            flags.contains("no-writes") || self.tenant_rate.is_none() && flags.contains("allow-oom")
-        });
-        let deny_oom = flags.is_some() && !allow_oom && self.live_bytes() > limit;
+        let script_flags = if limit > 0 {
+            let source = match r.op {
+                Op::Eval | Op::EvalRo => r.args.first(),
+                Op::Evalsha | Op::EvalshaRo => r
+                    .args
+                    .first()
+                    .and_then(|sha| self.scripts.get(sha.to_ascii_lowercase().as_slice())),
+                _ => None,
+            };
+            source.and_then(|src| scripts::eval_body(src).ok()?.1)
+        } else {
+            None
+        };
+        let allow_oom = script_flags
+            .is_some_and(|f| f.readonly || self.tenant_rate.is_none() && f.allow_oom)
+            || flags.is_some_and(|flags| {
+                flags.contains("no-writes")
+                    || self.tenant_rate.is_none() && flags.contains("allow-oom")
+            });
+        let deny_oom =
+            (flags.is_some() || script_flags.is_some()) && !allow_oom && self.live_bytes() > limit;
         let reply = if deny_oom {
             Reply::error("OOM command not allowed when used memory > 'maxmemory'.")
         } else if limit > 0
@@ -387,6 +412,9 @@ impl Engine {
             Debug => self
                 .debug_command(s.db, a, now)
                 .unwrap_or_else(Reply::error),
+            Command | Config | Function | Slowlog | Latency if matches!(a.as_slice(), [cmd] if eq(cmd, b"HELP")) => {
+                subcommand_help(&r.op.name().to_ascii_lowercase())
+            }
             Config => self.config_command(a).unwrap_or_else(Reply::error),
             Slowlog => self.admin.slowlog(a).unwrap_or_else(Reply::error),
             Latency => self.admin.latency(a).unwrap_or_else(Reply::error),
@@ -572,7 +600,11 @@ impl Engine {
                 }
                 _ => Reply::error("ERR DB index is out of range"),
             },
-            Publish | Spublish => Reply::Int(self.hub.publish(&a[0], &a[1], r.op == Spublish)),
+            Publish | Spublish => {
+                let count = self.hub.publish(&a[0], &a[1], r.op == Spublish);
+                self.replication.observe_publication(s.db, r);
+                Reply::Int(count)
+            }
             Subscribe | Ssubscribe | Psubscribe | Unsubscribe | Sunsubscribe | Punsubscribe => {
                 let mut replies = self.hub.membership(r.op, a, s.id, &s.peer, &mut s.members);
                 if replies.len() == 1 {
@@ -586,6 +618,11 @@ impl Engine {
             Rvbackup => self
                 .backup_chunk(a)
                 .unwrap_or_else(|e| Reply::Error(format!("ERR backup: {e}"))),
+            Module => match a.as_slice() {
+                [cmd] if eq(cmd, b"LIST") => Reply::Array(Vec::new()),
+                [cmd] if eq(cmd, b"HELP") => subcommand_help("module"),
+                _ => Reply::error("ERR unsupported MODULE subcommand"),
+            },
             Command => {
                 if a.is_empty() {
                     return Reply::Array(self.extensions.all_info());
@@ -669,6 +706,8 @@ impl Engine {
                 Ok(_) => self.acknowledgements(s.last_journal, s.last_replication),
                 Err(error) => Reply::error(error),
             },
+            Bgrewriteaof => self.bgrewriteaof().unwrap_or_else(Reply::error),
+            Migrate => self.migrate(s.db, a),
             Bgsave if !a.is_empty() && !eq(&a[0], b"SCHEDULE") => Reply::error(SYNTAX),
             Save | Bgsave => Reply::ok(),
             Rvext | RvextRo => self.extension_call(s, r, now).unwrap_or_else(Reply::Error),
@@ -684,7 +723,7 @@ impl Engine {
                 [cmd, source] if eq(cmd, b"LOAD") => self
                     .cache_script(source)
                     .map(Reply::Bulk)
-                    .unwrap_or_else(Reply::error),
+                    .unwrap_or_else(Reply::Error),
                 [cmd, hashes @ ..] if eq(cmd, b"EXISTS") && !hashes.is_empty() => Reply::Array(
                     hashes
                         .iter()
@@ -725,7 +764,7 @@ impl Engine {
                     Fcall | FcallRo => None,
                     Eval | EvalRo => {
                         if let Err(e) = self.cache_script(&a[0]) {
-                            return Reply::error(e);
+                            return Reply::Error(e);
                         }
                         Some(a[0].clone())
                     }
@@ -746,6 +785,26 @@ impl Engine {
                     local: self.locally_synced(s.last_journal),
                     journal: self.journal.is_some(),
                 };
+                let (limit, policy) = self.admin.memory_limit();
+                let available = if limit != 0 && src.is_none() {
+                    limit.saturating_sub(self.live_bytes())
+                } else {
+                    u64::MAX
+                };
+                let deny_allocations = limit != 0
+                    && policy == "noeviction"
+                    && src
+                        .as_ref()
+                        .is_some_and(|source| !source.starts_with(b"#!"))
+                    && self.live_bytes() > limit;
+                let write_error = if self.replication.upstream.is_some() {
+                    Some("READONLY You can't write against a read only replica.")
+                } else if !self.can_accept_writes() {
+                    Some("NOREPLICAS Not enough good replicas to write.")
+                } else {
+                    None
+                };
+                let stale = self.stale_replica();
                 let can_publish = !self.dbs[s.db].in_transaction();
                 let (dbs, selected) = if self.cluster.is_some() {
                     (std::slice::from_mut(&mut self.dbs[s.db]), 0)
@@ -753,6 +812,13 @@ impl Engine {
                     (&mut self.dbs[..functions::CATALOG_DB], s.db)
                 };
                 let call = scripts::Call {
+                    replication: (can_publish
+                        && self.replication.has_redis_readers()
+                        && self.cluster.is_none())
+                    .then_some(&mut self.replication),
+                    stale,
+                    deny_allocations,
+                    write_error,
                     admin: &mut self.admin,
                     hub: can_publish.then_some(&self.hub),
                     declared_only: false,
@@ -773,9 +839,13 @@ impl Engine {
                     readonly: matches!(r.op, EvalRo | EvalshaRo | FcallRo),
                 };
                 match src {
-                    Some(src) => scripts::run(call, &src)
-                        .unwrap_or_else(|e| Reply::Error(format!("ERR script: {e}"))),
-                    None => self.functions.invoke(call).unwrap_or_else(Reply::Error),
+                    Some(src) => scripts::run(call, &src).unwrap_or_else(|e| {
+                        Reply::Error(scripts::invocation_error(e, &scripts::digest(&src)))
+                    }),
+                    None => self
+                        .functions
+                        .invoke(call, available)
+                        .unwrap_or_else(Reply::Error),
                 }
             }
             _ => self.dbs[s.db]
@@ -815,9 +885,9 @@ fn bounds(op: Op) -> (usize, usize) {
     let any = usize::MAX;
     match op {
         Cluster | Rvcluster => (1, any),
-        Asking | Readonly | Readwrite => (0, 0),
+        Asking | Readonly | Readwrite | Reset => (0, 0),
         Move | Pfdebug | Swapdb => (2, 2),
-        Pfselftest => (0, 0),
+        Pfselftest | Bgrewriteaof => (0, 0),
         Ping => (0, 1),
         Spop | Srandmember => (1, 2),
         Hrandfield => (1, 3),
@@ -828,12 +898,13 @@ fn bounds(op: Op) -> (usize, usize) {
         Rvvalidate => (3, any),
         Rvcas => (5, any),
         Flushall | Flushdb => (0, 1),
-        Config | Slowlog | Latency | Debug => (1, any),
+        Config | Slowlog | Latency | Debug | Module => (1, any),
         Xadd => (4, any),
         Xlen => (1, 1),
         Sort | SortRo => (1, any),
         Xrange | Xrevrange | Xtrim | Xread | Xack => (3, any),
-        Xdel | Xsetid | Xinfo | Xgroup | Xpending => (2, any),
+        Xdel | Xsetid | Xpending => (2, any),
+        Xinfo | Xgroup => (1, any),
         Xreadgroup => (6, any),
         Xclaim | Xautoclaim | Xackdel => (5, any),
         Xdelex => (4, any),
@@ -938,7 +1009,8 @@ fn bounds(op: Op) -> (usize, usize) {
         Function | Acl | Rvwasm | Rvtrigger => (1, any),
         Rvext | RvextRo => (2, any),
         Fcall | FcallRo | EvalRo | EvalshaRo | Rvwcall | RvwcallRo => (2, any),
-        Bgsave => (0, 1),
+        Shutdown | Bgsave => (0, 1),
+        Migrate => (5, any),
         Sync | Role | Rvreplrev => (0, 0),
         Wait | Replicaof => (2, 2),
         Rvwaitrev => (3, 3),
@@ -1198,13 +1270,16 @@ fn read_only(op: Op) -> bool {
     )
 }
 fn subcommand_help(parent: &str) -> Reply {
+    let header = Reply::Status(format!(
+        "{} <subcommand> [<arg> [value] ...]. Subcommands are:",
+        parent.to_ascii_uppercase()
+    ));
     Reply::Array(
-        acl::STAT_NAMES
-            .iter()
-            .filter_map(|name| {
+        std::iter::once(header)
+            .chain(acl::STAT_NAMES.iter().filter_map(|name| {
                 let (root, sub) = name.split_once('|')?;
                 (root == parent).then(|| Reply::Status(sub.to_ascii_uppercase()))
-            })
+            }))
             .collect(),
     )
 }

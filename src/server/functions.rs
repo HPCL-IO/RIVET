@@ -17,7 +17,7 @@ use std::{
 mod dump;
 
 pub(super) const CATALOG_DB: usize = 16;
-const MAX_LIBRARIES: usize = 4096;
+const MAX_LIBRARIES: usize = 65_536;
 const MAX_CATALOG_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_CODE: usize = 8 * 1024 * 1024;
 
@@ -32,7 +32,7 @@ fn name(s: &[u8]) -> mlua::Result<String> {
 
 struct Registered {
     name: String,
-    callback: Function,
+    callback: Option<Function>,
     flags: BTreeSet<String>,
     description: Option<Bytes>,
 }
@@ -133,7 +133,7 @@ impl Registered {
         };
         Ok(Self {
             name: name(&n.as_bytes())?,
-            callback,
+            callback: Some(callback),
             flags,
             description,
         })
@@ -164,11 +164,55 @@ impl Registered {
 struct Library {
     name: String,
     source: Bytes,
-    vm: Vm,
+    vm: Option<Vm>,
     functions: BTreeMap<String, Registered>,
 }
 impl Library {
-    fn load(source: Bytes) -> Result<Self, String> {
+    fn vm_bytes(&self) -> u64 {
+        self.vm.as_ref().map_or(0, |vm| vm.memory_bytes() as u64)
+    }
+    fn index_bytes(&self) -> u64 {
+        let mut size = size_of::<Library>() + self.name.len() * 2;
+        for (name, registration) in &self.functions {
+            size += size_of::<Registered>()
+                + size_of::<String>() * 3
+                + name.len() * 3
+                + self.name.len()
+                + registration.description.as_ref().map_or(0, Bytes::len)
+                + registration
+                    .flags
+                    .iter()
+                    .map(|f| size_of::<String>() + f.len())
+                    .sum::<usize>();
+        }
+        size as u64
+    }
+    fn memory_bytes(&self) -> u64 {
+        self.source.len() as u64 + self.index_bytes() + self.vm_bytes()
+    }
+    fn matches_registration(&self, active: &Self) -> bool {
+        active.name == self.name
+            && self.functions.len() == active.functions.len()
+            && self.functions.iter().all(|(key, f)| {
+                active.functions.get(key).is_some_and(|g| {
+                    g.name == f.name && g.flags == f.flags && g.description == f.description
+                })
+            })
+    }
+    fn load(source: Bytes, warm: bool) -> Result<Self, String> {
+        // Keep a bounded set of ready VMs for small catalogs. Validate larger
+        // catalogs just as eagerly, retaining source and signatures until use.
+        let mut lib = Self::compile(source, None)?;
+        if warm && lib.vm_bytes() <= 64 * 1024 {
+            return Ok(lib);
+        }
+        for f in lib.functions.values_mut() {
+            f.callback = None;
+        }
+        lib.vm = None;
+        Ok(lib)
+    }
+    fn compile(source: Bytes, activation_budget: Option<u64>) -> Result<Self, String> {
         if source.len() > MAX_CODE {
             return Err("ERR Library code too large".into());
         }
@@ -211,6 +255,15 @@ impl Library {
             ));
         }
         let vm = Vm::new().map_err(|e| format!("ERR {e}"))?;
+        if let Some(free) = activation_budget {
+            let limit = free.min(16 * 1024 * 1024) as usize;
+            if vm.memory_bytes() >= limit {
+                return Err("OOM function catalog exceeds its memory budget".into());
+            }
+            vm.lua
+                .set_memory_limit(limit)
+                .map_err(|e| format!("OOM {e}"))?;
+        }
         let chunk = vm
             .compile(&source[end..])
             .map_err(|e| format!("ERR Error compiling function: {e}"))?;
@@ -218,7 +271,7 @@ impl Library {
         let loading = Arc::new(std::sync::atomic::AtomicBool::new(true));
         vm.lua
             .scope(|scope| {
-                let api = vm.load_api()?;
+                let api = vm.load_api(activation_budget.is_none())?;
                 let register = scope.create_function(|_, args: MultiValue| {
                         let f = Registered::parse(args)?;
                         let mut map = functions.borrow_mut();
@@ -252,7 +305,7 @@ impl Library {
         }
         Ok(Self {
             name: n,
-            vm,
+            vm: Some(vm),
             source,
             functions,
         })
@@ -280,22 +333,25 @@ impl Library {
 }
 
 #[derive(Default, Clone)]
-pub(super) struct Catalog(BTreeMap<String, Arc<Library>>);
+pub(super) struct Catalog {
+    libraries: BTreeMap<String, Arc<Library>>,
+    owners: BTreeMap<String, String>,
+    source_bytes: usize,
+    index_bytes: u64,
+    vm_bytes: u64,
+}
 impl Catalog {
-    pub(super) fn vm_bytes(&self) -> usize {
-        self.0.values().map(|l| l.vm.memory_bytes()).sum()
+    fn prewarm(&self) -> bool {
+        self.libraries.len() < 32 && self.vm_bytes < 2 * 1024 * 1024
+    }
+    pub(super) fn vm_bytes(&self) -> u64 {
+        self.vm_bytes
     }
     pub fn memory_bytes(&self) -> u64 {
-        self.0
-            .values()
-            .map(|lib| (lib.vm.memory_bytes() as u64).saturating_add(lib.source.len() as u64))
-            .fold(0, u64::saturating_add)
+        self.vm_bytes + self.source_bytes as u64 + self.index_bytes
     }
     pub fn publish_counts(&self, running: &super::scripts::Running) {
-        running.catalog(
-            self.0.len(),
-            self.0.values().map(|l| l.functions.len()).sum(),
-        );
+        running.catalog(self.libraries.len(), self.owners.len());
     }
     pub fn recover(db: &Db) -> Result<Self, String> {
         let mut catalog = Self::default();
@@ -303,70 +359,110 @@ impl Catalog {
             let Object::String(source) = &entry.value else {
                 return Err("invalid function catalog record".into());
             };
-            let lib = Library::load(source.read()?)?;
+            // Recovery must not depend on hash iteration order or the size of
+            // an optional VM cache. Admit the persisted signatures first.
+            let lib = Library::load(source.read()?, false)?;
             if key.as_ref() != lib.name.as_bytes() || db.deadlines.contains_key(key) {
                 return Err("invalid library name or expiration in catalog".into());
             }
-            catalog.insert(Arc::new(lib), false)?;
+            catalog.insert(lib, false)?;
         }
         Ok(catalog)
     }
-    fn insert(&mut self, lib: Arc<Library>, replace: bool) -> Result<(), String> {
-        let key = lib.name.clone();
-        if self.0.contains_key(&key) && !replace {
+
+    fn check_insert(&self, lib: &Library, replace: bool) -> Result<u64, String> {
+        let previous = self.libraries.get(&lib.name);
+        if previous.is_some() && !replace {
             return Err(format!("ERR Library '{}' already exists", lib.name));
         }
-        let mut size = lib.source.len();
-        let mut vm_bytes = lib.vm.memory_bytes() as u64;
-        for (name, existing) in &self.0 {
-            if *name == key {
-                continue;
-            }
-            size += existing.source.len();
-            vm_bytes = vm_bytes.saturating_add(existing.vm.memory_bytes() as u64);
-            if let Some(collision) = lib
-                .functions
-                .keys()
-                .find(|f| existing.functions.contains_key(*f))
+        for name in lib.functions.keys() {
+            if self
+                .owners
+                .get(name)
+                .is_some_and(|owner| owner != &lib.name)
             {
-                return Err(format!("ERR Function {collision} already exists"));
+                return Err(format!("ERR Function {name} already exists"));
             }
         }
+        let size = self.source_bytes + lib.source.len() - previous.map_or(0, |l| l.source.len());
+        let total =
+            self.memory_bytes() + lib.memory_bytes() - previous.map_or(0, |l| l.memory_bytes());
         if size > MAX_CODE
-            || vm_bytes.saturating_add(size as u64) > MAX_CATALOG_BYTES
-            || self.0.len() >= MAX_LIBRARIES && !self.0.contains_key(&key)
+            || total > MAX_CATALOG_BYTES
+            || (self.libraries.len() >= MAX_LIBRARIES && previous.is_none())
         {
             return Err("ERR library limit reached".into());
         }
-        self.0.insert(key, lib);
+        Ok(total)
+    }
+    fn remove(&mut self, key: &str) -> Option<Arc<Library>> {
+        let old = self.libraries.remove(key)?;
+        for name in old.functions.keys() {
+            self.owners.remove(name);
+        }
+        self.source_bytes -= old.source.len();
+        self.vm_bytes -= old.vm_bytes();
+        self.index_bytes -= old.index_bytes();
+        Some(old)
+    }
+    fn register(&mut self, lib: Arc<Library>) {
+        self.remove(&lib.name);
+        for name in lib.functions.keys() {
+            self.owners.insert(name.clone(), lib.name.clone());
+        }
+        self.source_bytes += lib.source.len();
+        self.vm_bytes += lib.vm_bytes();
+        self.index_bytes += lib.index_bytes();
+        self.libraries.insert(lib.name.clone(), lib);
+    }
+    fn insert(&mut self, lib: Library, replace: bool) -> Result<(), String> {
+        self.check_insert(&lib, replace)?;
+        self.register(Arc::new(lib));
         Ok(())
     }
     pub(super) fn flags(&self, name: &[u8]) -> Option<&BTreeSet<String>> {
-        let name = std::str::from_utf8(name).ok()?.to_ascii_lowercase();
-        self.0
-            .values()
-            .find_map(|lib| lib.functions.get(&name))
-            .map(|f| &f.flags)
+        let key = std::str::from_utf8(name).ok()?.to_ascii_lowercase();
+        let owner = self.owners.get(&key)?;
+        Some(&self.libraries[owner].functions[&key].flags)
     }
-    pub fn invoke(&self, mut call: Call<'_>) -> Result<Reply, String> {
+    pub fn invoke(&mut self, mut call: Call<'_>, available: u64) -> Result<Reply, String> {
         let key = name(&call.argv[0])
             .map_err(|_| "ERR Function not found")?
             .to_ascii_lowercase();
-        for lib in self.0.values() {
-            if let Some(f) = lib.functions.get(&key) {
-                if call.readonly && !f.flags.contains("no-writes") {
-                    return Err(
-                        "ERR Can not execute a script with write flag using *_ro command.".into(),
-                    );
-                }
-                call.readonly |= f.flags.contains("no-writes");
-                return lib
-                    .vm
-                    .invoke(call, &f.callback)
-                    .map_err(|e| format!("ERR {e}"));
-            }
+        let owner = self.owners.get(&key).ok_or("ERR Function not found")?;
+        let lib = self.libraries.get_mut(owner).expect("indexed library");
+        let readonly = lib.functions[&key].flags.contains("no-writes");
+        if call.readonly && !readonly {
+            return Err("ERR Can not execute a script with write flag using *_ro command.".into());
         }
-        Err("ERR Function not found".into())
+        call.readonly |= readonly;
+        if lib.vm.is_none() {
+            let remaining = call.free.unwrap_or(0).min(available);
+            call.free = Some(remaining);
+            let active = Library::compile(lib.source.clone(), Some(remaining))?;
+            if !lib.matches_registration(&active) {
+                return Err("ERR library registration changed".into());
+            }
+            let bytes = active.vm_bytes();
+            if let Some(free) = &mut call.free {
+                *free = free
+                    .checked_sub(bytes)
+                    .ok_or("OOM function catalog exceeds its memory budget")?;
+            }
+            self.vm_bytes += bytes;
+            *lib = Arc::new(active);
+        }
+        let vm = lib.vm.as_ref().expect("active library");
+        let callback = lib.functions[&key]
+            .callback
+            .as_ref()
+            .expect("active function");
+        let before = lib.vm_bytes();
+        let result = vm
+            .invoke(call, callback)
+            .map_err(|e| super::scripts::invocation_error(e, key.as_bytes()));
+        self.vm_bytes = self.vm_bytes - before + lib.vm_bytes();
+        result
     }
 }
 
@@ -391,7 +487,7 @@ impl Released {
         self.completed.store(0, Ordering::Relaxed);
     }
     fn defer(self: &Arc<Self>, catalog: Catalog) {
-        let weight = 1 + catalog.0.len() as u64;
+        let weight = 1 + catalog.libraries.len() as u64;
         if weight < 64
             || self
                 .pending
@@ -426,9 +522,8 @@ impl Engine {
         self.catalog_headroom()
             .saturating_sub(self.functions.memory_bytes())
     }
-    fn install_catalog(&mut self, next: Catalog) -> Result<(), String> {
+    fn check_catalog_size(&self, size: u64) -> Result<(), String> {
         let previous = self.functions.memory_bytes();
-        let size = next.memory_bytes();
         let limit = self.admin.memory_limit().0;
         if limit > 0 && size > previous && self.live_bytes().saturating_add(size - previous) > limit
         {
@@ -438,18 +533,27 @@ impl Engine {
             return Err("OOM function catalog exceeds its memory budget".into());
         }
         if let Some(free) = self.tenant_remaining()
-            && next.memory_bytes() > free.saturating_add(self.functions.memory_bytes())
+            && size > free.saturating_add(previous)
         {
             return Err("OOM function catalog exceeds the tenant memory quota".into());
         }
+        Ok(())
+    }
+    fn install_catalog(&mut self, next: Catalog) -> Result<(), String> {
+        self.check_catalog_size(next.memory_bytes())?;
         let db = &mut self.dbs[CATALOG_DB];
-        for name in self.functions.0.keys().filter(|k| !next.0.contains_key(*k)) {
+        for name in self
+            .functions
+            .libraries
+            .keys()
+            .filter(|k| !next.libraries.contains_key(*k))
+        {
             db.delete(&Bytes::copy_from_slice(name.as_bytes()));
         }
-        for (name, lib) in &next.0 {
+        for (name, lib) in &next.libraries {
             if self
                 .functions
-                .0
+                .libraries
                 .get(name)
                 .is_none_or(|old| old.source != lib.source)
             {
@@ -472,18 +576,21 @@ impl Engine {
                     [flag, s] if eq(flag, b"REPLACE") => (s, true),
                     _ => return Err("ERR Unknown option given".into()),
                 };
-                let lib = Library::load(source.clone())?;
-                let reply = Reply::Bulk(lib.name.clone().into());
-                let mut next = self.functions.clone();
-                next.insert(Arc::new(lib), replace)?;
-                self.install_catalog(next)?;
-                Ok(reply)
+                let lib = Library::load(Bytes::copy_from_slice(source), self.functions.prewarm())?;
+                self.check_catalog_size(self.functions.check_insert(&lib, replace)?)?;
+                let name = Bytes::copy_from_slice(lib.name.as_bytes());
+                if self.functions.libraries.get(&lib.name).is_none_or(|l| l.source != lib.source) {
+                    self.dbs[CATALOG_DB].store(&name, Object::string(lib.source.clone()),None);
+                }
+                self.functions.register(Arc::new(lib));
+                self.functions.publish_counts(&self.running);
+                Ok(Reply::Bulk(name))
             }
             [cmd, n] if eq(cmd, b"DELETE") => {
                 let key = name(n).map_err(|_| "ERR Library not found")?;
-                let mut next = self.functions.clone();
-                next.0.remove(&key).ok_or("ERR Library not found")?;
-                self.install_catalog(next)?;
+                self.functions.remove(&key).ok_or("ERR Library not found")?;
+                self.dbs[CATALOG_DB].delete(&Bytes::copy_from_slice(key.as_bytes()));
+                self.functions.publish_counts(&self.running);
                 Ok(Reply::ok())
             }
             [cmd, opts @ ..]
@@ -493,7 +600,7 @@ impl Engine {
                             && (eq(&opts[0], b"SYNC") || eq(&opts[0], b"ASYNC"))) =>
             {
                 let old = (opts.first().is_some_and(|opt| eq(opt, b"ASYNC"))
-                    && self.functions.0.len() >= 64)
+                    && self.functions.libraries.len() >= 64)
                     .then(|| self.functions.clone());
                 self.install_catalog(Catalog::default())?;
                 if let Some(catalog) = old {
@@ -506,7 +613,7 @@ impl Engine {
             }
             [cmd, ..] if eq(cmd, b"FLUSH") => Err("ERR unknown subcommand or wrong number of arguments for 'flush'. Try FUNCTION HELP.".into()),
             [cmd] if eq(cmd, b"DUMP") => Ok(Reply::Bulk(dump::encode(
-                self.functions.0.values().map(|l| &l.source),
+                self.functions.libraries.values().map(|l| &l.source),
             ))),
             [cmd, payload, opts @ ..] if eq(cmd, b"RESTORE") => {
                 let mode = match opts {
@@ -521,7 +628,7 @@ impl Engine {
                 }
                 let mut incoming = Catalog::default();
                 for source in dump::decode(payload)? {
-                    incoming.insert(Arc::new(Library::load(source)?), false)?;
+                    incoming.insert(Library::load(source, false)?, false)?;
                 }
                 let mut next = if flush {
                     Catalog::default()
@@ -529,13 +636,16 @@ impl Engine {
                     self.functions.clone()
                 };
                 if replace {
-                    next.0.retain(|name, _| !incoming.0.contains_key(name));
+                    for name in incoming.libraries.keys() {
+                        next.remove(name);
+                    }
                 }
-                for (_, lib) in incoming.0 {
-                    if next.0.contains_key(&lib.name) {
+                for (_, lib) in incoming.libraries {
+                    if next.libraries.contains_key(&lib.name) {
                         return Err(format!("ERR Library {} already exists", lib.name));
                     }
-                    next.insert(lib, false)?;
+                    next.check_insert(&lib, false)?;
+                    next.register(lib);
                 }
                 self.install_catalog(next)?;
                 Ok(Reply::ok())
@@ -562,7 +672,7 @@ impl Engine {
                 }
                 Ok(Reply::Array(
                     self.functions
-                        .0
+                        .libraries
                         .values()
                         .filter(|l| {
                             pattern

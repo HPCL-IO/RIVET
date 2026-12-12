@@ -248,11 +248,23 @@ impl Db {
             return Err(ARITY);
         };
         let (mut replace, mut absolute) = (false, false);
-        for opt in options {
+        let (mut idle, mut frequency) = (None, None);
+        let mut options = options.iter();
+        while let Some(opt) = options.next() {
             if eq(opt, b"REPLACE") {
                 replace = true;
             } else if eq(opt, b"ABSTTL") {
                 absolute = true;
+            } else if eq(opt, b"IDLETIME") && frequency.is_none() {
+                idle = Some(
+                    u64::try_from(integer(options.next().ok_or(SYNTAX)?)?)
+                        .map_err(|_| "ERR Invalid IDLETIME value, must be >= 0")?,
+                );
+            } else if eq(opt, b"FREQ") && idle.is_none() {
+                frequency = Some(
+                    u8::try_from(integer(options.next().ok_or(SYNTAX)?)?)
+                        .map_err(|_| "ERR Invalid FREQ value, must be >= 0 and <= 255")?,
+                );
             } else {
                 return Err(SYNTAX);
             }
@@ -294,6 +306,9 @@ impl Db {
             self.delete(key);
         } else {
             self.store(key, object, expires);
+            if idle.is_some() || frequency.is_some() {
+                self.restore_access(key, idle, frequency);
+            }
         }
         Ok(Reply::ok())
     }

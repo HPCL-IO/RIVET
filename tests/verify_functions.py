@@ -36,7 +36,8 @@ redis.register_function('cached_call', function()
   return previous_call('ping')
 end)
 """
-LOOP = "local n=0; for i=1,100000000 do n=n+i end; return n"
+# The configured deadline must interrupt this loop at any processor speed.
+LOOP = "while true do end"
 
 
 def expect_error(action, word=None):
@@ -127,6 +128,63 @@ def exercise(db):
     return dump
 
 
+def check_catalog(db):
+    db.function_flush()
+    for i in range(80):
+        name = f"slot_{i}"
+        source = f"""#!lua name={name}
+local calls = 0
+redis.register_function('{name}', function()
+  calls = calls + 1
+  return calls
+end)"""
+        assert db.function_load(source) == name.encode()
+    before = db.info("memory")["used_memory_vm_functions"]
+    db.config_set("maxmemory", db.info("memory")["used_memory_dataset"] + 512)
+    try:
+        expect_error(lambda: db.fcall("SLOT_79", 0), "budget")
+        assert db.info("memory")["used_memory_vm_functions"] == before
+    finally:
+        db.config_set("maxmemory", 0)
+    assert db.fcall("SLOT_79", 0) == 1
+    assert db.fcall("slot_79", 0) == 2
+    assert db.info("memory")["used_memory_vm_functions"] > before
+    assert db.fcall("slot_78", 0) == 1
+    bad = "#!lua name=slot_79\nredis.register_function('SLOT_78', function() end)"
+    expect_error(lambda: db.function_load(bad, replace=True), "already exists")
+    assert db.fcall("slot_79", 0) == 3
+    saved = db.function_dump()
+    db.function_delete("slot_79")
+    expect_error(lambda: db.fcall("slot_79", 0), "not found")
+    assert db.fcall("slot_78", 0) == 2
+    db.execute_command("FUNCTION", "RESTORE", saved, "FLUSH")
+    assert db.info("memory")["used_memory_vm_functions"] == 0
+    assert db.fcall("slot_79", 0) == 1
+    db.function_flush()
+    assert db.info("memory")["used_memory_vm_functions"] == 0
+
+
+def check_sandbox(db):
+    assert db.eval("return loadstring('return ARGV[1]')()", 0, "text") == b"text"
+    assert db.eval("local ok, err = pcall(function() return not_defined end); return type(err)", 0) == b"string"
+    expect_error(lambda: db.eval("error({err='ERR table error'})", 0), "table error script:")
+    expect_error(lambda: db.eval("error('simple string error')", 0), "user_script:1: simple string error script:")
+    assert db.eval("return loadstring(string.dump(function() end)) == nil", 0) == 1
+    expect_error(lambda: db.eval("return loadstring('return io.open')()", 0), "nonexistent")
+    expect_error(lambda: db.eval("local _,t=pairs(os); t.clock=nil", 0), "readonly")
+    assert db.eval("local n=0; for _ in pairs(os) do n=n+1 end; return n", 0) == 1
+    assert db.eval("local t={}; for i=1,7999 do t[i]=i end; return redis.call('lpush', KEYS[1], unpack(t))", 1, "long") == 7999
+    assert db.lpop("long") == b"7999"
+    db.delete("long")
+    db.config_set("min-replicas-to-write", 1)
+    try:
+        assert db.eval("return redis.call('get',KEYS[1])", 1, "missing") is None
+        expect_error(lambda: db.eval("return redis.call('set','refused','1')", 0), "replicas")
+        assert db.get("refused") is None
+    finally:
+        db.config_set("min-replicas-to-write", 0)
+
+
 def kill_while_running(rp, control):
     control.function_load(("#!lua name=Timing\nredis.register_function('timed', function() " + LOOP + " end)").encode())
     with client(rp) as worker, ThreadPoolExecutor(1) as pool:
@@ -168,6 +226,8 @@ def check(server, reference, root, journal):
             yield child
     with start() as child, client(rp) as db, client(rp, 15) as other:
         wait_for(db.ping, [child])
+        check_catalog(db)
+        check_sandbox(db)
         rivet_dump = exercise(db)
         if reference:
             with client(reference) as ref:
@@ -209,6 +269,7 @@ def check(server, reference, root, journal):
             assert other.get("lua:db") == b"cross"
         assert db.get("lua:db") is None
         assert db.get("selective") == (b"durable" if journal else b"live")
+        assert db.info("memory")["used_memory_vm_functions"] == 0
         assert db.get("discarded") is None
         assert db.fcall_ro("lookup", 1, "fixture", "recovered") == [b"\xff\0", b"recovered"]
         assert db.execute_command("FUNCTION", "STATS")[b"engines"][b"LUA"][b"libraries_count"] == 2

@@ -17,12 +17,12 @@ The first four bytes of every frame encode its **total size**, including those f
 | 0 | 4 | Total size |
 | 4 | 8 | Caller-supplied request ID |
 | 12 | 2 | Unsigned database number |
-| 14 | 1 | Command kind, 1 for AUTH and 2 for BATCH |
+| 14 | 1 | Command kind, 1 for AUTH, 2 for BATCH, 3 for CLUSTER_BATCH |
 | 15 | 1 | Flags, zero |
 
 An AUTH body contains a username blob followed by a password blob. Use the username `default` for the default account. Authentication and database access depend on the endpoint configuration. Successful authentication returns zero outcomes and an empty epoch. Credentials travel in the bytes of the connection. The synchronous TCP client supports use through an encrypted tunnel.
 
-A BATCH body contains the epoch length (`u16`), item count (`u16`), raw epoch bytes and the items in their execution order. Every item starts with an operation tag (`u8`) and a revision flag (`u8`). Flag 0 omits the guard. Flag 1 adds an expected revision (`u64`) immediately after the flag. The key blob follows the optional guard. The operation determines the remaining fields.
+BATCH and CLUSTER_BATCH share the same body. It contains the epoch length (`u16`), item count (`u16`), raw epoch bytes and the items in their execution order. Every item starts with an operation tag (`u8`) and a revision flag (`u8`). Flag 0 omits the guard. Flag 1 adds an expected revision (`u64`) immediately after the flag. The key blob follows the optional guard. The operation determines the remaining fields.
 
 | Tag | Operation | Fields after the key | Result |
 | ---: | --- | --- | --- |
@@ -50,6 +50,17 @@ Within a batch, a guard and each operation see the effects of preceding items on
 PUT replaces the value and clears any prior expiry. ADD reads an existing canonical signed decimal integer or takes zero for an absent key. ADD stores the canonical decimal bytes and preserves an existing expiry. Invalid decimal data yields WrongType. A signed 64-bit arithmetic overflow yields Overflow.
 
 DOT reads two nonempty, equal-length arrays of finite IEEE 754 binary32 values, one from the stored bytes and one from the request. A present key with invalid vector dimensions or nonfinite data yields Invalid. DOT on a missing key returns Missing. A successful DOT returns a finite binary64 result and the revision that was read.
+
+## Coordinated batches
+
+The full server in [local cluster mode](SERVER.md#local-worker-cluster) supports two scopes in database zero.
+
+* **BATCH** runs on the connected shard. Its keys must share a slot accepted by that shard. Each mutation receives a local revision. The request uses the shard epoch.
+* **CLUSTER_BATCH** runs through any participant. It accepts arbitrary keys on different shards and uses the cluster epoch. Each effective write in one decision returns the same new revision. Reads observe the latest preceding write, including writes to the same key. An earlier read still carries the previous revision. An empty request returns the cluster epoch. Use the epoch and key revisions from this scope when guarding coordinated writes. These also match the cluster change feed.
+
+The coordinator locks the local participants in a fixed order. It resolves only the requested keys, checks access on each participant and validates the kernel's write plan. A successful write includes a synchronized decision, shard journals and a single cluster feed batch. A conflicting guard, invalid operation or failed memory admission publishes none of the proposed writes. An interrupted commit may be completed by recovery. Check current revisions before retrying non-idempotent writes after a dropped connection or an Unavailable response. The latter can occur after the decision has reached disk. Every participant must be available, even for a coordinated read of one key.
+
+A key undergoing migration returns Unavailable. Retry after migration. A nonzero database returns Invalid. Standalone servers and unclustered full servers return Unsupported for kind 3. Older servers may close the connection on an unrecognized kind. Use the Rust client's `cluster_batch(epoch, items)` for multiple keys or `rivet-cli --rvt2 --cluster` for a single operation.
 
 ## Responses
 

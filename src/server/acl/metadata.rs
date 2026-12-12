@@ -2,6 +2,7 @@ use super::keys::{Access, Begin, Find};
 
 pub(super) fn categories(name: &str) -> &'static [&'static str] {
     match name {
+        "migrate" => &["admin", "dangerous", "write", "keyspace", "slow"],
         "ft.create" | "ft.alter" | "ft.dropindex" => &["search", "write"],
         n if n.starts_with("ft.") => &["search", "read"],
         "cluster|setslot" | "rvcluster|move" => &["admin", "dangerous", "slow"],
@@ -50,7 +51,7 @@ pub(super) fn categories(name: &str) -> &'static [&'static str] {
         | "slowlog|len" | "slowlog|reset" => &["admin", "dangerous", "slow"],
         "append" | "decr" | "decrby" | "getdel" | "getex" | "getset" | "incr" | "incrby"
         | "incrbyfloat" | "rvlease" | "setnx" => &["fast", "string", "write"],
-        "auth" | "echo" | "hello" | "ping" | "quit" | "select" => &["connection", "fast"],
+        "auth" | "echo" | "hello" | "ping" | "quit" | "reset" | "select" => &["connection", "fast"],
         "bitcount" | "bitpos" => &["bitmap", "read", "slow"],
         "bitfield" | "bitop" | "setbit" => &["bitmap", "slow", "write"],
         "bitfield_ro" | "getbit" => &["bitmap", "fast", "read"],
@@ -187,7 +188,10 @@ pub(super) fn categories(name: &str) -> &'static [&'static str] {
         "spublish" => &["fast", "pubsub"],
         "ssubscribe" => &["pubsub", "slow"],
         "sunsubscribe" => &["pubsub", "slow"],
-        "bgsave" | "debug" | "sync" => &["admin", "dangerous", "slow"],
+        "shutdown" | "bgrewriteaof" | "bgsave" | "debug" | "sync" | "module" | "module|list" => {
+            &["admin", "dangerous", "slow"]
+        }
+        "module|help" => &["slow"],
         "memory" => &["slow"],
         "memory|doctor" => &["slow"],
         "memory|malloc-stats" => &["slow"],
@@ -453,6 +457,7 @@ pub(super) const NAMES: &[&str] = &[
     "bf.mexists",
     "bf.reserve",
     "bf.scandump",
+    "bgrewriteaof",
     "bgsave",
     "bitcount",
     "bitfield",
@@ -676,6 +681,10 @@ pub(super) const NAMES: &[&str] = &[
     "memory|stats",
     "memory|usage",
     "mget",
+    "migrate",
+    "module",
+    "module|help",
+    "module|list",
     "monitor",
     "move",
     "mset",
@@ -716,6 +725,7 @@ pub(super) const NAMES: &[&str] = &[
     "rename",
     "renamenx",
     "replicaof",
+    "reset",
     "restore",
     "role",
     "rpop",
@@ -780,6 +790,7 @@ pub(super) const NAMES: &[&str] = &[
     "setex",
     "setnx",
     "setrange",
+    "shutdown",
     "sinter",
     "sintercard",
     "sinterstore",

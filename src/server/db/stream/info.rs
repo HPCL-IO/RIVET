@@ -4,25 +4,36 @@ fn property(name: &'static str, value: Reply) -> (Reply, Reply) {
     (Reply::text(name), value)
 }
 
-fn group_info(name: &Bytes, g: &Group, s: &Stream) -> Vec<(Reply, Reply)> {
-    let read = g.read.or_else(|| s.inferred_read(g.last));
-    vec![
-        property("name", Reply::Bulk(name.clone())),
+fn counters(g: &Group, s: &Stream) -> [(Reply, Reply); 3] {
+    [
         property("last-delivered-id", g.last.reply()),
         property(
             "entries-read",
             g.read.map(Reply::Int).unwrap_or(Reply::Null),
         ),
-        property(
-            "lag",
-            read.map(|n| Reply::Int((s.added - n).max(0)))
-                .unwrap_or(Reply::Null),
-        ),
+        property("lag", s.lag(g).map(Reply::Int).unwrap_or(Reply::Null)),
     ]
 }
 
+fn radix_nodes(keys: &[u128], depth: u32) -> usize {
+    let (Some(first), Some(last)) = (keys.first(), keys.last()) else {
+        return 1;
+    };
+    if first == last {
+        return 1 + usize::from(depth < 16);
+    }
+    let common = (first ^ last).leading_zeros() / 8;
+    let shift = (15 - common) * 8;
+    let children: usize = keys
+        .chunk_by(|a, b| a >> shift == b >> shift)
+        .map(|child| radix_nodes(child, common + 1))
+        .sum();
+    1 + usize::from(common > depth) + children
+}
+
 fn full_group(name: &Bytes, g: &Group, s: &Stream, count: usize) -> Reply {
-    let mut info = group_info(name, g, s);
+    let mut info = vec![property("name", Reply::Bulk(name.clone()))];
+    info.extend(counters(g, s));
     info.push(property("pel-count", Reply::Int(g.pending.len() as i64)));
     info.push(property(
         "pending",
@@ -79,9 +90,12 @@ impl Db {
                 s.groups
                     .iter()
                     .map(|(name, g)| {
-                        let mut info = group_info(name, g, s);
-                        info.push(property("consumers", Reply::Int(g.consumers.len() as i64)));
-                        info.push(property("pending", Reply::Int(g.pending.len() as i64)));
+                        let mut info = vec![
+                            property("name", Reply::Bulk(name.clone())),
+                            property("consumers", Reply::Int(g.consumers.len() as i64)),
+                            property("pending", Reply::Int(g.pending.len() as i64)),
+                        ];
+                        info.extend(counters(g, s));
                         Reply::Map(info)
                     })
                     .collect(),
@@ -119,9 +133,18 @@ impl Db {
             _ => return Err(SYNTAX),
         };
         let first = s.entries.get_min();
+        let heads: Vec<_> = s
+            .nodes
+            .keys()
+            .map(|id| (u128::from(id.0) << 64) | u128::from(id.1))
+            .collect();
         let mut info = vec![
             property("length", Reply::Int(s.entries.len() as i64)),
             property("radix-tree-keys", Reply::Int(s.nodes.len() as i64)),
+            property(
+                "radix-tree-nodes",
+                Reply::Int(radix_nodes(&heads, 0) as i64),
+            ),
             property("last-generated-id", s.last.reply()),
             property("max-deleted-entry-id", s.max_deleted.reply()),
             property("entries-added", Reply::Int(s.added)),

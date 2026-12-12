@@ -86,6 +86,10 @@ def verify(executable):
             assert control.config_set("slowlog-max-len", 4)
             control.set("watched", "x")
             assert any(e["command"] == b"SET watched x" for e in control.slowlog_get())
+            control.execute_command("sEt", "mixed", "case")
+            assert any(e["command"] == b"sEt mixed case" for e in control.slowlog_get())
+            control.execute_command("aCl", "GETUSER", "default")
+            assert any(e["command"] == b"aCl GETUSER (redacted)" for e in control.slowlog_get())
             assert control.slowlog_len() <= 4
             assert control.config_rewrite()
             with socket.create_connection(("127.0.0.1", rp), timeout=2) as monitor:
@@ -94,6 +98,9 @@ def verify(executable):
                 assert f.readline() == b"+OK\r\n"
                 control.set(b"sample", b"a\x00b")
                 assert b'"sample" "a\\x00b"' in f.readline()
+                control.eval("return redis.call('gEt',KEYS[1])", 1, "mixed")
+                assert b'"EVAL"' in f.readline()
+                assert b'lua] "gEt" "mixed"' in f.readline()
                 f.close()
             with ThreadPoolExecutor(1) as pool:
                 writer = redis.Redis(port=rp, protocol=2, socket_timeout=4)

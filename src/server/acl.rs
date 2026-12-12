@@ -2,6 +2,7 @@ mod file;
 mod key_flags;
 pub(super) mod keys;
 mod metadata;
+mod native;
 mod rules;
 use super::{
     Engine, Session,
@@ -322,7 +323,7 @@ pub(super) fn name(op: Op, args: &[Bytes]) -> String {
     }
     name
 }
-fn has_subcommand(op: Op) -> bool {
+pub(super) fn has_subcommand(op: Op) -> bool {
     matches!(
         op,
         Op::Acl
@@ -343,6 +344,7 @@ fn has_subcommand(op: Op) -> bool {
             | Op::Xgroup
             | Op::Xinfo
             | Op::Memory
+            | Op::Module
             | Op::ObjectInfo
     )
 }
@@ -396,6 +398,7 @@ struct Audit {
     _lock: File,
 }
 pub(super) struct Registry {
+    native_access: Option<crate::kernel::access::AccessFile>,
     users: RwLock<BTreeMap<Bytes, Arc<User>>>,
     unrestricted_default: AtomicBool,
     sessions: Mutex<BTreeMap<u64, Bytes>>,
@@ -442,6 +445,11 @@ impl Registry {
             })
             .transpose()?;
         Ok(Self {
+            native_access: cfg
+                .native_access_file
+                .as_deref()
+                .map(crate::kernel::access::AccessFile::load)
+                .transpose()?,
             unrestricted_default: AtomicBool::new(Self::unrestricted_default_rules(&users)),
             users: RwLock::new(users),
             sessions: Default::default(),
@@ -590,6 +598,8 @@ impl Registry {
                     | Op::Sync
                     | Op::Debug
                     | Op::Pfdebug
+                    | Op::Bgrewriteaof
+                    | Op::Shutdown
                     | Op::Pfselftest
             ) && !unrestricted
             {
@@ -693,6 +703,9 @@ impl Registry {
     }
     pub fn enabled(&self, user: &Bytes) -> bool {
         self.users.read().get(user).is_some_and(|r| r.on)
+    }
+    pub fn has_user(&self, user: &Bytes) -> bool {
+        self.users.read().contains_key(user)
     }
     pub(super) fn document_access(
         &self,

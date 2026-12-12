@@ -110,9 +110,53 @@ impl Claim {
     }
 }
 
+struct AutoClaim {
+    idle: i64,
+    start: Id,
+    count: usize,
+    just_id: bool,
+}
+
+impl AutoClaim {
+    fn parse(a: &[Bytes]) -> Result<Self> {
+        let idle = integer(&a[3])
+            .map_err(|_| "ERR Invalid min-idle-time argument for XAUTOCLAIM")?
+            .max(0);
+        let start = Id::bound(&a[4], false)?.ok_or("ERR invalid start ID for the interval")?;
+        let mut count = 100;
+        let mut just_id = false;
+        let mut args = a[5..].iter();
+        while let Some(opt) = args.next() {
+            if eq(opt, b"JUSTID") {
+                just_id = true;
+            } else if eq(opt, b"COUNT") {
+                let raw = args.next().ok_or(SYNTAX)?;
+                count = integer(raw)
+                    .ok()
+                    .and_then(|v| usize::try_from(v).ok())
+                    .filter(|n| *n != 0 && *n <= isize::MAX as usize / size_of::<Id>())
+                    .ok_or("ERR COUNT must be > 0")?;
+            } else {
+                return Err(SYNTAX);
+            }
+        }
+        Ok(Self {
+            idle,
+            start,
+            count,
+            just_id,
+        })
+    }
+}
+
 impl Db {
     pub(super) fn pending_command(&mut self, op: Op, a: &[Bytes], now: i64) -> Result<Reply> {
         let key = &a[0];
+        let auto = if op == Op::Xautoclaim {
+            Some(AutoClaim::parse(a)?)
+        } else {
+            None
+        };
         let Some(s) = self.stream(key)? else {
             return if op == Op::Xack {
                 Ok(Reply::Int(0))
@@ -144,36 +188,24 @@ impl Db {
             }
             Op::Xclaim | Op::Xautoclaim => {
                 let owner = &a[2];
-                let idle = integer(&a[3])?.max(0);
-                let auto = op == Op::Xautoclaim;
-                let (ids, opts, count) = if auto {
-                    let start = Id::bound(&a[4], false)?.ok_or(SYNTAX)?;
-                    let mut count = 100usize;
-                    let mut opts = Claim::default();
-                    let mut args = a[5..].iter();
-                    while let Some(opt) = args.next() {
-                        if eq(opt, b"JUSTID") {
-                            opts.just_id = true;
-                        } else if eq(opt, b"COUNT") {
-                            count = usize::try_from(integer(args.next().ok_or(SYNTAX)?)?)
-                                .ok()
-                                .filter(|n| *n > 0)
-                                .ok_or(SYNTAX)?;
-                        } else {
-                            return Err(SYNTAX);
-                        }
-                    }
-                    let ids = g
-                        .pending
-                        .range(start..)
-                        .take(count.saturating_mul(10))
-                        .map(|(&id, _)| id)
-                        .collect();
-                    (ids, opts, count)
-                } else {
-                    let (ids, opts) = Claim::parse(&a[4..], now)?;
-                    (ids, opts, usize::MAX)
-                };
+                let candidates;
+                let (ids, opts, count, idle): (Box<dyn Iterator<Item = Id>>, _, _, _) =
+                    if let Some(auto) = auto {
+                        candidates = g.pending.clone();
+                        let ids = candidates
+                            .range(auto.start..)
+                            .take(auto.count * 10)
+                            .map(|(&id, _)| id);
+                        let opts = Claim {
+                            just_id: auto.just_id,
+                            ..Claim::default()
+                        };
+                        (Box::new(ids), opts, auto.count, auto.idle)
+                    } else {
+                        let idle = integer(&a[3])?.max(0);
+                        let (ids, opts) = Claim::parse(&a[4..], now)?;
+                        (Box::new(ids.into_iter()), opts, usize::MAX, idle)
+                    };
                 new_consumer = !g.consumers.contains_key(owner);
                 let c = g
                     .consumers
@@ -220,7 +252,7 @@ impl Db {
                         entry(id, Some(fields))
                     });
                 }
-                if auto {
+                if op == Op::Xautoclaim {
                     let next = last
                         .and_then(|id| {
                             g.pending

@@ -11,6 +11,7 @@ pub(super) struct Options {
     pub epoch: Option<Bytes>,
     pub expected: Option<u64>,
     pub stdin: bool,
+    pub cluster: bool,
 }
 
 pub(super) fn decode_epoch(hex: &str) -> io::Result<Bytes> {
@@ -114,13 +115,18 @@ impl Options {
                 }],
             )
         };
+        if self.cluster && self.database.unwrap_or(0) != 0 {
+            return Err(io::Error::other("--cluster requires database zero"));
+        }
+        let epoch = self.epoch.clone().unwrap_or_default();
         Ok(Action {
             request: Request {
                 id: 2,
                 database: self.database.unwrap_or(0),
-                command: Command::Batch {
-                    epoch: self.epoch.clone().unwrap_or_default(),
-                    items,
+                command: if self.cluster {
+                    Command::ClusterBatch { epoch, items }
+                } else {
+                    Command::Batch { epoch, items }
                 },
             },
             output,

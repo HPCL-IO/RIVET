@@ -18,6 +18,11 @@ fn password(variable: &str, file: &str) -> io::Result<Option<bytes::Bytes>> {
 
 fn config() -> io::Result<Config> {
     let mut c = Config {
+        enable_shutdown: match env::var("RIVET_ENABLE_SHUTDOWN").as_deref() {
+            Ok("1") => true,
+            Ok("0") | Err(env::VarError::NotPresent) => false,
+            _ => return Err(io::Error::other("RIVET_ENABLE_SHUTDOWN must be 0 or 1")),
+        },
         enable_debug: match env::var("RIVET_ENABLE_DEBUG").as_deref() {
             Ok("1") => true,
             Ok("0") | Err(env::VarError::NotPresent) => false,
@@ -85,6 +90,21 @@ fn config() -> io::Result<Config> {
     c.snapshot_interval = Duration::from_secs(seconds);
     c.snapshot = env::var_os("RIVET_SNAPSHOT").map(PathBuf::from);
     c.config_file = env::var_os("RIVET_CONFIG").map(PathBuf::from);
+    if let Ok(list) = env::var("RIVET_MIGRATE_TARGETS") {
+        for item in list
+            .split(',')
+            .map(str::trim)
+            .filter(|item| !item.is_empty())
+        {
+            let target = item.parse::<std::net::SocketAddr>().map_err(|_| {
+                io::Error::other("RIVET_MIGRATE_TARGETS expects comma-separated IP:port endpoints")
+            })?;
+            if target.port() == 0 || target.ip().is_unspecified() || target.ip().is_multicast() {
+                return Err(io::Error::other("invalid RIVET_MIGRATE_TARGETS endpoint"));
+            }
+            c.migrate_targets.push(target);
+        }
+    }
     c.journal = env::var_os("RIVET_JOURNAL").map(PathBuf::from);
     c.storage_key_file = env::var_os("RIVET_STORAGE_KEY_FILE").map(PathBuf::from);
     if let Ok(value) = env::var("RIVET_FSYNC") {
@@ -92,6 +112,7 @@ fn config() -> io::Result<Config> {
     }
     c.tenants_file = env::var_os("RIVET_TENANTS_FILE").map(PathBuf::from);
     c.acl_file = env::var_os("RIVET_ACL_FILE").map(PathBuf::from);
+    c.native_access_file = env::var_os("RIVET_NATIVE_ACCESS_FILE").map(PathBuf::from);
     c.audit_log = env::var_os("RIVET_AUDIT_LOG").map(PathBuf::from);
     c.password = password("RIVET_PASSWORD", "RIVET_PASSWORD_FILE")?;
     c.replica.password = password("RIVET_REPL_PASSWORD", "RIVET_REPL_PASSWORD_FILE")?;

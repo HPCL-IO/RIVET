@@ -61,7 +61,7 @@ impl Db {
             _ => return Err(WRONG),
         };
         if by.is_some_and(|p| !p.contains(&b'*')) {
-            if unordered && store.is_some() {
+            if unordered && (self.script_sort || store.is_some()) {
                 members.sort_unstable();
             }
             if desc {

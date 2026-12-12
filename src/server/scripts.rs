@@ -37,6 +37,8 @@ pub(super) struct Acknowledgements {
 }
 
 pub(super) struct Call<'a> {
+    pub replication: Option<&'a mut super::replication::Replication>,
+    pub stale: bool,
     pub dbs: &'a mut [Db],
     pub admin: &'a mut super::admin::Admin,
     pub hub: Option<&'a super::pubsub::Hub>,
@@ -54,6 +56,8 @@ pub(super) struct Call<'a> {
     pub nkeys: usize,
     pub now: i64,
     pub readonly: bool,
+    pub deny_allocations: bool,
+    pub write_error: Option<&'static str>,
     pub declared_only: bool,
 }
 
@@ -150,26 +154,50 @@ impl Vm {
             LuaOptions::default(),
         )?;
         lua.set_memory_limit(16 * 1024 * 1024)?;
-        // Check the result count in a wider type before allocating Lua stack
-        // slots. Preserve nil holes, negative keys and empty ranges.
-        lua.globals().raw_set(
-            "unpack",
-            lua.create_function(
-                |_, (table, first, last): (Table, Option<i64>, Option<i64>)| {
-                    let first = first.unwrap_or(1);
-                    let last = last.unwrap_or_else(|| table.raw_len() as i64);
-                    let count = (i128::from(last) - i128::from(first) + 1).max(0);
-                    if count > 8_000 {
-                        return Err(mlua::Error::runtime("too many results to unpack"));
-                    }
-                    let mut out = MultiValue::with_capacity(count as usize);
-                    for key in first..=last {
-                        out.push_back(table.raw_get::<Value>(key)?);
-                    }
-                    Ok(out)
-                },
-            )?,
+        // Keep the actual result expansion inside Lua, including nil holes.
+        // Validate indices before Lua 5.1 narrows them to C integers.
+        let bounds = lua.create_function(
+            |_, (table, first, last): (Table, Option<i64>, Option<i64>)| {
+                let first = first.unwrap_or(1);
+                let last = last.unwrap_or_else(|| table.raw_len() as i64);
+                if first > last {
+                    return Ok((1, 0));
+                }
+                if i128::from(last) - i128::from(first) >= 8_000
+                    || first < i64::from(i32::MIN)
+                    || last >= i64::from(i32::MAX)
+                {
+                    return Err(mlua::Error::runtime("too many results to unpack"));
+                }
+                Ok((first, last))
+            },
         )?;
+        // C unpack needs room for its own arguments within LUAI_MAXCSTACK.
+        // Return large ranges in consecutive Lua segments, preserving holes.
+        let unpack = lua
+            .load(
+                r#"
+            local check, expand = ...
+            local function range(t,a,b)
+                if b-a < 4096 then return expand(t,a,b) end
+                local a1,a2,a3,a4,a5,a6,a7,a8,a9,a10,a11,a12,a13,a14,a15,a16,
+                    a17,a18,a19,a20,a21,a22,a23,a24,a25,a26,a27,a28,a29,a30,a31,a32
+                    = expand(t,a,a+31)
+                return a1,a2,a3,a4,a5,a6,a7,a8,a9,a10,a11,a12,a13,a14,a15,a16,
+                    a17,a18,a19,a20,a21,a22,a23,a24,a25,a26,a27,a28,a29,a30,a31,a32,
+                    range(t,a+32,b)
+            end
+            return function(t,i,j) return range(t,check(t,i,j)) end
+        "#,
+            )
+            .call::<Function>((bounds, lua.globals().raw_get::<Function>("unpack")?))?;
+        lua.globals().raw_set("unpack", unpack)?;
+        let views = lua.create_table()?;
+        let weak = lua.create_table()?;
+        weak.raw_set("__mode", "k")?;
+        views.set_metatable(Some(weak))?;
+        lua.set_named_registry_value("readonly_views", views)?;
+        lua.set_named_registry_value("argument_marker", lua.create_table()?)?;
         let globals = lua.create_table()?;
         let env = lua.create_table()?;
         let meta = lua.create_table()?;
@@ -215,6 +243,9 @@ impl Vm {
     }
     pub(super) fn readonly(&self, table: Table, strict: bool) -> mlua::Result<Table> {
         let proxy = self.lua.create_table()?;
+        self.lua
+            .named_registry_value::<Table>("readonly_views")?
+            .raw_set(&proxy, &table)?;
         let meta = self.lua.create_table()?;
         meta.raw_set(
             "__index",
@@ -244,7 +275,7 @@ impl Vm {
         proxy.set_metatable(Some(meta))?;
         Ok(proxy)
     }
-    pub fn load_api(&self) -> mlua::Result<Table> {
+    pub fn load_api(&self, log: bool) -> mlua::Result<Table> {
         time_limit(&self.lua, None, Instant::now() + Duration::from_millis(100))?;
         let api = self.lua.create_table()?;
         api.set("REDIS_VERSION", "8.0.4")?;
@@ -258,7 +289,7 @@ impl Vm {
         api.set(
             "log",
             self.lua
-                .create_function(|lua, (level, values): (i32, MultiValue)| {
+                .create_function(move |lua, (level, values): (i32, MultiValue)| {
                     if !(0..=3).contains(&level) || values.is_empty() {
                         return Err(mlua::Error::runtime("invalid log arguments"));
                     }
@@ -274,13 +305,16 @@ impl Vm {
                             break;
                         }
                     }
-                    eprintln!("lua[{level}] {message:?}");
+                    if log {
+                        eprintln!("lua[{level}] {message:?}");
+                    }
                     Ok(())
                 })?,
         )?;
         Ok(api)
     }
     pub fn invoke(&self, call: Call<'_>, callback: &Function) -> mlua::Result<Reply> {
+        let (heap, timeout) = call.admin.script_limits();
         let cap = if let Some(free) = call.free {
             let used = self.memory_bytes() as u64;
             let limit = if matches!(call.op, Op::Fcall | Op::FcallRo) {
@@ -293,9 +327,9 @@ impl Vm {
                     "OOM Lua exceeds the tenant memory quota",
                 ));
             }
-            limit.min(16 * 1024 * 1024) as usize
+            limit.min(heap) as usize
         } else {
-            16 * 1024 * 1024
+            heap as usize
         };
         json::set_limit(&self.lua, cap)?;
         for name in [
@@ -323,23 +357,117 @@ impl Vm {
             self.globals
                 .raw_set("bit", self.readonly(bit::library(&self.lua)?, false)?)?;
         }
+        // Keep the proxy as the visible iterator state. Exposing the underlying
+        // table here would give callers a mutable handle to the library.
+        let next = self.lua.globals().raw_get::<Function>("next")?;
+        let iter = self
+            .lua
+            .create_function(move |lua, (table, key): (Table, Value)| {
+                let views = lua.named_registry_value::<Table>("readonly_views")?;
+                let source = views.raw_get::<Option<Table>>(&table)?.unwrap_or(table);
+                next.call::<MultiValue>((source, key))
+            })?;
+        self.globals.raw_set("next", &iter)?;
+        self.globals.raw_set(
+            "pairs",
+            self.lua
+                .create_function(move |_, table: Table| Ok((iter.clone(), table, Value::Nil)))?,
+        )?;
+        // Expose only elapsed time. The host OS library is never loaded.
+        let clock = self.lua.create_table()?;
+        let origin = Instant::now();
+        clock.raw_set(
+            "clock",
+            self.lua
+                .create_function(move |_, ()| Ok(origin.elapsed().as_secs_f64()))?,
+        )?;
+        self.globals.raw_set("os", self.readonly(clock, false)?)?;
+        // Do not expose unchecked resume paths that run without the deadline hook.
+        let threads = self.lua.create_table()?;
+        threads.raw_set(
+            "create",
+            self.lua
+                .create_function(|lua, f: Function| lua.create_thread(f))?,
+        )?;
+        threads.raw_set(
+            "status",
+            self.lua.create_function(|_, t: mlua::Thread| {
+                Ok(match t.status() {
+                    mlua::ThreadStatus::Resumable => "suspended",
+                    mlua::ThreadStatus::Running => "running",
+                    _ => "dead",
+                })
+            })?,
+        )?;
+        self.globals
+            .raw_set("coroutine", self.readonly(threads, false)?)?;
+        let report = self
+            .lua
+            .load(
+                r#"
+            local fail, kind, get = ...
+            return function(value, level)
+                if kind(value) == "table" then
+                    fail(get(value, "err") or "ERR unknown error", 0)
+                end
+                if level == 0 then fail(value, 0) end
+                fail(value, (level or 1) + 1)
+            end
+        "#,
+            )
+            .call::<Function>((
+                self.lua.globals().raw_get::<Function>("error")?,
+                self.lua.globals().raw_get::<Function>("type")?,
+                self.lua.globals().raw_get::<Function>("rawget")?,
+            ))?;
+        self.globals.raw_set("error", report)?;
+        let sandbox = self.env.clone();
+        self.globals.raw_set(
+            "loadstring",
+            self.lua.create_function(move |lua, text: mlua::String| {
+                // Never use the host global table or allow precompiled bytecode.
+                let code = text.as_bytes();
+                if code.first() == Some(&0x1b) || code.len() > super::wire::MAX_FRAME {
+                    return Ok((None, Some(String::from("text chunk required"))));
+                }
+                match lua
+                    .load(code.as_ref())
+                    .set_name("@user_script")
+                    .set_mode(ChunkMode::Text)
+                    .set_environment(sandbox.clone())
+                    .into_function()
+                {
+                    Ok(f) => Ok((Some(f), None)),
+                    Err(mlua::Error::SyntaxError { message, .. }) => Ok((None, Some(message))),
+                    Err(e) => Err(e),
+                }
+            })?,
+        )?;
         let globals = self.globals.clone();
+        let env = self.env.clone();
+        let hidden = self.readonly(self.lua.create_table()?, false)?;
         let get_meta = self.lua.globals().raw_get::<Function>("getmetatable")?;
         self.globals.raw_set(
             "getmetatable",
             self.lua.create_function(move |_, value: Value| {
-                if matches!(value, Value::Table(_)) {
+                if matches!(&value, Value::Table(t) if t == &env) {
+                    Ok(Value::Table(hidden.clone()))
+                } else if matches!(value, Value::Table(_)) {
                     get_meta.call::<Value>(value)
                 } else {
                     Ok(Value::Nil)
                 }
             })?,
         )?;
+        let env = self.env.clone();
         let change = self.lua.globals().raw_get::<Function>("setmetatable")?;
         self.globals.raw_set(
             "setmetatable",
             self.lua
                 .create_function(move |_, (target, meta): (Table, Option<Table>)| {
+                    if target == env {
+                        return Err(mlua::Error::runtime("Attempt to modify a readonly table"));
+                    }
                     for name in ["redis", "table", "math", "string"] {
                         if globals
                             .raw_get::<Option<Table>>(name)?
@@ -353,8 +481,8 @@ impl Vm {
         )?;
         let function = matches!(call.op, Op::Fcall | Op::FcallRo);
         let execution = call.running.start(call.op, call.argv);
-        let api = self.load_api()?;
-        let deadline = Instant::now() + Duration::from_millis(100);
+        let api = self.load_api(true)?;
+        let deadline = Instant::now() + timeout;
         time_limit(&self.lua, Some(execution.state()), deadline)?;
         for method in ["pcall", "xpcall"] {
             let protected = self.lua.globals().raw_get::<Function>(method)?;
@@ -363,7 +491,18 @@ impl Vm {
                 self.lua.create_function(move |lua, args: MultiValue| {
                     let deadline = Deadline::current(lua)?;
                     deadline.check()?;
-                    let values = protected.call::<MultiValue>(args)?;
+                    let mut values = protected.call::<MultiValue>(args)?;
+                    if matches!(values.front(), Some(Value::Boolean(false)))
+                        && let Some(Value::Error(error)) = values.get(1)
+                    {
+                        let mut reason = error.as_ref();
+                        while let mlua::Error::CallbackError { cause, .. } = reason {
+                            reason = cause.as_ref();
+                        }
+                        if let mlua::Error::RuntimeError(s) = reason {
+                            values[1] = Value::String(lua.create_string(s.as_bytes())?);
+                        }
+                    }
                     deadline.check()?;
                     Ok(values)
                 })?,
@@ -380,7 +519,13 @@ impl Vm {
         }
         api.set(
             "sha1hex",
-            self.lua.create_function(|_, text: mlua::String| {
+            self.lua.create_function(|lua, args: MultiValue| {
+                if args.len() != 1 {
+                    return Err(mlua::Error::runtime(
+                        "wrong number of arguments for redis.sha1hex",
+                    ));
+                }
+                let text = lua.unpack_multi::<mlua::String>(args)?;
                 Ok(format!("{:x}", Sha1::digest(text.as_bytes())))
             })?,
         )?;
@@ -389,7 +534,9 @@ impl Vm {
                 method,
                 self.lua.create_function(move |lua, s: mlua::String| {
                     let data = s.as_bytes();
-                    let value = if field == "err" && !data.contains(&b' ') {
+                    let value = if field == "err" && data.is_empty() {
+                        lua.create_string("ERR")?
+                    } else if field == "err" && !data.contains(&b' ') {
                         let mut out = b"ERR ".to_vec();
                         out.extend_from_slice(&data);
                         lua.create_string(out)?
@@ -418,7 +565,9 @@ impl Vm {
         api.set(
             "acl_check_cmd",
             self.lua.create_function(move |_, values: MultiValue| {
-                let (op, args) = command_args(values).map_err(mlua::Error::runtime)?;
+                let (op, _, args) = command_args(values).map_err(|_| {
+                    mlua::Error::runtime("ERR Invalid command passed to redis.acl_check_cmd()")
+                })?;
                 Ok(rules.inspect(&username, op, &args))
             })?,
         )?;
@@ -428,7 +577,10 @@ impl Vm {
             self.globals.raw_set("KEYS", keys.clone())?;
             self.globals.raw_set("ARGV", args.clone())?;
         }
+        let pending_error = RefCell::new(None::<(Table, &'static str)>);
         let admin = RefCell::new(call.admin);
+        let replication = RefCell::new(call.replication);
+        let wrote = Cell::new(false);
         let dbs = RefCell::new(call.dbs);
         let selected = Cell::new(call.selected);
         let changed = Cell::new(false);
@@ -460,11 +612,26 @@ impl Vm {
                     Ok(())
                 })?,
             )?;
+            // A large vararg list can exceed Lua 5.1's C callback stack even
+            // when it fits in Lua registers. Pass it as a counted private table.
+            let marker = self.lua.named_registry_value::<Table>("argument_marker")?;
+            let forward = self.lua.load(r##"
+                local select, marker, call = ...
+                return function(...)
+                    local n = select("#", ...)
+                    if n > 4096 then return call(marker, n, {...}) end
+                    return call(...)
+                end
+            "##).into_function()?;
             for (method, raise) in [("call", true), ("pcall", false)] {
+                let replication = &replication;
+                let wrote = &wrote;
                 let dbs = &dbs;
                 let admin = &admin;
+                let pending_error = &pending_error;
                 let selected = &selected;
                 let changed = &changed;
+                let marker = marker.clone();
                 let execution = &execution;
                 let propagation = &propagation;
                 let resp3 = &resp3;
@@ -475,7 +642,14 @@ impl Vm {
                 api.set(
                     method,
                     scope.create_function(move |lua, values: MultiValue| {
-                        let (op, args) = match command_args(values) {
+                        let values = match values.as_slices() {
+                            ([Value::Table(token), Value::Integer(count), Value::Table(args)], [])
+                                if *token == marker && (4097..=8192).contains(count) => {
+                                    (1..=*count).map(|i| args.raw_get::<Value>(i)).collect::<mlua::Result<MultiValue>>()?
+                                }
+                            _ => values,
+                        };
+                        let (op, case, args) = match command_args(values) {
                             Ok(command) => command,
                             Err(error) if raise => return Err(mlua::Error::runtime(error)),
                             Err(error) => return to_lua(lua, Reply::error(error), resp3.get()),
@@ -508,9 +682,25 @@ impl Vm {
                         }
                         let write = !super::read_only(op)
                             && !matches!(op, Op::Select | Op::Wait | Op::Waitaof);
-                        let result = if matches!(
+                        let result = if op == Op::Debug && admin.borrow().script_debug {
+                            match args.as_slice() {
+                                [name, kind] if name.eq_ignore_ascii_case(b"PROTOCOL") => super::debug::protocol(kind),
+                                [name, delay] if name.eq_ignore_ascii_case(b"SLEEP") => {
+                                    if let Some(seconds) = std::str::from_utf8(delay).ok()
+                                        .and_then(|s| s.parse::<f64>().ok())
+                                        .filter(|s| (0.0..=0.1).contains(s)) {
+                                        std::thread::sleep(Duration::from_secs_f64(seconds));
+                                        Ok(Reply::ok())
+                                    } else {
+                                        Err("ERR invalid script sleep interval")
+                                    }
+                                },
+                                _ => Err("ERR This Redis command is not allowed from script"),
+                            }
+                        } else if matches!(
                             op,
                             Op::Sync
+                                | Op::Cluster
                                 | Op::Debug
                                 | Op::Flushdb
                                 | Op::Rvchanges
@@ -524,9 +714,18 @@ impl Vm {
                                 | Op::EvalRo
                                 | Op::EvalshaRo
                         ) {
-                            Err("ERR command unavailable in script")
-                        } else if write && call.readonly {
+                            Err("ERR This Redis command is not allowed from script")
+                        } else if call.stale && !super::replication::stale_control(op, &args) {
+                            Err("ERR Can not execute the command on a stale replica")
+                        } else if (write || op == Op::Pfcount) && call.readonly {
+                            admin.borrow_mut().reject(op, &args);
                             Err("ERR Write commands are not allowed from read-only scripts.")
+                        } else if write && let Some(error) = call.write_error {
+                            admin.borrow_mut().reject(op, &args);
+                            Err(error)
+                        } else if call.deny_allocations && super::compat::queue_allocates(op) {
+                            admin.borrow_mut().reject(op, &args);
+                            Err("OOM command not allowed when used memory > 'maxmemory'.")
                         } else {
                             if write {
                                 execution.before_write()?;
@@ -534,9 +733,12 @@ impl Vm {
                             let mut dbs = dbs.borrow_mut();
                             let count = dbs.len();
                             let db = &mut dbs[selected.get()];
+                            admin.borrow().monitor((op, case), &args, call.now, selected.get(), "lua", None);
                             let previous_no_touch = db.no_touch;
                             db.no_touch = call.no_touch;
+                            db.script_sort = matches!(op, Op::Sort | Op::SortRo);
                             let before = db.feed_position();
+                            let initial_revision = db.data.revision;
                             let excluded = if propagation.get() & 1 == 0 {
                                 db.journal_keys.take()
                             } else {
@@ -601,8 +803,20 @@ impl Vm {
                                 _ => db.run(op, &args, call.now),
                             };
                             let failed = reply.as_ref().map_or(true, |v| v.error_message().is_some());
-                            admin.borrow_mut().finish_script_call(op,&args,started,failed,call.now,addr);
+                            if let Some(legacy) = replication.borrow_mut().as_deref_mut() {
+                                let enabled = propagation.get() & 2 != 0;
+                                if enabled && !failed && matches!(op,Op::Publish | Op::Spublish) {
+                                    legacy.script_publication(selected.get(),op,&args);
+                                }
+                                if db.data.revision != initial_revision {
+                                    let first = !wrote.replace(true) && db.data.revision == initial_revision.wrapping_add(1);
+                                    let single = (first && enabled).then(||reply.as_ref().ok()).flatten();
+                                    legacy.script_hint(selected.get(),op,&args,single,db);
+                                }
+                            }
+                            admin.borrow_mut().finish_script_call((op,case),&args,started,failed,call.now,addr);
                             db.no_touch = previous_no_touch;
+                            db.script_sort = false;
                             changed.set(changed.get() || before != db.feed_position());
                             if excluded.is_some() {
                                 db.journal_keys = excluded;
@@ -618,7 +832,14 @@ impl Vm {
                         match result {
                             Ok(reply) => to_lua(lua, reply, resp3.get()),
                             Err(e) if raise => Err(mlua::Error::runtime(e)),
-                            Err(e) => to_lua(lua, Reply::error(e), resp3.get()),
+                            Err(e) => {
+                                let result = to_lua(lua, Reply::error(e), resp3.get())?;
+                                if let Value::Table(table) = &result
+                                    && let Some((_, previous)) = pending_error.replace(Some((table.clone(), e))) {
+                                    admin.borrow().errors.lock().record(previous);
+                                }
+                                Ok(result)
+                            }
                         }
                     })?,
                 )?;
@@ -636,12 +857,24 @@ impl Vm {
                     )?;
                 }
             }
+            for method in ["call", "pcall"] {
+                let handler = api.raw_get::<Function>(method)?;
+                let select = self.lua.globals().raw_get::<Function>("select")?;
+                api.raw_set(method, forward.call::<Function>((select, &marker, handler))?)?;
+            }
             self.globals.raw_set("redis", self.readonly(api, false)?)?;
             let value = if function {
                 callback.call((keys, args))?
             } else {
                 callback.call(())?
             };
+            // The transport counts a directly returned redis.pcall error.
+            // Count handled errors here, keeping at most one pending object.
+            if let Some((table, reason)) = pending_error.take()
+                && !(matches!(&value, Value::Table(returned) if *returned == table)
+                    && table.raw_get::<Option<mlua::String>>("err")?.is_some_and(|e| e.as_bytes().as_ref() == reason.as_bytes())) {
+                admin.borrow().errors.lock().record(reason);
+            }
             from_lua(value, 0, &mut (16 * 1024 * 1024), resp3.get())
         });
         let result = reply.and_then(|value| {
@@ -653,7 +886,9 @@ impl Vm {
     }
 }
 
-fn command_args(mut values: MultiValue) -> Result<(Op, Vec<Bytes>), &'static str> {
+fn command_args(
+    mut values: MultiValue,
+) -> Result<(Op, super::wire::CommandCase, Vec<Bytes>), &'static str> {
     let Some(Value::String(cmd)) = values.pop_front() else {
         return Err("ERR Please specify at least one argument for this redis lib call");
     };
@@ -673,7 +908,7 @@ fn command_args(mut values: MultiValue) -> Result<(Op, Vec<Bytes>), &'static str
     if !super::arity(op, args.len()) {
         return Err("ERR Wrong number of args calling Redis command from script");
     }
-    Ok((op, args))
+    Ok((op, super::wire::CommandCase::capture(&cmd.as_bytes()), args))
 }
 
 fn string_table(lua: &Lua, values: &[Bytes]) -> mlua::Result<Table> {
@@ -684,7 +919,13 @@ fn string_table(lua: &Lua, values: &[Bytes]) -> mlua::Result<Table> {
     Ok(t)
 }
 
-pub(super) fn eval_body(source: &[u8]) -> mlua::Result<(&[u8], Option<bool>)> {
+#[derive(Default, Clone, Copy)]
+pub(super) struct ScriptFlags {
+    pub readonly: bool,
+    pub allow_oom: bool,
+}
+
+pub(super) fn eval_body(source: &[u8]) -> mlua::Result<(&[u8], Option<ScriptFlags>)> {
     if !source.starts_with(b"#!") {
         return Ok((source, None));
     }
@@ -698,19 +939,23 @@ pub(super) fn eval_body(source: &[u8]) -> mlua::Result<(&[u8], Option<bool>)> {
         .next()
         .is_some_and(|engine| engine.eq_ignore_ascii_case("#!lua"))
     {
-        return Err(mlua::Error::runtime("unknown script engine"));
+        return Err(mlua::Error::runtime(
+            "ERR Unexpected engine in script shebang",
+        ));
     }
-    let mut readonly = false;
+    let mut policy = ScriptFlags::default();
     for word in words {
         let flags = word
             .strip_prefix("flags=")
-            .ok_or_else(|| mlua::Error::runtime("invalid script shebang option"))?;
+            .ok_or_else(|| mlua::Error::runtime("ERR Unknown lua shebang option"))?;
         for flag in flags.split(',').filter(|s| !s.is_empty()) {
-            validate_flag(flag)?;
-            readonly |= flag == "no-writes";
+            validate_flag(flag)
+                .map_err(|_| mlua::Error::runtime("ERR Unexpected flag in script shebang"))?;
+            policy.readonly |= flag == "no-writes";
+            policy.allow_oom |= flag == "allow-oom";
         }
     }
-    Ok((&source[end..], Some(readonly)))
+    Ok((&source[end..], Some(policy)))
 }
 
 pub(super) fn validate_flag(s: &str) -> mlua::Result<()> {
@@ -728,14 +973,71 @@ pub(super) fn validate(source: &Bytes) -> mlua::Result<()> {
     Vm::new()?.compile(eval_body(source)?.0).map(drop)
 }
 
+pub(super) fn invocation_error(e: mlua::Error, id: &[u8]) -> String {
+    let mut root = &e;
+    let mut line = None;
+    while let mlua::Error::CallbackError { cause, traceback } = root {
+        line = line.or_else(|| {
+            traceback
+                .split_once("user_script:")?
+                .1
+                .split(':')
+                .next()?
+                .parse::<usize>()
+                .ok()
+        });
+        root = cause.as_ref();
+    }
+    if let mlua::Error::RuntimeError(reason) = root {
+        let reason = reason
+            .split_once("\nstack traceback:")
+            .map_or(reason.as_str(), |(head, _)| head);
+        if reason.starts_with("user_script:") {
+            return format!("ERR {reason} script: {}.", String::from_utf8_lossy(id));
+        }
+        if [
+            "ERR ",
+            "WRONGTYPE ",
+            "OOM ",
+            "NOPERM ",
+            "READONLY ",
+            "NOREPLICAS ",
+            "BUSY ",
+        ]
+        .iter()
+        .any(|code| reason.starts_with(code))
+        {
+            let id = String::from_utf8_lossy(id);
+            return match line {
+                Some(n) => format!("{reason} script: {id}, on @user_script:{n}."),
+                None => format!("{reason} script: {id}."),
+            };
+        }
+    }
+    error_message(e)
+}
+
+pub(super) fn error_message(e: mlua::Error) -> String {
+    let mut root = &e;
+    while let mlua::Error::CallbackError { cause, .. } = root {
+        root = cause.as_ref();
+    }
+    if let mlua::Error::RuntimeError(reason) = root
+        && reason.starts_with("ERR ")
+    {
+        return reason.clone();
+    }
+    format!("ERR {e}")
+}
+
 pub(super) fn run(mut call: Call<'_>, source: &[u8]) -> mlua::Result<Reply> {
     let (code, flag) = eval_body(source)?;
-    if flag == Some(false) && call.readonly {
+    if flag.is_some_and(|f| !f.readonly) && call.readonly {
         return Err(mlua::Error::runtime(
             "Can not execute a script with write flag using *_ro command.",
         ));
     }
-    call.readonly |= flag == Some(true);
+    call.readonly |= flag.is_some_and(|f| f.readonly);
     let vm = Vm::new()?;
     let callback = vm.compile(code)?;
     vm.invoke(call, &callback)
@@ -765,7 +1067,8 @@ fn to_lua(lua: &Lua, r: Reply, resp3: bool) -> mlua::Result<Value> {
                 Value::Boolean(false)
             }
         }
-        Reply::Bool(b) => Value::Boolean(b),
+        Reply::Bool(b) if resp3 => Value::Boolean(b),
+        Reply::Bool(b) => Value::Integer(i64::from(b)),
         Reply::Double(d) if resp3 => {
             let t = lua.create_table()?;
             t.set("double", d)?;
@@ -870,7 +1173,11 @@ fn consume_bytes(budget: &mut usize, n: usize) -> mlua::Result<()> {
     Ok(())
 }
 fn from_lua(v: Value, depth: usize, budget: &mut usize, resp3: bool) -> mlua::Result<Reply> {
-    if depth > 32 || *budget == 0 {
+    if depth > 32 {
+        consume_bytes(budget, 32)?;
+        return Ok(Reply::error("ERR reached lua stack limit"));
+    }
+    if *budget == 0 {
         return Err(mlua::Error::runtime("script result too large"));
     }
     consume_bytes(budget, 32)?;
@@ -917,11 +1224,22 @@ fn from_lua(v: Value, depth: usize, budget: &mut usize, resp3: bool) -> mlua::Re
             if let Value::String(s) = t.raw_get("big_number")? {
                 let digits = s.as_bytes();
                 let magnitude = digits.strip_prefix(b"-").unwrap_or(&digits);
-                if magnitude.is_empty() || !magnitude.iter().all(u8::is_ascii_digit) {
+                if !magnitude.iter().any(u8::is_ascii_digit)
+                    || !magnitude
+                        .iter()
+                        .all(|b| b.is_ascii_digit() || matches!(b, b'\r' | b'\n'))
+                {
                     return Err(mlua::Error::runtime("invalid big number"));
                 }
                 consume_bytes(budget, digits.len())?;
-                return Ok(Reply::BigNumber(Bytes::copy_from_slice(&digits)));
+                // Redis folds embedded line breaks even on the RESP2 bulk path.
+                let mut number = digits.to_vec();
+                for byte in &mut number {
+                    if matches!(byte, b'\r' | b'\n') {
+                        *byte = b' ';
+                    }
+                }
+                return Ok(Reply::BigNumber(number.into()));
             }
             if let Value::Table(body) = t.raw_get("verbatim_string")? {
                 let format = body.raw_get::<mlua::String>("format")?;

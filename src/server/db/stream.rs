@@ -9,6 +9,7 @@ mod info;
 mod pending;
 mod rdb;
 pub(in crate::server) mod read;
+mod replicate;
 mod trim;
 
 #[derive(Clone, Copy, Default, Eq, PartialEq, Ord, PartialOrd, Serialize, Deserialize)]
@@ -129,6 +130,9 @@ fn entry(id: Id, fields: Option<&Fields>) -> Reply {
 }
 
 impl Stream {
+    pub(super) fn digest_entries(&self) -> impl Iterator<Item = (u64, u64, &Vector<Bytes>)> {
+        self.entries.iter().map(|(id, fields)| (id.0, id.1, fields))
+    }
     fn index_entry(nodes: &mut OrdMap<Id, usize>, id: Id, limit: usize) {
         if let Some(&(head, len)) = nodes.get_max()
             && (limit == 0 || len < limit)
@@ -206,7 +210,7 @@ impl Stream {
             Id(
                 ms,
                 if ms == self.last.0 {
-                    self.last.1.checked_add(1).ok_or(INVALID_ID)?
+                    self.last.1.checked_add(1).ok_or(ID_NOT_GREATER)?
                 } else {
                     0
                 },
@@ -218,9 +222,7 @@ impl Stream {
             return Err("ERR The ID specified in XADD must be greater than 0-0");
         }
         if id <= self.last {
-            return Err(
-                "ERR The ID specified in XADD is equal or smaller than the target stream top item",
-            );
+            return Err(ID_NOT_GREATER);
         }
         Ok(id)
     }
@@ -246,16 +248,55 @@ impl Stream {
         }
     }
     fn inferred_read(&self, id: Id) -> Option<i64> {
-        if id == self.last {
+        if self.added == 0 || self.entries.is_empty() && id <= self.last || id == self.last {
             return Some(self.added);
         }
-        if id < self.max_deleted {
+        if id > self.last || (id != ZERO && id < self.max_deleted) {
             return None;
         }
-        self.added
-            .checked_sub(self.entries.range((Excluded(id), Unbounded)).count() as i64)
+        let first = self.entries.get_min()?.0;
+        if self.max_deleted >= first || id > first {
+            return None;
+        }
+        Some(self.added - self.entries.len() as i64 + i64::from(id == first))
+    }
+
+    fn lag(&self, group: &Group) -> Option<i64> {
+        let Some(&(first, _)) = self.entries.get_min() else {
+            return Some(0);
+        };
+        if group.last < first && self.max_deleted < first {
+            return Some(self.entries.len() as i64);
+        }
+        let read = group
+            .read
+            .filter(|_| !self.has_tombstones_after(group.last))
+            .or_else(|| self.inferred_read(group.last))?;
+        Some(self.added - read)
+    }
+
+    fn has_tombstones_after(&self, id: Id) -> bool {
+        self.max_deleted != ZERO && self.max_deleted >= id && !self.entries.is_empty()
+    }
+
+    fn advance_group(&self, group: &mut Group, next: Id) {
+        group.read = if self
+            .entries
+            .get_min()
+            .is_some_and(|(first, _)| group.last >= *first)
+            && !self.has_tombstones_after(group.last)
+            && group.read.is_some()
+        {
+            group.read.and_then(|n| n.checked_add(1))
+        } else {
+            self.inferred_read(next)
+        };
+        group.last = next;
     }
 }
+
+const ID_NOT_GREATER: &str =
+    "ERR The ID specified in XADD is equal or smaller than the target stream top item";
 
 impl Db {
     fn stream(&self, key: &Bytes) -> Result<Option<&Stream>> {
@@ -283,6 +324,39 @@ impl Db {
             return Err(ARITY);
         }
         if matches!(op, Xgroup | Xinfo) {
+            if a.first().is_some_and(|sub| eq(sub, b"HELP")) {
+                return match (op, a.len()) {
+                    (Xgroup, 1) => Ok(Reply::Array(
+                        [
+                            "CREATE key group id|$ [MKSTREAM] [ENTRIESREAD count]",
+                            "SETID key group id|$ [ENTRIESREAD count]",
+                            "DESTROY key group",
+                            "CREATECONSUMER key group consumer",
+                            "DELCONSUMER key group consumer",
+                            "HELP",
+                        ]
+                        .into_iter()
+                        .map(Reply::text)
+                        .collect(),
+                    )),
+                    (Xinfo, 1) => Ok(Reply::Array(
+                        [
+                            "STREAM key [FULL [COUNT count]]",
+                            "GROUPS key",
+                            "CONSUMERS key group",
+                            "HELP",
+                        ]
+                        .into_iter()
+                        .map(Reply::text)
+                        .collect(),
+                    )),
+                    (Xgroup, _) => Err("ERR wrong number of arguments for 'xgroup|help' command"),
+                    _ => Err("ERR wrong number of arguments for 'xinfo|help' command"),
+                };
+            }
+            if a.len() < 2 {
+                return Err(ARITY);
+            }
             self.expire_key(&a[1], now);
             return if op == Xgroup {
                 self.group_command(a, now)
@@ -295,6 +369,9 @@ impl Db {
             return Ok(self
                 .read_streams(&request, now, true)?
                 .unwrap_or(Reply::NullArray));
+        }
+        if matches!(op, Xack | Xpending | Xclaim | Xautoclaim) {
+            return self.pending_command(op, a, now);
         }
         let key = &a[0];
         let existing = self.stream(key)?;
@@ -398,7 +475,6 @@ impl Db {
                 }
                 Ok(replies)
             }
-            Xack | Xpending | Xclaim | Xautoclaim => self.pending_command(op, a, now),
             _ => Err(ARITY),
         }
     }

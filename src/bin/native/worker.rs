@@ -1,11 +1,12 @@
 use super::{
     config::Config,
+    disk::{Directory, Journal},
     topology::{Placement, Plan, Policy},
 };
 use bytes::{Bytes, BytesMut};
 use parking_lot::Mutex;
 use rivet_kv::{
-    kernel::{Failure, Fault, Store},
+    kernel::{Failure, Fault, Store, access::AccessFile},
     rvt2::{self, Command, Response},
 };
 use std::{
@@ -28,6 +29,7 @@ pub fn failure(id: u64, fault: Fault) -> Response {
 type Answer = oneshot::Sender<io::Result<Response>>;
 
 struct Job {
+    from: usize,
     frame: BytesMut,
     reply: Answer,
     budget: OwnedSemaphorePermit,
@@ -41,10 +43,23 @@ enum Route {
     Workers(Box<[mpsc::Sender<Job>]>),
 }
 
-struct Partition {
-    stores: HashMap<u16, (Store, OwnedSemaphorePermit)>,
+#[derive(Clone)]
+struct Resources {
     limits: Arc<Semaphore>,
     ring: NonZeroUsize,
+    directory: Option<Arc<Directory>>,
+    access: Option<AccessFile>,
+}
+
+struct Database {
+    store: Store,
+    journal: Option<Box<Journal>>,
+    _slot: OwnedSemaphorePermit,
+}
+
+struct Partition {
+    stores: HashMap<u16, Database>,
+    resources: Resources,
 }
 
 pub struct Workers {
@@ -61,11 +76,28 @@ impl Drop for ExitNotice {
 
 impl Workers {
     pub fn start(plan: Plan, cfg: &Config) -> io::Result<(Router, Self)> {
-        let limits = Arc::new(Semaphore::new(cfg.databases));
-        if plan.can_run_inline() {
+        let (directory, existing) = match &cfg.directory {
+            Some(path) => {
+                let (directory, ids) = Directory::open(path, cfg.checkpoint)?;
+                (Some(directory), ids)
+            }
+            None => (None, Vec::new()),
+        };
+        if existing.len() > cfg.databases {
+            return Err(io::Error::other(
+                "stored database count exceeds RIVET_NATIVE_DATABASES",
+            ));
+        }
+        let resources = Resources {
+            limits: Arc::new(Semaphore::new(cfg.databases)),
+            directory,
+            ring: cfg.ring,
+            access: cfg.native_access.clone(),
+        };
+        if resources.directory.is_none() && plan.can_run_inline() {
             let bound = plan.workers[0].apply(cfg.policy)?;
             report(0, bound, cfg.policy, "inline");
-            let partition = Partition::new(limits, cfg.ring);
+            let partition = Partition::open(resources, Vec::new())?;
             return Ok((
                 Router(Arc::new(Route::Inline(Mutex::new(partition)))),
                 Self {
@@ -77,20 +109,33 @@ impl Workers {
         let (exited, stopped) = mpsc::unbounded_channel();
         let mut handles = Vec::new();
         let mut queues = Vec::new();
-        for (id, placement) in plan.workers.into_iter().enumerate() {
+        let workers = plan.workers.len();
+        let mut owned = vec![Vec::new(); workers];
+        for id in existing {
+            owned[usize::from(id) % workers].push(id);
+        }
+        for (id, (placement, databases)) in plan.workers.into_iter().zip(owned).enumerate() {
             let (tx, rx) = mpsc::channel(cfg.queue);
-            let limits = Arc::clone(&limits);
+            let resources = resources.clone();
             let (started, ready) = std::sync::mpsc::sync_channel(1);
             let exit_notice = ExitNotice(id, exited.clone());
-            let (localize, policy, ring) = (plan.localize, cfg.policy, cfg.ring);
+            let (localize, policy) = (plan.localize, cfg.policy);
             let handle = thread::Builder::new()
                 .name(format!("rivet-shard-{id}"))
                 .spawn(move || {
                     let _notice = exit_notice;
-                    let bound = placement.apply(policy);
-                    let ok = bound.is_ok();
-                    if started.send(bound).is_ok() && ok {
-                        serve(rx, limits, ring, localize);
+                    let bound = placement.apply(policy).and_then(|bound| {
+                        Partition::open(resources, databases).map(|part| (bound, part))
+                    });
+                    match bound {
+                        Ok((placement, part)) => {
+                            if started.send(Ok(placement)).is_ok() {
+                                serve(rx, part, localize);
+                            }
+                        }
+                        Err(error) => {
+                            let _ = started.send(Err(error));
+                        }
                     }
                 })?;
             let actual = ready.recv().map_err(io::Error::other)??;
@@ -141,14 +186,16 @@ impl Router {
         database: u16,
         frame: BytesMut,
         budget: OwnedSemaphorePermit,
+        from: usize,
     ) -> io::Result<Response> {
         let queues = match self.0.as_ref() {
-            Route::Inline(partition) => return partition.lock().execute(frame),
+            Route::Inline(partition) => return partition.lock().execute(frame, from),
             Route::Workers(queues) => queues,
         };
         let (reply, receive) = oneshot::channel();
         let worker = usize::from(database) % queues.len();
         match queues[worker].try_send(Job {
+            from,
             frame,
             reply,
             budget,
@@ -162,14 +209,9 @@ impl Router {
     }
 }
 
-fn serve(
-    mut jobs: mpsc::Receiver<Job>,
-    limits: Arc<Semaphore>,
-    ring: NonZeroUsize,
-    localize: bool,
-) {
-    let mut partition = Partition::new(limits, ring);
+fn serve(mut jobs: mpsc::Receiver<Job>, mut partition: Partition, localize: bool) {
     while let Some(Job {
+        from,
         frame,
         reply,
         budget,
@@ -180,46 +222,96 @@ fn serve(
         } else {
             frame
         };
-        let result = partition.execute(frame);
+        let result = partition.execute(frame, from);
         drop(budget);
         let _ = reply.send(result);
     }
 }
 
 impl Partition {
-    fn new(limits: Arc<Semaphore>, ring: NonZeroUsize) -> Self {
-        Self {
-            stores: HashMap::new(),
-            limits,
-            ring,
+    fn open(resources: Resources, ids: Vec<u16>) -> io::Result<Self> {
+        let mut stores = HashMap::new();
+        if let Some(directory) = &resources.directory {
+            for id in ids {
+                let slot = resources
+                    .limits
+                    .clone()
+                    .try_acquire_owned()
+                    .map_err(io::Error::other)?;
+                let (store, journal) = directory.recover(id, resources.ring).map_err(|error| {
+                    io::Error::other(format!("cannot recover native database {id}: {error}"))
+                })?;
+                stores.insert(
+                    id,
+                    Database {
+                        store,
+                        journal: Some(Box::new(journal)),
+                        _slot: slot,
+                    },
+                );
+            }
         }
+        Ok(Self { stores, resources })
     }
 
-    fn execute(&mut self, mut frame: BytesMut) -> io::Result<Response> {
+    fn execute(&mut self, mut frame: BytesMut, from: usize) -> io::Result<Response> {
         let request =
             rvt2::decode(&mut frame)?.ok_or_else(|| io::Error::other("incomplete job frame"))?;
-        let Command::Batch { epoch, items } = request.command else {
-            return Err(io::Error::other("unexpected worker command"));
+        let Command::Batch { epoch, items } = &request.command else {
+            return Ok(failure(request.id, Fault::Unsupported));
         };
-        let store = match self.stores.entry(request.database) {
-            Entry::Occupied(entry) => &mut entry.into_mut().0,
+        if let Some(access) = &self.resources.access
+            && let Err(error) = access.check(b"default", from, usize::from(request.database), items)
+        {
+            return Ok(Response {
+                id: request.id,
+                epoch: Bytes::new(),
+                result: Err(error),
+            });
+        }
+        let database = match self.stores.entry(request.database) {
+            Entry::Occupied(entry) => entry.into_mut(),
             Entry::Vacant(entry) => {
-                let Ok(slot) = self.limits.clone().try_acquire_owned() else {
+                let Ok(slot) = self.resources.limits.clone().try_acquire_owned() else {
                     return Ok(failure(request.id, Fault::Capacity));
                 };
                 let mut bytes = [0; 16];
                 if getrandom::fill(&mut bytes).is_err() {
                     return Ok(failure(request.id, Fault::Unavailable));
                 }
-                &mut entry
-                    .insert((Store::new(self.ring, Bytes::copy_from_slice(&bytes)), slot))
-                    .0
+                let store = Store::new(self.resources.ring, Bytes::copy_from_slice(&bytes));
+                let journal = self
+                    .resources
+                    .directory
+                    .as_ref()
+                    .map(|directory| {
+                        directory
+                            .create(request.database, &store, self.resources.ring)
+                            .map(Box::new)
+                    })
+                    .transpose()?;
+                entry.insert(Database {
+                    store,
+                    journal,
+                    _slot: slot,
+                })
             }
+        };
+        let result = match &mut database.journal {
+            Some(journal) => journal
+                .execute(&mut database.store, &request)
+                .inspect_err(|e| {
+                    eprintln!(
+                        "native database {} stopped serving after a storage error: {e}",
+                        request.database
+                    );
+                })?,
+            None => database.store.execute(epoch, items),
         };
         Ok(Response {
             id: request.id,
-            epoch: store.epoch().clone(),
-            result: store.execute(&epoch, &items),
+            epoch: database.store.epoch().clone(),
+            result,
         })
     }
 }

@@ -4,6 +4,7 @@ use std::collections::HashMap;
 
 pub(super) struct Savepoint {
     revision: u64,
+    expired_keys: u64,
     feed: Option<super::cdc::History>,
     private_floor: u64,
     memory_bytes: Option<u64>,
@@ -25,18 +26,24 @@ impl Db {
     pub(in crate::server) fn in_transaction(&self) -> bool {
         self.transaction.is_some()
     }
+    pub(in crate::server) fn transaction_changed(&self) -> bool {
+        self.transaction
+            .as_ref()
+            .is_some_and(|tx| self.data.revision != tx.revision)
+    }
     pub(in crate::server) fn transaction_touched(&self, k: &Bytes) -> bool {
         self.transaction
             .as_ref()
             .is_some_and(|tx| tx.previous.contains_key(k))
     }
     pub(in crate::server) fn key_revision(&self, key: &Bytes) -> u64 {
-        self.data.entries.get(key).map_or(0, |e| e.revision)
+        self.visible_entry(key).map_or(0, |e| e.revision)
     }
     pub(in crate::server) fn begin_transaction(&mut self) {
         debug_assert!(self.transaction.is_none());
         self.transaction = Some(Savepoint {
             revision: self.data.revision,
+            expired_keys: self.expired_keys,
             feed: self.feed.clone(),
             private_floor: self.private_floor,
             memory_bytes: self.memory_bytes,
@@ -93,6 +100,7 @@ impl Db {
                 self.changed(&k);
             }
         } else {
+            self.expired_keys = tx.expired_keys;
             self.memory_bytes = tx.memory_bytes;
             if let Some(events) = &mut self.key_events {
                 events.truncate(tx.pending_events);

@@ -2,10 +2,29 @@ use super::{Bytes, Reply};
 use std::fmt::Write;
 
 #[derive(Default)]
+pub(super) struct Event {
+    pub(super) history: std::collections::VecDeque<(i64, u64)>,
+    pub(super) peak: u64,
+}
+impl Event {
+    pub(super) fn record(&mut self, second: i64, duration: u64) {
+        self.peak = self.peak.max(duration);
+        if let Some((_, ms)) = self.history.back_mut().filter(|v| v.0 == second) {
+            *ms = (*ms).max(duration);
+        } else {
+            if self.history.len() == 160 {
+                self.history.pop_front();
+            }
+            self.history.push_back((second, duration));
+        }
+    }
+}
+
+#[derive(Default)]
 pub(super) struct Timings {
     calls: u64,
     micros: u64,
-    errors: u64,
+    pub(super) errors: u64,
     pub(super) rejected: u64,
     histogram: [u64; 32],
     measured: u64,

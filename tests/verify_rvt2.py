@@ -157,7 +157,7 @@ def access(admin, np, epoch):
 
 
 def limits(admin, np, client):
-    before = admin.info("memory")["used_memory"]
+    before = admin.info("memory")["used_memory_dataset"]
     admin.config_set("maxmemory-policy", "noeviction")
     admin.config_set("maxmemory", before)
     original = client.request(batch(60, 0, item(1, KEY)))

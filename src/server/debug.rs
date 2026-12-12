@@ -12,18 +12,19 @@ impl Engine {
             return Err("ERR DEBUG command not allowed");
         }
         match args {
+            [cmd, flag, value] if eq(cmd, b"REPLYBUFFER") && eq(flag, b"PEAK-RESET-TIME") => {
+                self.admin.reply_peak_interval(value)
+            }
+            [cmd] if eq(cmd, b"DIGEST") => {
+                let digest = super::db::digest::dataset(&self.dbs[..16])?;
+                Ok(Reply::Status(digest))
+            }
             [cmd, keys @ ..] if eq(cmd, b"DIGEST-VALUE") && !keys.is_empty() => {
                 let db = &mut self.dbs[db];
                 let mut values = Vec::with_capacity(keys.len());
                 for key in keys {
                     db.expire_key(key, now);
-                    let digest = match db.data.entries.get(key) {
-                        Some(entry) => {
-                            super::scripts::digest(&super::db::rdb::payload(key, &entry.value)?)
-                        }
-                        None => Bytes::from_static(b"0000000000000000000000000000000000000000"),
-                    };
-                    values.push(Reply::Bulk(digest));
+                    values.push(Reply::Bulk(super::db::digest::key(db, key)?));
                 }
                 Ok(Reply::Array(values))
             }
@@ -44,6 +45,14 @@ impl Engine {
                     return Err("READONLY You can't write against a read only replica.");
                 }
                 self.debug_reload(rest)
+            }
+            [cmd, flag] if eq(cmd, b"SET-DISABLE-DENY-SCRIPTS") => {
+                self.admin.script_debug = match flag.as_ref() {
+                    b"0" => false,
+                    b"1" => true,
+                    _ => return Err(SYNTAX),
+                };
+                Ok(Reply::ok())
             }
             [cmd, kind] if eq(cmd, b"PROTOCOL") => protocol(kind),
             [cmd, state] if eq(cmd, b"PAUSE-CRON") => {
@@ -73,7 +82,7 @@ impl Engine {
             }
             [cmd, key] if eq(cmd, b"OBJECT") => {
                 let db = &mut self.dbs[db];
-                db.expire_key(key, now);
+                // Inspect the physical entry without triggering passive expiration.
                 let entry = db.data.entries.get(key).ok_or("ERR no such key")?;
                 // Keep identity comparisons possible without exposing addresses.
                 static MASK: LazyLock<RandomState> = LazyLock::new(RandomState::new);
@@ -103,7 +112,7 @@ impl Engine {
     }
 }
 
-fn protocol(kind: &[u8]) -> Result<Reply, &'static str> {
+pub(super) fn protocol(kind: &[u8]) -> Result<Reply, &'static str> {
     let sample = || (0..3).map(Reply::Int).collect();
     Ok(match kind.to_ascii_lowercase().as_slice() {
         b"string" => Reply::text("Hello World"),

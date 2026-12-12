@@ -1,5 +1,9 @@
+#[path = "native/checkpoint.rs"]
+mod checkpoint;
 #[path = "native/config.rs"]
 mod config;
+#[path = "native/disk.rs"]
+mod disk;
 #[path = "native/session.rs"]
 mod session;
 #[path = "native/topology.rs"]

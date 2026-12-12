@@ -1,0 +1,153 @@
+{
+  "redis_release": "8.0.4",
+  "upstream": "0ebb3381cd146c45f4ea14d5999d257a1649221d",
+  "rivet_base": "de2b686814fa9f0ebb08f4e67cbd1a22abc709d2",
+  "source_archive_sha256": "01f953110916725bc9431c71ec58d158e2e46358864a6542bea571b707b4204b",
+  "mode": "External loopback servers, fresh fixture per unit, 120-second unit timeout, same Redis Tcl harness for both implementations.",
+  "reference_passes": 152,
+  "matching_passes": 124,
+  "previous_revision": "2fd7e595",
+  "previous_matching_passes": 65,
+  "units": {
+    "unit/introspection-2": {
+      "redis": {
+        "exit": 0,
+        "ok": 49,
+        "err": 0,
+        "skip": 0,
+        "ignore": 0,
+        "exception": null
+      },
+      "rivet": {
+        "exit": 0,
+        "ok": 49,
+        "err": 0,
+        "skip": 0,
+        "ignore": 0,
+        "exception": null
+      },
+      "matching_passes": 49,
+      "previous_matching_passes": 48
+    },
+    "unit/introspection": {
+      "redis": {
+        "exit": 0,
+        "ok": 39,
+        "err": 0,
+        "skip": 0,
+        "ignore": 17,
+        "exception": null
+      },
+      "rivet": {
+        "exit": 1,
+        "ok": 29,
+        "err": 0,
+        "skip": 0,
+        "ignore": 1,
+        "exception": "Executing test client: ERR CONFIG SET failed (possibly related to argument 'port') - unsupported or immutable configuration parameter."
+      },
+      "matching_passes": 29,
+      "previous_matching_passes": 2
+    },
+    "unit/latency-monitor": {
+      "redis": {
+        "exit": 0,
+        "ok": 16,
+        "err": 0,
+        "skip": 0,
+        "ignore": 0,
+        "exception": null
+      },
+      "rivet": {
+        "exit": 1,
+        "ok": 10,
+        "err": 0,
+        "skip": 0,
+        "ignore": 0,
+        "exception": "Executing test client: ERR runtime error: script time limit exceeded."
+      },
+      "matching_passes": 10,
+      "previous_matching_passes": 9
+    },
+    "unit/other": {
+      "redis": {
+        "exit": 0,
+        "ok": 25,
+        "err": 0,
+        "skip": 0,
+        "ignore": 6,
+        "exception": null
+      },
+      "rivet": {
+        "exit": 0,
+        "ok": 25,
+        "err": 0,
+        "skip": 0,
+        "ignore": 6,
+        "exception": null
+      },
+      "matching_passes": 25,
+      "previous_matching_passes": 0
+    },
+    "unit/querybuf": {
+      "redis": {
+        "exit": 0,
+        "ok": 4,
+        "err": 0,
+        "skip": 0,
+        "ignore": 0,
+        "exception": null
+      },
+      "rivet": {
+        "exit": 1,
+        "ok": 3,
+        "err": 1,
+        "skip": 0,
+        "ignore": 0,
+        "exception": null
+      },
+      "matching_passes": 3,
+      "previous_matching_passes": 0
+    },
+    "unit/replybufsize": {
+      "redis": {
+        "exit": 0,
+        "ok": 1,
+        "err": 0,
+        "skip": 0,
+        "ignore": 0,
+        "exception": null
+      },
+      "rivet": {
+        "exit": 0,
+        "ok": 1,
+        "err": 0,
+        "skip": 0,
+        "ignore": 0,
+        "exception": null
+      },
+      "matching_passes": 1,
+      "previous_matching_passes": 0
+    },
+    "unit/slowlog": {
+      "redis": {
+        "exit": 0,
+        "ok": 18,
+        "err": 0,
+        "skip": 0,
+        "ignore": 0,
+        "exception": null
+      },
+      "rivet": {
+        "exit": 1,
+        "ok": 7,
+        "err": 0,
+        "skip": 0,
+        "ignore": 0,
+        "exception": "Executing test client: ERR CONFIG SET failed (possibly related to argument 'masteruser') - value is not an integer or out of range."
+      },
+      "matching_passes": 7,
+      "previous_matching_passes": 6
+    }
+  }
+}

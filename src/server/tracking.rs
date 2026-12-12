@@ -1,7 +1,7 @@
 use super::{
     Engine, Session, acl,
     db::{ARITY, SYNTAX, eq, integer},
-    wire::{Format, Op, Reply, Request},
+    wire::{Format, NamedRequest as Request, Op, Reply},
 };
 use bytes::Bytes;
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -46,6 +46,11 @@ impl Tracking {
 
     pub fn active(&self, id: u64) -> bool {
         self.clients.contains_key(&id)
+    }
+    pub(super) fn redirect_id(&self, id: u64) -> i64 {
+        self.clients
+            .get(&id)
+            .map_or(-1, |s| s.redirect.unwrap_or(0) as i64)
     }
 
     pub fn format(&mut self, id: u64, format: Format) {
@@ -140,12 +145,7 @@ impl Engine {
         let (sub, a) = args.split_first().ok_or(ARITY)?;
         let id = session.id;
         if eq(sub, b"GETREDIR") && a.is_empty() {
-            return Ok(Reply::Int(
-                self.tracking
-                    .clients
-                    .get(&id)
-                    .map_or(-1, |s| s.redirect.unwrap_or(0) as i64),
-            ));
+            return Ok(Reply::Int(self.tracking.redirect_id(id)));
         }
         if eq(sub, b"TRACKINGINFO") && a.is_empty() {
             return Ok(self
@@ -154,29 +154,39 @@ impl Engine {
                 .get(&id)
                 .map_or_else(|| Options::default().info(false), |s| s.info(true)));
         }
-        if eq(sub, b"CACHING") && a.len() == 1 {
+        if eq(sub, b"CACHING") {
+            if a.len() != 1 {
+                return Err("ERR wrong number of arguments for 'client|caching' command");
+            }
             let options = self
                 .tracking
                 .clients
                 .get_mut(&id)
-                .ok_or("ERR CLIENT CACHING can be called only when tracking is enabled")?;
-            options.next = if eq(&a[0], b"YES") && options.optin {
+                .ok_or("ERR CLIENT CACHING can be called only when the client is in tracking mode with OPTIN or OPTOUT mode enabled")?;
+            options.next = if eq(&a[0], b"YES") {
+                if !options.optin {
+                    return Err(
+                        "ERR CLIENT CACHING YES is only valid when tracking is enabled in OPTIN mode.",
+                    );
+                }
                 Some(true)
-            } else if eq(&a[0], b"NO") && options.optout {
+            } else if eq(&a[0], b"NO") {
+                if !options.optout {
+                    return Err(
+                        "ERR CLIENT CACHING NO is only valid when tracking is enabled in OPTOUT mode.",
+                    );
+                }
                 Some(false)
             } else {
-                return Err("ERR CLIENT CACHING requires matching OPTIN or OPTOUT mode");
+                return Err(SYNTAX);
             };
             return Ok(Reply::ok());
         }
         if !eq(sub, b"TRACKING") || a.is_empty() {
             return Err(SYNTAX);
         }
-        if a.len() == 1 && eq(&a[0], b"OFF") {
-            self.forget_tracking(id);
-            return Ok(Reply::ok());
-        }
-        if !eq(&a[0], b"ON") {
+        let off = eq(&a[0], b"OFF");
+        if !off && !eq(&a[0], b"ON") {
             return Err(SYNTAX);
         }
         let mut next = Options::default();
@@ -203,6 +213,10 @@ impl Engine {
             } else {
                 return Err(SYNTAX);
             }
+        }
+        if off {
+            self.forget_tracking(id);
+            return Ok(Reply::ok());
         }
         if !next.broadcast && !prefixes.is_empty() {
             return Err("ERR PREFIX option requires BCAST mode to be enabled");

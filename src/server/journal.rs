@@ -15,6 +15,9 @@ use std::{
     str::FromStr,
 };
 
+mod rewrite;
+pub(super) use rewrite::RewriteState;
+
 const MAGIC: &[u8; 8] = b"RIVETJL\x01";
 const ENCRYPTED: &[u8; 8] = b"RIVETJL\x02";
 
@@ -128,6 +131,19 @@ impl Engine {
 
     pub(super) fn commit_journal(&mut self) -> io::Result<Option<u64>> {
         self.commit_waiters(&mut Vec::new())
+    }
+
+    pub(super) fn publish_waiters(
+        &mut self,
+        completed: &mut super::blocking::Completed,
+    ) -> io::Result<Option<u64>> {
+        let result = self.commit_waiters(completed);
+        if result.is_err() {
+            for (tx, _) in completed.drain(..) {
+                let _ = tx.send((super::Reply::error("MISCONF commit failed"), 0));
+            }
+        }
+        result
     }
 
     pub(super) fn commit_waiters(
@@ -311,6 +327,7 @@ impl Engine {
             || self.tenant_rate.is_some()
             || self.replication.upstream.is_some()
             || self.snapshot_job.is_some()
+            || self.rewrite.in_progress()
             || self.dbs.iter().any(|d| d.in_transaction())
         {
             return Err(
@@ -342,17 +359,17 @@ impl Engine {
 
     pub(super) fn replay_debug_log(&mut self, target: &mut Engine) -> io::Result<()> {
         self.sync_journal()?;
-        let log = self
-            .journal
-            .as_mut()
-            .ok_or_else(|| invalid("appendonly is disabled"))?;
         target.storage_key = self.storage_key.clone();
+        let Some(log) = self.journal.as_mut() else {
+            return self.rewrite.load(target);
+        };
         log.file.rewind()?;
         let loaded = replay(&mut log.file, target, None);
         if let Err(error) = log.file.seek(SeekFrom::End(0)) {
             return Err(self.journal_failure(error));
         }
-        if loaded?.revision != log.revision {
+        let loaded = loaded?;
+        if loaded.revision != log.revision || loaded.valid_end != log.file.metadata()?.len() {
             return Err(invalid("incomplete journal"));
         }
         Ok(())
@@ -394,19 +411,7 @@ impl Journal {
                 let parent = persist::parent(path);
                 let mut tmp = tempfile::NamedTempFile::new_in(parent)?;
                 tmp.as_file().try_lock().map_err(io::Error::other)?;
-                let encryption = if let Some(key) = &engine.storage_key {
-                    let mut file_id = [0u8; 16];
-                    getrandom::fill(&mut file_id).map_err(io::Error::other)?;
-                    tmp.write_all(ENCRYPTED)?;
-                    tmp.write_all(&file_id)?;
-                    Some(FrameKey {
-                        file_id,
-                        key: key.clone(),
-                    })
-                } else {
-                    tmp.write_all(MAGIC)?;
-                    None
-                };
+                let encryption = write_header(tmp.as_file_mut(), engine.storage_key.as_ref())?;
                 let baseline = || {
                     engine.dbs.iter().enumerate().flat_map(|(i, db)| {
                         db.data
@@ -493,6 +498,22 @@ impl Journal {
 
 fn invalid(error: impl std::fmt::Display) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, error.to_string())
+}
+
+fn write_header(file: &mut File, key: Option<&Key>) -> io::Result<Option<FrameKey>> {
+    if let Some(key) = key {
+        let mut file_id = [0u8; 16];
+        getrandom::fill(&mut file_id).map_err(io::Error::other)?;
+        file.write_all(ENCRYPTED)?;
+        file.write_all(&file_id)?;
+        Ok(Some(FrameKey {
+            file_id,
+            key: key.clone(),
+        }))
+    } else {
+        file.write_all(MAGIC)?;
+        Ok(None)
+    }
 }
 
 fn write_frame<I>(

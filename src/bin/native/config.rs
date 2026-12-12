@@ -1,5 +1,6 @@
 use super::topology::Policy;
 use rivet_kv::kernel::MAX_FRAME;
+use rivet_kv::kernel::access::AccessFile;
 use std::{
     env,
     fs::File,
@@ -60,7 +61,10 @@ impl Secret {
 }
 
 pub struct Config {
+    pub native_access: Option<AccessFile>,
     pub addr: SocketAddr,
+    pub directory: Option<std::path::PathBuf>,
+    pub checkpoint: u64,
     pub password: Option<Secret>,
     pub workers: Option<usize>,
     pub policy: Policy,
@@ -122,7 +126,12 @@ impl Config {
             ));
         }
         Ok(Self {
+            native_access: env::var_os("RIVET_NATIVE_ACCESS_FILE")
+                .map(|p| AccessFile::load(std::path::Path::new(&p)))
+                .transpose()?,
             addr,
+            directory: env::var_os("RIVET_NATIVE_DATA_DIR").map(std::path::PathBuf::from),
+            checkpoint: number("RIVET_NATIVE_CHECKPOINT_BYTES", 64 << 20, 1 << 30)? as u64,
             password,
             workers,
             policy,

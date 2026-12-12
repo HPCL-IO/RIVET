@@ -15,16 +15,21 @@ pub(super) const POLICIES: [&str; 8] = [
     "volatile-random",
     "volatile-ttl",
 ];
-const OOM: &str = "OOM command not allowed when used memory exceeds maxmemory";
+const OOM: &str = "OOM command not allowed when used memory > 'maxmemory'.";
 
 #[derive(Clone, Copy)]
 pub(super) struct Access {
     count: u64,
     seen: u64,
     pub(super) last: Instant,
+    initial_idle: u32,
 }
 
 impl Access {
+    fn idle(self, now: Instant) -> std::time::Duration {
+        now.saturating_duration_since(self.last)
+            + std::time::Duration::from_secs(self.initial_idle.into())
+    }
     pub(in crate::server) fn moved_to(&mut self, sequence: u64) {
         self.seen = sequence;
     }
@@ -39,12 +44,14 @@ impl Access {
                 access.count = access.count.saturating_add(1);
                 access.seen = sequence;
                 access.last = clock();
+                access.initial_idle = 0;
             }
             None => {
                 *slot = Some(Self {
                     count: 1,
                     seen: sequence,
                     last: clock(),
+                    initial_idle: 0,
                 })
             }
             _ => {}
@@ -115,7 +122,26 @@ impl Db {
         self.data
             .entries
             .access(key)
-            .map_or(0, |v| v.last.elapsed().as_secs())
+            .map_or(0, |v| v.idle(Instant::now()).as_secs())
+    }
+
+    pub(super) fn restore_access(&self, key: &Bytes, idle: Option<u64>, frequency: Option<u8>) {
+        if let Some((_, slot)) = self.data.entries.get_with_access(key) {
+            let mut slot = slot.lock();
+            let access = slot.get_or_insert_with(|| Access {
+                count: 1,
+                seen: self.sequence,
+                last: Instant::now(),
+                initial_idle: 0,
+            });
+            if let Some(idle) = idle {
+                access.last = Instant::now();
+                access.initial_idle = (idle % (1 << 24)) as u32;
+            }
+            if let Some(freq) = frequency {
+                access.count = u64::from(freq);
+            }
+        }
     }
 
     fn key_usage(&self, key: &Bytes) -> Option<u64> {
@@ -174,6 +200,7 @@ impl Db {
                 .data
                 .entries
                 .iter()
+                .filter(|(key, _)| !self.hidden_key(key))
                 .map(|(key, e)| {
                     let value = if op == Rvbigkeys {
                         charge(key, &e.value)
@@ -203,8 +230,8 @@ impl Db {
                     return Err(SYNTAX);
                 }
                 Ok(self
-                    .key_usage(key)
-                    .map_or(Reply::Null, |v| Reply::Int(v as i64)))
+                    .visible_entry(key)
+                    .map_or(Reply::Null, |e| Reply::Int(charge(key, &e.value) as i64)))
             }
             ObjectInfo if rest.is_empty() => {
                 if !(eq(cmd, b"FREQ")
@@ -214,7 +241,7 @@ impl Db {
                 {
                     return Err(SYNTAX);
                 }
-                let Some(entry) = self.data.entries.get(key) else {
+                let Some(entry) = self.visible_entry(key) else {
                     return Ok(Reply::Null);
                 };
                 if eq(cmd, b"REFCOUNT") {
@@ -311,7 +338,10 @@ impl Engine {
                 };
                 candidates.push((
                     rank,
-                    access.map_or(self.started, |v| v.last).min(current),
+                    std::cmp::Reverse(access.map_or_else(
+                        || current.saturating_duration_since(self.started),
+                        |v| v.idle(current),
+                    )),
                     i,
                     k.clone(),
                     charge(k, &e.value),
@@ -341,7 +371,15 @@ impl Engine {
             db.begin_transaction();
         }
         let reply = self.command_inner(s, r, now);
-        let result = self.enforce_memory(before);
+        // Legacy scripts without a shebang may read in an over-budget
+        // database. Caching source alone must not evict user data.
+        let result = if matches!(r.op, Op::Eval | Op::Evalsha)
+            && !self.dbs.iter().any(Db::transaction_changed)
+        {
+            Ok(())
+        } else {
+            self.enforce_memory(before)
+        };
         for db in &mut self.dbs {
             db.end_transaction(result.is_ok());
         }

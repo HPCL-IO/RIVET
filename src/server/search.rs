@@ -147,7 +147,7 @@ impl Engine {
             return Ok(Reply::ok());
         }
         let db = &self.dbs[id];
-        let index = db.searches.get(name).ok_or(UNKNOWN)?;
+        let index = db.searches.get(name).ok_or(UNKNOWN)?.visible(db);
         let allowed = self.acl.document_access(&s.user, r.op, false);
         match r.op {
             Ftsearch => index.search(db, &a[1..], &allowed),

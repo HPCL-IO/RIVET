@@ -419,12 +419,55 @@ commands!(
     Swapdb,
     Move,
     Pfdebug,
-    Pfselftest
+    Pfselftest,
+    Bgrewriteaof,
+    Module,
+    Shutdown,
+    Migrate,
+    Reset
 );
 #[derive(Clone, Debug)]
 pub struct Request {
     pub op: Op,
     pub args: smallvec::SmallVec<[Bytes; 4]>,
+}
+
+#[derive(Clone, Copy, Debug)]
+#[cfg_attr(not(feature = "server"), allow(dead_code))]
+pub(crate) struct CommandCase(u64);
+
+impl CommandCase {
+    pub(crate) const UPPER: Self = Self(u64::MAX);
+    pub(crate) fn capture(name: &[u8]) -> Self {
+        Self(
+            name.iter()
+                .take(64)
+                .enumerate()
+                .fold(0, |bits, (index, b)| {
+                    bits | (u64::from(b.is_ascii_uppercase()) << index)
+                }),
+        )
+    }
+    #[cfg(feature = "server")]
+    pub(crate) fn name(self, op: Op) -> Bytes {
+        let mut text = op.name().as_bytes().to_vec();
+        for (index, ch) in text.iter_mut().enumerate() {
+            if index < 64 && self.0 & (1 << index) == 0 {
+                ch.make_ascii_lowercase();
+            } else {
+                ch.make_ascii_uppercase();
+            }
+        }
+        text.into()
+    }
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct NamedRequest {
+    pub op: Op,
+    pub args: smallvec::SmallVec<[Bytes; 4]>,
+    #[cfg_attr(not(feature = "server"), allow(dead_code))]
+    pub case: CommandCase,
 }
 #[derive(Clone, Debug, PartialEq)]
 pub enum Reply {
@@ -599,7 +642,8 @@ fn framed<A: Arguments>(
     argc: usize,
     mut op: Op,
     named: bool,
-) -> io::Result<Option<Request>> {
+    implicit: CommandCase,
+) -> io::Result<Option<NamedRequest>> {
     if argc > A::limit(named) || named && argc == 0 {
         return Err(invalid("invalid multibulk length"));
     }
@@ -630,6 +674,9 @@ fn framed<A: Arguments>(
     } else {
         None
     };
+    let case = command
+        .as_ref()
+        .map_or(implicit, |r| CommandCase::capture(&buf[r.clone()]));
     let extension = command.filter(|r| {
         let name = &buf[r.clone()];
         op = Op::parse(name);
@@ -649,17 +696,37 @@ fn framed<A: Arguments>(
     if let Some(r) = last {
         args.push(last_field(frame, r));
     }
-    Ok(Some(Request { op, args }))
+    Ok(Some(NamedRequest { op, args, case }))
 }
 
 pub fn request(buf: &mut BytesMut, native: bool) -> io::Result<Option<Request>> {
+    Ok(request_named(buf, native)?.map(|r| Request {
+        op: r.op,
+        args: r.args,
+    }))
+}
+
+pub(crate) fn request_named(buf: &mut BytesMut, native: bool) -> io::Result<Option<NamedRequest>> {
     if let Some(frame) = string_frame(buf, native)? {
-        return Ok(Some(frame.take(buf)));
+        let case = if native {
+            CommandCase::UPPER
+        } else {
+            CommandCase::capture(&buf[8..11])
+        };
+        let r = frame.take(buf);
+        return Ok(Some(NamedRequest {
+            op: r.op,
+            args: r.args,
+            case,
+        }));
     }
     general_request(buf, native)
 }
 
-pub(crate) fn general_request(buf: &mut BytesMut, native: bool) -> io::Result<Option<Request>> {
+pub(crate) fn general_request(
+    buf: &mut BytesMut,
+    native: bool,
+) -> io::Result<Option<NamedRequest>> {
     if native {
         rvt1::request(buf)
     } else {
@@ -718,11 +785,15 @@ fn fits(reply: &Reply, remaining: &mut usize) -> bool {
     }
 }
 pub(crate) fn double_text(value: f64) -> String {
+    if value != 0.0 && value.fract() == 0.0 && value.abs() <= (1u64 << 62) as f64 {
+        return (value as i64).to_string();
+    }
+    shortest_double(value)
+}
+
+pub(crate) fn shortest_double(value: f64) -> String {
     if !value.is_finite() || value == 0.0 {
         return value.to_string().to_ascii_lowercase();
-    }
-    if value.fract() == 0.0 && value.abs() <= (1u64 << 62) as f64 {
-        return (value as i64).to_string();
     }
     let scientific = format!("{value:e}");
     let (mantissa, exponent) = scientific.split_once('e').unwrap();

@@ -2,6 +2,7 @@ use super::db::StringPair;
 use super::{Bytes, Engine, Format, Instant, Op, Reply, Session};
 
 pub(super) struct SimpleStrings<'a> {
+    pub(super) case: super::wire::CommandCase,
     engine: &'a mut Engine,
     session: &'a mut Session,
     last_command: Option<(Op, Instant)>,
@@ -35,6 +36,7 @@ impl Engine {
             return None;
         }
         Some(SimpleStrings {
+            case: super::wire::CommandCase::UPPER,
             has_expirations: self.dbs[session.db].has_expirations(),
             engine: self,
             session,
@@ -42,6 +44,7 @@ impl Engine {
         })
     }
 
+    #[cfg(test)]
     pub(super) fn execute_simple_get(
         &mut self,
         session: &mut Session,
@@ -53,12 +56,16 @@ impl Engine {
     pub(super) fn execute_simple(
         &mut self,
         session: &mut Session,
-        op: Op,
-        args: &[Bytes],
+        r: &super::Request,
     ) -> Option<Reply> {
-        match (op, args) {
-            (Op::Get, [key]) => self.execute_simple_get(session, key),
-            (Op::Set, [_, _]) => self.simple_strings(session)?.set(args.try_into().ok()?),
+        let mut guard = match r.op {
+            Op::Get | Op::Set => self.simple_strings(session)?,
+            _ => return None,
+        };
+        guard.case = r.case;
+        match (r.op, r.args.as_slice()) {
+            (Op::Get, [key]) => guard.get(key),
+            (Op::Set, args @ [_, _]) => guard.set(args.try_into().ok()?),
             _ => None,
         }
     }
@@ -77,10 +84,14 @@ impl SimpleStrings<'_> {
         let start = Instant::now();
         let (now, seconds) = self.command_clock(start);
         let value = self.engine.dbs[self.session.db].get_heap_string(key, now, || start)?;
-        let finished =
-            self.engine
-                .admin
-                .finish_simple(self.session, Op::Get, || [key], start, seconds, false);
+        let finished = self.engine.admin.finish_simple(
+            self.session,
+            (Op::Get, self.case),
+            || [key],
+            start,
+            seconds,
+            false,
+        );
         self.last_command = Some((Op::Get, finished));
         Some(value)
     }
@@ -91,13 +102,17 @@ impl SimpleStrings<'_> {
     }
     pub(super) fn set_owned(&mut self, args: [Bytes; 2]) -> Result<Option<Reply>, [Bytes; 2]> {
         if self.can_set() {
-            Ok(self.store(args))
+            let reply = self.store(args);
+            if let Some(error) = reply.as_ref().and_then(Reply::error_message) {
+                self.engine.admin.errors.lock().record(&error);
+            }
+            Ok(reply)
         } else {
             Err(args)
         }
     }
     fn can_set(&self) -> bool {
-        self.engine.acl.unrestricted_default(&self.session.user)
+        self.engine.acl.unrestricted_default(&self.session.user) && self.engine.can_accept_writes()
     }
     fn store<P: StringPair>(&mut self, args: P) -> Option<Reply> {
         let start = Instant::now();
@@ -108,7 +123,7 @@ impl SimpleStrings<'_> {
             Ok(()) => (
                 admin.finish_simple(
                     self.session,
-                    Op::Set,
+                    (Op::Set, self.case),
                     || db.last_string_arguments(),
                     start,
                     seconds,
@@ -123,7 +138,7 @@ impl SimpleStrings<'_> {
                     .unwrap_or_else(Reply::error);
                 let finished = admin.finish_simple(
                     self.session,
-                    Op::Set,
+                    (Op::Set, self.case),
                     || [args[0].as_ref(), args[1].as_ref()],
                     start,
                     seconds,
@@ -167,7 +182,7 @@ impl Drop for SimpleStrings<'_> {
 #[cfg(test)]
 pub(super) mod tests {
     use super::*;
-    use crate::server::{Config, Membership, Peer, Replies, wire::Request};
+    use crate::server::{Config, Membership, Peer, Replies, Request};
     use std::sync::Arc;
     use tokio::sync::{Semaphore, mpsc, watch};
 
@@ -213,6 +228,7 @@ pub(super) mod tests {
         full: bool,
     ) -> Replies {
         let mut req = Request {
+            case: crate::protocol::CommandCase::UPPER,
             op,
             args: args.iter().copied().map(Bytes::from_static).collect(),
         };
@@ -408,6 +424,7 @@ pub(super) mod tests {
         assert!(list.windows(9).any(|part| part == b" cmd=get "));
         s.id = 1;
         let mut wait = Request {
+            case: crate::protocol::CommandCase::UPPER,
             op: Op::Wait,
             args: [Bytes::from_static(b"1"), Bytes::from_static(b"0")]
                 .into_iter()

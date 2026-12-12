@@ -1,6 +1,6 @@
 use super::{
-    Arguments, MAX_ARGS, Op, Reply, Request, StringFrame, bad, double_text, elements, framed,
-    invalid, pairs, payload, string_fields,
+    Arguments, CommandCase, MAX_ARGS, NamedRequest as Request, Op, Reply, StringFrame, bad,
+    double_text, elements, framed, invalid, pairs, payload, string_fields,
 };
 use bytes::{Buf, Bytes, BytesMut};
 use std::{io, ops::Range};
@@ -129,7 +129,8 @@ pub(super) fn request(buf: &mut BytesMut) -> io::Result<Option<Request>> {
         let op = Op::parse(&header[8..11]);
         if op != Op::Unknown {
             let arguments = usize::from(header[1] - b'1');
-            return framed::<BulkArgs>(buf, header.len(), arguments, op, false);
+            let case = CommandCase::capture(&header[8..11]);
+            return framed::<BulkArgs>(buf, header.len(), arguments, op, false, case);
         }
     }
     loop {
@@ -161,7 +162,14 @@ pub(super) fn request(buf: &mut BytesMut) -> io::Result<Option<Request>> {
                     let Some(argc) = decimal(buf, &mut pos, b'*')? else {
                         return Ok(None);
                     };
-                    return framed::<BulkArgs>(buf, pos, argc, Op::Unknown, true);
+                    return framed::<BulkArgs>(
+                        buf,
+                        pos,
+                        argc,
+                        Op::Unknown,
+                        true,
+                        CommandCase::UPPER,
+                    );
                 }
             }
             Some(ch) if ch.is_ascii_whitespace() => {
@@ -190,14 +198,17 @@ pub(super) fn request(buf: &mut BytesMut) -> io::Result<Option<Request>> {
 }
 fn named_request(command: Bytes, args: impl Iterator<Item = Bytes>) -> Request {
     let op = Op::parse(&command);
+    let case = CommandCase::capture(&command);
     if op == Op::Unknown && command.contains(&b'.') {
         Request {
             op: Op::Rvextension,
+            case,
             args: std::iter::once(command).chain(args).collect(),
         }
     } else {
         Request {
             op,
+            case,
             args: args.collect(),
         }
     }
@@ -268,11 +279,7 @@ pub(super) fn encode<const THREE: bool>(reply: &Reply, out: &mut Vec<u8>) {
         Bulk(b) => bulk(out, b),
         Bool(b) if THREE => out.extend_from_slice(if *b { b"#t\r\n" } else { b"#f\r\n" }),
         Bool(b) => line(out, b':', i64::from(*b)),
-        BigNumber(value) if THREE => {
-            out.push(b'(');
-            out.extend_from_slice(value);
-            out.extend_from_slice(b"\r\n");
-        }
+        BigNumber(value) if THREE => text_line(out, b'(', value),
         Verbatim(tag, value) if THREE => {
             line(out, b'=', (value.len() + 4) as i64);
             out.extend_from_slice(tag);

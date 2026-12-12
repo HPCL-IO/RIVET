@@ -112,6 +112,11 @@ impl Client {
     }
 
     /// Runs an atomic batch. Pass an empty item vector to query the database epoch.
+    /// Execute atomically on a local cluster. The epoch and revisions are cluster-wide.
+    pub fn cluster_batch(&mut self, epoch: Bytes, items: Vec<Item>) -> io::Result<Response> {
+        self.command(0, Command::ClusterBatch { epoch, items })
+    }
+
     pub fn batch(&mut self, database: u16, epoch: Bytes, items: Vec<Item>) -> io::Result<Response> {
         self.command(database, Command::Batch { epoch, items })
     }
@@ -218,7 +223,7 @@ fn receive(reader: &mut impl Read, request: &Request) -> io::Result<Response> {
     }
     let count = match &request.command {
         Command::Auth { .. } => 0,
-        Command::Batch { items, .. } => items.len(),
+        Command::Batch { items, .. } | Command::ClusterBatch { items, .. } => items.len(),
     };
     match &reply.result {
         Ok(results) if results.len() != count => Err(invalid()),

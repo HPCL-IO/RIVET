@@ -109,6 +109,7 @@ struct SnapshotDb {
 }
 
 pub(super) struct Snapshot {
+    delay: Option<std::sync::Arc<std::sync::atomic::AtomicU64>>,
     dbs: Vec<SnapshotDb>,
     key: Option<Key>,
     now: i64,
@@ -127,6 +128,7 @@ impl Snapshot {
             .collect();
         Self {
             dbs,
+            delay: None,
             key: engine.storage_key.clone(),
             now,
             changes: engine.total_changes(),
@@ -187,6 +189,19 @@ impl Snapshot {
                     expires,
                 };
                 codec().serialize_into(&mut out, &row).map_err(invalid)?;
+                if let Some(delay) = &self.delay {
+                    let started = std::time::Instant::now();
+                    loop {
+                        let interval = std::time::Duration::from_micros(
+                            delay.load(std::sync::atomic::Ordering::Relaxed),
+                        );
+                        let remaining = interval.saturating_sub(started.elapsed());
+                        if remaining.is_zero() {
+                            break;
+                        }
+                        std::thread::sleep(remaining.min(std::time::Duration::from_millis(25)));
+                    }
+                }
             }
         }
         Ok(())
@@ -220,6 +235,7 @@ impl Engine {
                 None => self.snapshot_ok = false,
             }
             self.snapshot_job = None;
+            self.start_scheduled_rewrite();
         }
     }
 
@@ -231,6 +247,11 @@ impl Engine {
         if self.snapshot_job.is_some() {
             return Err(io::Error::other("background save already in progress"));
         }
+        if self.rewrite.in_progress() {
+            return Err(io::Error::other(
+                "background append only file rewriting in progress",
+            ));
+        }
         let path = self
             .snapshot
             .clone()
@@ -240,7 +261,15 @@ impl Engine {
             .as_ref()
             .ok_or_else(|| io::Error::other("snapshot lock missing"))?
             .try_clone()?;
-        let snapshot = Snapshot::capture(self, self.now());
+        let mut snapshot = Snapshot::capture(self, self.now());
+        if self
+            .admin
+            .snapshot_delay
+            .load(std::sync::atomic::Ordering::Relaxed)
+            > 0
+        {
+            snapshot.delay = Some(self.admin.snapshot_delay.clone());
+        }
         let (complete, job) = tokio::sync::watch::channel(None);
         let (reply, client) = tokio::sync::oneshot::channel();
         std::thread::Builder::new()
