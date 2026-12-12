@@ -1,0 +1,269 @@
+{
+  "platform": "Windows",
+  "logical_cpus": {
+    "server": 0,
+    "client": 2
+  },
+  "runtime_worker_threads": 1,
+  "keys": 1024,
+  "value_bytes": 64,
+  "clients": 1,
+  "passes_per_process": 5,
+  "order": [
+    "baseline",
+    "candidate",
+    "candidate",
+    "baseline"
+  ],
+  "sha256": {
+    "baseline": "9876812eb8e84a33067e50cd6eb1930ccebedb0fde965e6650d6d8877e8a722b",
+    "candidate": "c040eed0309e85116aef2b31bec286d42403d2e378555665b31febaea767e99e",
+    "client": "f8a60d54102a0040fd2d0083a0f97365557cbf4f249fcd909f032e738b481b34"
+  },
+  "results": [
+    {
+      "server": "baseline",
+      "rows": [
+        {
+          "operation": "Set",
+          "depth": "1",
+          "protocol": "RESP2",
+          "median_ops_s": "10844",
+          "median_p99_batch_us": "292.7"
+        },
+        {
+          "operation": "Set",
+          "depth": "1",
+          "protocol": "RVT/1",
+          "median_ops_s": "10590",
+          "median_p99_batch_us": "420.2"
+        },
+        {
+          "operation": "Set",
+          "depth": "64",
+          "protocol": "RESP2",
+          "median_ops_s": "166670",
+          "median_p99_batch_us": "6057.6"
+        },
+        {
+          "operation": "Set",
+          "depth": "64",
+          "protocol": "RVT/1",
+          "median_ops_s": "143982",
+          "median_p99_batch_us": "7835.0"
+        },
+        {
+          "operation": "Get",
+          "depth": "1",
+          "protocol": "RESP2",
+          "median_ops_s": "10009",
+          "median_p99_batch_us": "264.1"
+        },
+        {
+          "operation": "Get",
+          "depth": "1",
+          "protocol": "RVT/1",
+          "median_ops_s": "8335",
+          "median_p99_batch_us": "420.8"
+        },
+        {
+          "operation": "Get",
+          "depth": "64",
+          "protocol": "RESP2",
+          "median_ops_s": "414519",
+          "median_p99_batch_us": "396.8"
+        },
+        {
+          "operation": "Get",
+          "depth": "64",
+          "protocol": "RVT/1",
+          "median_ops_s": "435156",
+          "median_p99_batch_us": "407.3"
+        }
+      ]
+    },
+    {
+      "server": "candidate",
+      "rows": [
+        {
+          "operation": "Set",
+          "depth": "1",
+          "protocol": "RESP2",
+          "median_ops_s": "17331",
+          "median_p99_batch_us": "219.2"
+        },
+        {
+          "operation": "Set",
+          "depth": "1",
+          "protocol": "RVT/1",
+          "median_ops_s": "20094",
+          "median_p99_batch_us": "153.3"
+        },
+        {
+          "operation": "Set",
+          "depth": "64",
+          "protocol": "RESP2",
+          "median_ops_s": "395924",
+          "median_p99_batch_us": "391.6"
+        },
+        {
+          "operation": "Set",
+          "depth": "64",
+          "protocol": "RVT/1",
+          "median_ops_s": "343975",
+          "median_p99_batch_us": "650.7"
+        },
+        {
+          "operation": "Get",
+          "depth": "1",
+          "protocol": "RESP2",
+          "median_ops_s": "16803",
+          "median_p99_batch_us": "216.1"
+        },
+        {
+          "operation": "Get",
+          "depth": "1",
+          "protocol": "RVT/1",
+          "median_ops_s": "19407",
+          "median_p99_batch_us": "185.0"
+        },
+        {
+          "operation": "Get",
+          "depth": "64",
+          "protocol": "RESP2",
+          "median_ops_s": "371437",
+          "median_p99_batch_us": "698.9"
+        },
+        {
+          "operation": "Get",
+          "depth": "64",
+          "protocol": "RVT/1",
+          "median_ops_s": "373702",
+          "median_p99_batch_us": "718.1"
+        }
+      ]
+    },
+    {
+      "server": "candidate",
+      "rows": [
+        {
+          "operation": "Set",
+          "depth": "1",
+          "protocol": "RESP2",
+          "median_ops_s": "16117",
+          "median_p99_batch_us": "305.1"
+        },
+        {
+          "operation": "Set",
+          "depth": "1",
+          "protocol": "RVT/1",
+          "median_ops_s": "17906",
+          "median_p99_batch_us": "189.8"
+        },
+        {
+          "operation": "Set",
+          "depth": "64",
+          "protocol": "RESP2",
+          "median_ops_s": "235211",
+          "median_p99_batch_us": "1427.8"
+        },
+        {
+          "operation": "Set",
+          "depth": "64",
+          "protocol": "RVT/1",
+          "median_ops_s": "307267",
+          "median_p99_batch_us": "610.5"
+        },
+        {
+          "operation": "Get",
+          "depth": "1",
+          "protocol": "RESP2",
+          "median_ops_s": "15261",
+          "median_p99_batch_us": "222.9"
+        },
+        {
+          "operation": "Get",
+          "depth": "1",
+          "protocol": "RVT/1",
+          "median_ops_s": "11724",
+          "median_p99_batch_us": "346.6"
+        },
+        {
+          "operation": "Get",
+          "depth": "64",
+          "protocol": "RESP2",
+          "median_ops_s": "228633",
+          "median_p99_batch_us": "2925.0"
+        },
+        {
+          "operation": "Get",
+          "depth": "64",
+          "protocol": "RVT/1",
+          "median_ops_s": "278917",
+          "median_p99_batch_us": "1729.1"
+        }
+      ]
+    },
+    {
+      "server": "baseline",
+      "rows": [
+        {
+          "operation": "Set",
+          "depth": "1",
+          "protocol": "RESP2",
+          "median_ops_s": "14927",
+          "median_p99_batch_us": "227.0"
+        },
+        {
+          "operation": "Set",
+          "depth": "1",
+          "protocol": "RVT/1",
+          "median_ops_s": "17911",
+          "median_p99_batch_us": "166.8"
+        },
+        {
+          "operation": "Set",
+          "depth": "64",
+          "protocol": "RESP2",
+          "median_ops_s": "207283",
+          "median_p99_batch_us": "1868.4"
+        },
+        {
+          "operation": "Set",
+          "depth": "64",
+          "protocol": "RVT/1",
+          "median_ops_s": "240315",
+          "median_p99_batch_us": "1498.5"
+        },
+        {
+          "operation": "Get",
+          "depth": "1",
+          "protocol": "RESP2",
+          "median_ops_s": "9947",
+          "median_p99_batch_us": "542.6"
+        },
+        {
+          "operation": "Get",
+          "depth": "1",
+          "protocol": "RVT/1",
+          "median_ops_s": "12116",
+          "median_p99_batch_us": "346.0"
+        },
+        {
+          "operation": "Get",
+          "depth": "64",
+          "protocol": "RESP2",
+          "median_ops_s": "249098",
+          "median_p99_batch_us": "951.0"
+        },
+        {
+          "operation": "Get",
+          "depth": "64",
+          "protocol": "RVT/1",
+          "median_ops_s": "230797",
+          "median_p99_batch_us": "2446.4"
+        }
+      ]
+    }
+  ]
+}
