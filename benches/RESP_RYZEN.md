@@ -135,3 +135,25 @@ All three configurations used the same static RIVET server from revision 1c1be25
 | 16 | 100 | 513,699 | 606,469 | 0.391 / 0.351 | 96% / 96% |
 
 At 100 µs, the server used about 95% of its assigned core at depth one. Throughput increased by 13.6% for SET and 12.4% for GET compared with the same binary at zero. [P1](results/ryzen-7945hx/poll-1c1be25f-p1.json) · [P16](results/ryzen-7945hx/poll-1c1be25f-p16.json)
+
+## Polling and peer configuration trials
+
+RIVET at 300 µs used a full server core during the depth-one workload. Frequencies of 100 and 300 µs on Dragonfly used its supported shard polling option. Its native io_uring backend ran on this kernel. [Individual samples and CPU](results/ryzen-7945hx/poll-1c1be25f-extended-p1.json)
+
+| Server and P1 configuration | Median SET/s | Median GET/s | p99 SET/GET (ms) |
+|---|---:|---:|---:|
+| RIVET 1c1be25f, 100 µs | 41,569 | 40,568 | 0.359 / 0.375 |
+| RIVET 1c1be25f, 300 µs | 42,328 | 42,724 | 0.287 / 0.279 |
+| Dragonfly io_uring, default | 32,141 | 33,361 | 0.407 / 0.383 |
+| Dragonfly io_uring, 100 µs | 33,195 | 31,815 | 0.415 / 0.407 |
+| Dragonfly io_uring, 300 µs | 31,521 | 35,587 | 0.447 / 0.447 |
+
+In a two-round calibration of depth-one peer settings, stock Valkey gave the highest median SET rate at 37,802/s. Dragonfly with epoll and 300 µs of shard polling gave the highest GET rate at 37,478/s. The supported 100 Hz setting for Redis and Valkey did not increase the highest observed throughput in that calibration. [Default and tuned peers](results/ryzen-7945hx/peer-tuning-p1.json)
+
+The long four-thread client calibration measured five million requests per command on each server. With one server core, Redis returned 1,249,375 SET/s and 1,427,348 GET/s. The single round gives a calibration point for the client timing resolution at depth 64. [Long client calibration](results/ryzen-7945hx/headroom-long-p64.json)
+
+## Incremental storage changes
+
+Four alternating pairs compared 63d5a463 with 0c7ae643 on one core with polling disabled. At depth 64, 63d5a463 reached 1,239,391 SET/s and 1,414,996 GET/s, improvements of 3.4% and 1.4%. At depth 16 it reached 482,864 and 581,399 requests/s, up 1.4% and 0.9%. [Depth 64](results/ryzen-7945hx/trial-63d5a463-p64.json) · [Depth 16](results/ryzen-7945hx/trial-63d5a463-p16.json)
+
+Three further rounds compared 357ffc8e with 63d5a463. The driver read eight randomly selected keys after each timed sample and checked the response sizes. At depth 64 with polling disabled, the new index returned 1,308,984 SET/s and 1,404,584 GET/s. At 300 µs the two builds reached nearly the same rates at depth 64, at 1,445,110/1,552,820 for 63d5a463 and 1,445,179/1,557,707 for 357ffc8e. At depth one with 300 µs, SET/GET changed from 43,357/42,998 to 42,800/42,748. [Depth 64](results/ryzen-7945hx/trial-357ffc8e-p64.json) · [Depth 1](results/ryzen-7945hx/trial-357ffc8e-p1.json)

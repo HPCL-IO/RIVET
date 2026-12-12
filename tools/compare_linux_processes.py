@@ -104,6 +104,35 @@ def probe(port, command):
             return stream.readline().strip()
 
 
+def verify_values(port, size):
+    def bulk(stream):
+        header = stream.readline()
+        if not header.startswith(b"$"):
+            raise ValueError(f"expected a bulk string, got {header!r}")
+        length = int(header[1:])
+        if length < 0:
+            raise ValueError("unexpected null value in the seeded database")
+        value = stream.read(length)
+        if len(value) != length or stream.read(2) != b"\r\n":
+            raise ValueError("incomplete bulk string")
+        return value
+
+    with socket.create_connection(("127.0.0.1", port), timeout=3) as sock:
+        with sock.makefile("rb") as stream:
+            for _ in range(8):
+                sock.sendall(b"*1\r\n$9\r\nRANDOMKEY\r\n")
+                key = bulk(stream)
+                sock.sendall(
+                    b"*2\r\n$3\r\nGET\r\n$"
+                    + str(len(key)).encode()
+                    + b"\r\n"
+                    + key
+                    + b"\r\n"
+                )
+                if len(bulk(stream)) != size:
+                    raise ValueError("GET returned the wrong benchmark value size")
+
+
 def current_host_cpu(cpus):
     result = {}
     with open("/proc/stat") as file:
@@ -124,7 +153,8 @@ def measure_one(args, label, base, command, reports):
         LC_ALL="C",
     )
     server_env = env | reports[label].get("environment", {})
-    if label in ("Redis", "Valkey"):
+    engine = reports[label].get("engine", label)
+    if engine in ("Redis", "Valkey"):
         command += [
             "--bind",
             "127.0.0.1",
@@ -135,7 +165,8 @@ def measure_one(args, label, base, command, reports):
             "--appendonly",
             "no",
         ]
-    elif reports[label].get("engine", label) == "Dragonfly":
+        command += reports[label].get("network_options", [])
+    elif engine == "Dragonfly":
         command += [
             "--proactor_threads=1",
             "--maxmemory=256mb",
@@ -221,10 +252,10 @@ def measure_one(args, label, base, command, reports):
                 cpus_prev = current_host_cpu(client_cpus | server_cpus)
                 load = os.getloadavg()[0]
                 start = time.monotonic()
-                if args.perf_events:
+                if args.perf_events or args.cache_events:
                     from linux_process_counters import ProcessCounters
 
-                    counter = ProcessCounters(proc.pid)
+                    counter = ProcessCounters(proc.pid, args.cache_events)
                 else:
                     counter = None
                 with counter or nullcontext():
@@ -266,6 +297,9 @@ def measure_one(args, label, base, command, reports):
                 )
                 sample[op] = record
             sample["server_affinity"] = capture_affinity(proc.pid)
+            if args.verify_values:
+                verify_values(port, args.value_bytes)
+                sample["verified_value_reads"] = 8
             if any(not set(mask) <= server_cpus for mask in sample["server_affinity"]):
                 raise RuntimeError(f"{label} escaped requested affinity")
             reports[label]["runs"].append(sample)
@@ -302,6 +336,8 @@ def main():
     ap.add_argument("--client-cpus", default="6")
     ap.add_argument("--memory-gib", default=8, type=int)
     ap.add_argument("--perf-events", action="store_true")
+    ap.add_argument("--cache-events", action="store_true")
+    ap.add_argument("--verify-values", action="store_true")
     ap.add_argument("--warmup-pipeline", type=int)
     ap.add_argument("--full-warmup", action="store_true")
     ap.add_argument("--rivet-poll-us", action="append", default=[], metavar="LABEL=US")
@@ -310,6 +346,10 @@ def main():
         action="append",
         default=[],
         metavar="LABEL=BACKEND,POLL_US",
+    )
+    ap.add_argument("--peer-hz", action="append", default=[], metavar="LABEL=ENGINE,HZ")
+    ap.add_argument(
+        "--peer-io-threads", action="append", default=[], metavar="LABEL=ENGINE,COUNT"
     )
     args = ap.parse_args()
     if (
@@ -371,6 +411,24 @@ def main():
         if backend == "epoll":
             opts.append("--force_epoll")
         dragonfly_options[label] = opts
+    peer_options = {}
+    for option, specs, maximum in (
+        ("--hz", args.peer_hz, 500),
+        ("--io-threads", args.peer_io_threads, 128),
+    ):
+        for spec in specs:
+            label, value = spec.split("=", 1)
+            engine, count = value.split(",", 1)
+            if (
+                label in config
+                or engine not in ("Redis", "Valkey")
+                or not 1 <= int(count) <= maximum
+            ):
+                ap.error(
+                    f"{option} requires a distinct label, Redis or Valkey, and a value from 1 to {maximum}"
+                )
+            config[label] = commands(base, *peers[engine])
+            peer_options[label] = (engine, [option, str(int(count))])
     if not config:
         ap.error("at least one server is required")
     args.warmup = max(args.warmup, args.keys * 12)
@@ -420,6 +478,9 @@ def main():
             data["servers"][label].update(
                 engine="Dragonfly", network_options=dragonfly_options[label]
             )
+        if label in peer_options:
+            engine, options = peer_options[label]
+            data["servers"][label].update(engine=engine, network_options=options)
     labels = list(config)
 
     def write():
