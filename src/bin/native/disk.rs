@@ -166,13 +166,12 @@ impl Directory {
         }
         let file = self.snapshot(id, store, ring)?;
         Ok(Journal {
-            file,
+            file: Some(file),
             dir: self.clone(),
             id,
             epoch: store.epoch().clone(),
             ring,
             tail: 0,
-            failed: false,
         })
     }
 
@@ -200,6 +199,7 @@ impl Directory {
         file.seek(SeekFrom::Start(end))?;
         let mut tail = end - start;
         if ring != previous_ring {
+            drop(file);
             store.set_history_capacity(ring);
             file = self.snapshot(id, &store, ring)?;
             tail = 0;
@@ -208,26 +208,24 @@ impl Directory {
         Ok((
             store,
             Journal {
-                file,
+                file: Some(file),
                 dir: self.clone(),
                 id,
                 epoch,
                 ring,
                 tail,
-                failed: false,
             },
         ))
     }
 }
 
 pub struct Journal {
-    file: File,
+    file: Option<File>,
     dir: Arc<Directory>,
     id: u16,
     epoch: Bytes,
     ring: NonZeroUsize,
     tail: u64,
-    failed: bool,
 }
 
 impl Journal {
@@ -237,7 +235,7 @@ impl Journal {
         request: &Request,
     ) -> io::Result<Result<Vec<Outcome>, rivet_kv::kernel::Failure>> {
         use rivet_kv::kernel::Failure;
-        if self.failed {
+        if self.file.is_none() {
             return Ok(Err(Failure::global(Fault::Unavailable)));
         }
         let Command::Batch { epoch, items } = &request.command else {
@@ -247,16 +245,11 @@ impl Journal {
             return Ok(store.execute(epoch, items));
         }
         if self.tail >= self.dir.threshold {
-            match self.dir.snapshot(self.id, store, self.ring) {
-                Ok(file) => {
-                    self.file = file;
-                    self.tail = 0;
-                }
-                Err(e) => {
-                    self.failed = true;
-                    return Err(e);
-                }
-            }
+            // Windows cannot replace an open destination. The directory lock
+            // stays held. A failed replacement leaves this journal unavailable.
+            self.file = None;
+            self.file = Some(self.dir.snapshot(self.id, store, self.ring)?);
+            self.tail = 0;
         }
         let mut error = None;
         let result = store.execute_with_commit(epoch, items, |before, after| {
@@ -266,7 +259,7 @@ impl Journal {
             })
         });
         if let Some(e) = error {
-            self.failed = true;
+            self.file = None;
             return Err(e);
         }
         Ok(result)
@@ -286,11 +279,15 @@ impl Journal {
         let head_hash = digest.clone().finish();
         digest.update(&payload);
         let trailer = digest.finish();
-        self.file.write_all(&header)?;
-        self.file.write_all(head_hash.as_ref())?;
-        self.file.write_all(&payload)?;
-        self.file.write_all(trailer.as_ref())?;
-        self.file.sync_all()?;
+        let file = self
+            .file
+            .as_mut()
+            .ok_or_else(|| io::Error::other("journal closed"))?;
+        file.write_all(&header)?;
+        file.write_all(head_hash.as_ref())?;
+        file.write_all(&payload)?;
+        file.write_all(trailer.as_ref())?;
+        file.sync_all()?;
         self.tail += (HEADER + 2 * HASH + payload.len()) as u64;
         Ok(())
     }
