@@ -783,7 +783,10 @@ impl Engine {
     }
     fn queue_oom(&self, session: &Session) -> bool {
         let (max, policy) = self.admin.memory_limit();
-        max > 0
+        // MULTI ROLLBACK checks the staged database atomically at EXEC.
+        // Earlier commands in the batch may free space for later writes.
+        !session.rollback
+            && max > 0
             && policy == "noeviction"
             && self
                 .live_bytes()
