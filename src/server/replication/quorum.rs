@@ -52,6 +52,15 @@ impl Engine {
                 }
                 Ok(Reply::ok())
             }
+            [cmd, image]
+                if cmd.eq_ignore_ascii_case(b"VIEW") && image.len() as u64 <= IMAGE_LIMIT =>
+            {
+                let (value, _): (Object, Option<i64>) = persist::codec()
+                    .with_limit(IMAGE_LIMIT)
+                    .deserialize(image)
+                    .map_err(io::Error::other)?;
+                Ok(value.reply())
+            }
             [cmd, db, mode, frame] if cmd.eq_ignore_ascii_case(b"PLAN") => {
                 self.prepare(database(db)?, mode, frame)
             }
