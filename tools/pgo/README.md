@@ -28,6 +28,16 @@ Set `RIVET_PGO_CACHE` to choose the parent directory for the Cargo targets. The 
 
 For container builds, set `RIVET_PGO_TARGET_MOUNT` to a fixed absolute path on a fresh disposable target volume for each stage. A private copy or overlay of the standard static build cache at that path reuses dependencies. `CARGO_NET_OFFLINE=true` works with a populated registry. `LLVM_PROFDATA` selects a matching merger installed outside rustup. A fixed `RUSTC_WORKSPACE_WRAPPER` path may point to a copy of the supplied `rustc.sh` in an isolated release builder.
 
+## Frozen RC3 profile
+
+RC3 uses product revision `deee0a3e` and the same compiler and training corpus as RC2. The training run verified 129,600 responses over RESP2, RESP3 and RVT/1 and recorded 18,729 functions and 213,491 counter blocks. To reproduce the release binary, substitute this profile in the profile-use recipe below. [Command counts](profiles/deee0a3e/training.json) · [Compressed compiler profile](profiles/deee0a3e/training.profdata.xz)
+
+```sh
+work=$(mktemp -d)
+xz -dc tools/pgo/profiles/deee0a3e/training.profdata.xz > "$work/training.profdata"
+(cd "$work" && echo 'a7aa61792a6b87668f1c41d9ab20d368fe46c541540bacbe26d0e4e7e5be086f  training.profdata' | sha256sum -c -)
+```
+
 ## Frozen Linux release profile
 
 The 0.3.0-rc.2 Linux server uses application source `2d200d0df980135115d359fa52bd1428d17e40a6` and the profile under [profiles/2d200d0](profiles/2d200d0/). The archive expands to 5,522,368 bytes. Its 18,442 function records cover 210,770 counter blocks. [training.json](profiles/2d200d0/training.json) records the command counts for each protocol.

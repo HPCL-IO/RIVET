@@ -1,0 +1,53 @@
+{
+  "RESP2": {
+    "GET": 10372,
+    "HSET": 3910,
+    "INCR": 2097,
+    "SET": 9474,
+    "ZADD": 1764,
+    "MGET": 2186,
+    "HGET": 4321,
+    "LPOP": 1324,
+    "DEL": 886,
+    "EXISTS": 2190,
+    "EVAL": 418,
+    "LPUSH": 1243,
+    "TTL": 900,
+    "ZRANGE": 1678,
+    "PING": 437
+  },
+  "RESP3": {
+    "GET": 10372,
+    "HSET": 3910,
+    "INCR": 2097,
+    "SET": 9474,
+    "ZADD": 1764,
+    "MGET": 2186,
+    "HGET": 4321,
+    "LPOP": 1324,
+    "DEL": 886,
+    "EXISTS": 2190,
+    "EVAL": 418,
+    "LPUSH": 1243,
+    "TTL": 900,
+    "ZRANGE": 1678,
+    "PING": 437
+  },
+  "RVT": {
+    "GET": 10372,
+    "HSET": 3910,
+    "INCR": 2097,
+    "SET": 9474,
+    "ZADD": 1764,
+    "MGET": 2186,
+    "HGET": 4321,
+    "LPOP": 1324,
+    "DEL": 886,
+    "EXISTS": 2190,
+    "EVAL": 418,
+    "LPUSH": 1243,
+    "TTL": 900,
+    "ZRANGE": 1678,
+    "PING": 437
+  }
+}

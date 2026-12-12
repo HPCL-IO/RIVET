@@ -4,7 +4,7 @@ This Linux diagnostic measures one completed request at a time over one TCP conn
 
 ## Workload and host
 
-One server and one client ran on separate guest cores of an Intel Core i9-10900KF Windows/WSL2 host with Linux 6.18.58.1-microsoft-standard-WSL2. The loopback interfaces stayed inside a private container network namespace. Guest CPU 4 ran the server and CPU 6 ran the client. Their thread-sibling sets were 4â€“5 and 6â€“7. Every process inherited its CPU affinity, including helper threads. RIVET used one Tokio thread. Dragonfly used one proactor thread. Redis and Valkey disabled persistence. The table records aggregate process CPU as a percentage of one core. Short intervals and kernel tick rounding can produce values slightly above 100%.
+One server and one client ran on separate guest cores of an Intel Core i9-10900KF Windows/WSL2 host with Linux 6.18.58.1-microsoft-standard-WSL2. The loopback interfaces stayed inside a private container network namespace. Guest CPU 4 ran the server and CPU 6 ran the client. Their thread-sibling sets were 4–5 and 6–7. Every process inherited its CPU affinity, including helper threads. RIVET used one Tokio thread. Dragonfly used one proactor thread. Redis and Valkey disabled persistence. The table records aggregate process CPU as a percentage of one core. Short intervals and kernel tick rounding can produce values slightly above 100%.
 
 Every sample prepared all 1,024 keys, warmed up for 3,000 commands and timed 40,000 commands. The client precomputed binary 64-byte values. Every SET changed its value, including repeated writes to the same key. Every GET compared all returned bytes. Each sample subsequently read and checked all 1,024 final values. Connection setup, preparation, warmup and final verification happened outside the timed interval. The client kept one request in flight and measured p99 from the send through the checked reply. The standard responses use three runs. The interleaved dedicated-core comparison uses five. Server order rotated and client mode order alternated between rounds.
 
@@ -12,9 +12,9 @@ The RIVET executable came from 63d5a4631b90a43a388c21e17656e834970683eb with SHA
 
 ## Standard servers
 
-The first four rows use each server's default polling window, with Dragonfly explicitly on epoll. The RIVET/poll row enabled a 300 Âµs post-I/O server polling window. Rates are replies per second. CPU pairs list the server followed by the client.
+The first four rows use each server's default polling window, with Dragonfly explicitly on epoll. The RIVET/poll row enabled a 300 µs post-I/O server polling window. Rates are replies per second. CPU pairs list the server followed by the client.
 
-| Server | Command | Blocking rate | p99 Âµs | CPU % | 75 Âµs client poll rate | p99 Âµs | CPU % |
+| Server | Command | Blocking rate | p99 µs | CPU % | 75 µs client poll rate | p99 µs | CPU % |
 |---|---|---:|---:|---:|---:|---:|---:|
 | RIVET | SET | 13,581 | 130.4 | 53/44 | 36,917 | 70.2 | 57/98 |
 | RIVET | GET | 13,717 | 144.3 | 53/44 | 32,554 | 75.9 | 53/92 |
@@ -29,9 +29,9 @@ The first four rows use each server's default polling window, with Dragonfly exp
 
 ## Dedicated-core control
 
-Every row used the same client with a 75 Âµs polling limit. RIVET/poll enabled `RIVET_NETWORK_POLL_US=300`. The Dragonfly polling rows passed `--shard_thread_busy_polling_usec=300`. The harness checked the live process for an epoll or io_uring descriptor. Both mechanisms were available with the same container security configuration across all servers. The five-round repeat isolated one command per server visit and timed 20,000 commands per sample. Before and after each sample, an independent process on each selected CPU measured CPU time divided by wall time over 40 ms of computation. All 50 samples are included. In 48, all four availability measurements reached at least 90%. Rates, CPU and p99 are independent sample medians. [Interleaved samples, CPU availability and observed I/O drivers](../results/p1-client-wsl-paired-63d5a46.json).
+Every row used the same client with a 75 µs polling limit. RIVET/poll enabled `RIVET_NETWORK_POLL_US=300`. The Dragonfly polling rows passed `--shard_thread_busy_polling_usec=300`. The harness checked the live process for an epoll or io_uring descriptor. Both mechanisms were available with the same container security configuration across all servers. The five-round repeat isolated one command per server visit and timed 20,000 commands per sample. Before and after each sample, an independent process on each selected CPU measured CPU time divided by wall time over 40 ms of computation. All 50 samples are included. In 48, all four availability measurements reached at least 90%. Rates, CPU and p99 are independent sample medians. [Interleaved samples, CPU availability and observed I/O drivers](../results/p1-client-wsl-paired-63d5a46.json).
 
-| Server and event loop | Server poll Âµs | SET/s | p99 Âµs | CPU % | GET/s | p99 Âµs | CPU % |
+| Server and event loop | Server poll µs | SET/s | p99 µs | CPU % | GET/s | p99 µs | CPU % |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | RIVET | 300 | 134,099 | 23.1 | 97/99 | 125,827 | 24.3 | 96/99 |
 | Dragonfly epoll | 0 | 77,591 | 58.2 | 85/99 | 72,176 | 61.9 | 81/99 |
