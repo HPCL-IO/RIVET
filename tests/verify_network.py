@@ -8,6 +8,7 @@ from pathlib import Path
 import secrets
 import socket
 import subprocess
+import sys
 import tempfile
 import time
 import urllib.request
@@ -49,7 +50,11 @@ def process(exe, args, env, logfile):
             raise
         finally:
             if proc.poll() is None:
-                proc.terminate()
+                if os.name == "nt" and Path(exe).resolve() == Path(sys.executable).resolve():
+                    subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"],
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=15)
+                if proc.poll() is None:
+                    proc.terminate()
             try:
                 proc.wait(5)
             except subprocess.TimeoutExpired:
