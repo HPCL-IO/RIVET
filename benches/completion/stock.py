@@ -59,18 +59,40 @@ def check_state(port, keys, expected, marker=None):
     return wrote
 
 
+def command(args, port, op, keys, size, count, depth, connections):
+    return [args.benchmark, "-h", "127.0.0.1", "-p", str(port), "-c", str(connections),
+            "-r", str(keys), "-d", str(size), "-n", str(count), "-P", str(depth),
+            "-t", op.lower(), "--csv"]
+
+
+def client_row(output, op):
+    rows = list(csv.DictReader(io.StringIO(output)))
+    if len(rows) != 1 or rows[0].pop("test") != op:
+        raise RuntimeError(f"Unexpected client output {output!r}")
+    return {k: float(v) for k, v in rows[0].items()}
+
+
 def bench(args, port, op, keys, size, count, depth):
     affinity = ",".join(str(cpu) for cpu in args.client_cpus)
-    cmd = ["taskset", "-c", affinity, args.benchmark, "-h", "127.0.0.1", "-p",
-           str(port), "-c", str(args.connections), "-r", str(keys), "-d", str(size), "-n", str(count),
-           "-P", str(depth), "-t", op.lower(), "--csv"]
+    cmd = ["taskset", "-c", affinity, *command(args, port, op, keys, size, count, depth, args.connections)]
     if args.client_threads > 1:
         cmd += ["--threads", str(args.client_threads)]
     run = subprocess.run(cmd, capture_output=True, text=True, check=True, timeout=180)
-    rows = list(csv.DictReader(io.StringIO(run.stdout)))
-    if len(rows) != 1 or rows[0].pop("test") != op:
-        raise RuntimeError(f"Unexpected client output {run.stdout!r}")
-    return {k: float(v) for k, v in rows[0].items()}
+    return client_row(run.stdout, op)
+
+
+def parallel_bench(args, port, op, keys, size, count, depth, rnd):
+    from parallel_load import run_clients
+    cpus = args.client_cpus
+    each, connections = count // len(cpus), args.connections // len(cpus)
+    cmd = command(args, port, op, keys, size, each, depth, connections)
+    rows, duration = run_clients(cmd, cpus, 12341 + rnd * 256)
+    for row in rows:
+        row["commands"] = each
+        row.update(client_row(row.pop("stdout"), op))
+    p99 = [row["p99_latency_ms"] for row in rows]
+    return {"rps": count * 1e9 / duration, "parallel_wall_ns": duration,
+            "min_client_p99_ms": min(p99), "max_client_p99_ms": max(p99), "clients": rows}
 
 
 def reference_value(args, port, size):
@@ -127,7 +149,10 @@ def measure(args, label, paths, depth, rnd, size, keys, count):
             event_counter = None if args.no_hardware_counters else monitor
             with event_counter or nullcontext():
                 start = time.monotonic()
-                row = bench(args, port, op, keys, size, count, depth)
+                if getattr(args, "independent_clients", False):
+                    row = parallel_bench(args, port, op, keys, size, count, depth, rnd)
+                else:
+                    row = bench(args, port, op, keys, size, count, depth)
                 elapsed = time.monotonic() - start
             usage = resource.getrusage(resource.RUSAGE_CHILDREN)
             consumed = [x - y for x, y in zip(process_cpu(child.pid), cpu)]
@@ -176,6 +201,8 @@ def main():
     parser.add_argument("--client-cpu", type=int, required=True)
     parser.add_argument("--client-cpus", help="comma-separated cores for the stock load client")
     parser.add_argument("--client-threads", type=int, default=1)
+    parser.add_argument("--independent-clients", action="store_true",
+                        help="start one synchronized single-threaded process per client CPU")
     parser.add_argument("--depths", type=int, choices=(1, 16, 64), nargs="+")
     parser.add_argument("--ceiling-peer", choices=("Dragonfly/epoll300", "Redis/100"),
                         default="Dragonfly/epoll300")
@@ -218,6 +245,12 @@ def main():
         parser.error("Each load thread needs a client CPU and a connection")
     if args.client_threads > 1 and args.connections % args.client_threads:
         parser.error("Connections must divide evenly across the load threads")
+    if args.independent_clients:
+        if args.client_threads != 1 or len(args.client_cpus) < 2 or args.connections % len(args.client_cpus):
+            parser.error("Independent processes require one thread each and evenly divided connections")
+        for depth, count in ((1, args.p1_requests), (16, args.p16_requests), (64, args.p64_requests)):
+            if (not args.depths or depth in args.depths) and (count < 1 or count % (depth * len(args.client_cpus))):
+                parser.error("Each independent process must have a positive whole number of batches")
     if args.depths and len(set(args.depths)) != len(args.depths):
         parser.error("Pipeline depths must be unique")
     if args.memory_gib is not None:
@@ -247,6 +280,10 @@ def main():
     if args.client_threads != 1 or len(args.client_cpus) != 1:
         data["client_threads"] = args.client_threads
         data["client_cpus"] = args.client_cpus
+    if args.independent_clients:
+        data["independent_clients"] = len(args.client_cpus)
+        data["connections"] = args.connections
+        data["interval"] = "start barrier release through last process exit"
     if args.binary_file:
         data["elf_sha256"] = {}
         for item in args.binary_file:
