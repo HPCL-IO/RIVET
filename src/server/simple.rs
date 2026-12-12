@@ -72,7 +72,7 @@ impl SimpleStrings<'_> {
         }
         let start = Instant::now();
         let (now, seconds) = self.command_clock(start);
-        let value = self.engine.dbs[self.session.db].get_heap_string(key, now)?;
+        let value = self.engine.dbs[self.session.db].get_heap_string(key, now, || start)?;
         let finished =
             self.engine
                 .admin
@@ -88,7 +88,7 @@ impl SimpleStrings<'_> {
         let start = Instant::now();
         let (now, seconds) = self.command_clock(start);
         let reply = self.engine.dbs[self.session.db]
-            .run(Op::Set, args, now)
+            .set_plain(args, now, Some(start))
             .unwrap_or_else(Reply::error);
         let finished = self.engine.admin.finish_simple(
             self.session,

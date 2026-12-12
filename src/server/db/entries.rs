@@ -1,9 +1,13 @@
 use super::Object;
-use crate::{Entry, server::memory::Access};
+use crate::{
+    Entry,
+    server::memory::{Access, Observation},
+};
 use bytes::Bytes;
 use hashbrown::{HashTable, hash_table};
 use imbl::Vector;
 use parking_lot::Mutex;
+use std::time::Instant;
 use std::{
     hash::{BuildHasher, Hasher, RandomState},
     ops::Index,
@@ -25,10 +29,10 @@ impl Row {
         hash: u64,
         value: Entry<Object>,
         mut access: Option<Access>,
-        sequence: Option<u64>,
+        observation: Option<Observation>,
     ) -> Self {
-        if let Some(n) = sequence {
-            Access::observe(&mut access, n);
+        if let Some(observation) = observation {
+            observation.apply(&mut access);
         }
         Self {
             hash,
@@ -146,6 +150,7 @@ impl Entries {
         value: &Bytes,
         revision: u64,
         sequence: u64,
+        clock: impl FnOnce() -> Instant,
     ) -> bool {
         let hash = self.hash(key);
         match self.occupied_or_vacant(key, hash) {
@@ -157,9 +162,11 @@ impl Entries {
                 };
                 *stored = value.clone();
                 row.value.revision = revision;
-                Access::observe(row.access.get_mut(), sequence);
+                Access::observe(row.access.get_mut(), sequence, clock);
             }
             hash_table::Entry::Vacant(entry) => {
+                let mut access = None;
+                Access::observe(&mut access, sequence, clock);
                 entry.insert(Row::new(
                     key,
                     hash,
@@ -167,8 +174,8 @@ impl Entries {
                         revision,
                         value: Object::string(value.clone()),
                     },
+                    access,
                     None,
-                    Some(sequence),
                 ));
                 self.added();
             }
@@ -181,18 +188,18 @@ impl Entries {
         hash: u64,
         value: Entry<Object>,
         prior: Option<Access>,
-        sequence: Option<u64>,
+        observation: Option<Observation>,
     ) {
         match self.occupied_or_vacant(key, hash) {
             hash_table::Entry::Occupied(mut entry) => {
                 let row = entry.get_mut();
                 row.value = value;
-                if let Some(n) = sequence {
-                    Access::observe(row.access.get_mut(), n);
+                if let Some(observation) = observation {
+                    observation.apply(row.access.get_mut());
                 }
             }
             hash_table::Entry::Vacant(entry) => {
-                entry.insert(Row::new(key, hash, value, prior, sequence));
+                entry.insert(Row::new(key, hash, value, prior, observation));
                 self.added();
             }
         }

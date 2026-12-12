@@ -1,4 +1,5 @@
 use super::wire::{Op, Reply};
+use std::time::Instant;
 mod bitmap;
 pub(in crate::server) mod cdc;
 mod compact;
@@ -123,7 +124,7 @@ pub(super) struct Db {
     feed: Option<cdc::History>,
     pub(in crate::server) private_floor: u64,
     pub(super) sequence: u64,
-    pub(super) observing: bool,
+    pub(super) observation: Option<super::memory::Observation>,
     pub(super) memory_bytes: Option<u64>,
     pub data: State<Bytes, Object, entries::Entries>,
     pub deadlines: Fields<Bytes, i64>,
@@ -261,7 +262,7 @@ impl Db {
                 revision: 0,
             },
             sequence: 0,
-            observing: false,
+            observation: None,
             memory_bytes: None,
             deadlines: Fields::new(),
             due: BTreeSet::new(),
@@ -402,7 +403,7 @@ impl Db {
             hash,
             crate::Entry { revision, value: v },
             prior,
-            self.observing.then_some(self.sequence),
+            self.observation,
         );
     }
     fn update(&mut self, k: &Bytes, v: Object) {
@@ -542,10 +543,15 @@ impl Db {
         !self.deadlines.is_empty() || !self.field_due.is_empty()
     }
     pub(super) fn get_borrowed(&mut self, key: &[u8], now: i64) -> Option<Reply> {
-        self.get_heap_string(key, now)
+        self.get_heap_string(key, now, Instant::now)
             .map(|value| value.map_or(Reply::Null, |bytes| Reply::Bulk(bytes.clone())))
     }
-    pub(super) fn get_heap_string(&mut self, key: &[u8], now: i64) -> Option<Option<&Bytes>> {
+    pub(super) fn get_heap_string(
+        &mut self,
+        key: &[u8],
+        now: i64,
+        clock: impl FnOnce() -> Instant,
+    ) -> Option<Option<&Bytes>> {
         if self.transaction.is_some()
             || self.script_reads.is_some()
             || self.key_events.is_some()
@@ -558,7 +564,7 @@ impl Db {
             let Object::String(super::tier::Blob::Heap(value)) = &entry.value else {
                 return None;
             };
-            super::memory::Access::observe(&mut access.lock(), next);
+            super::memory::Access::observe(&mut access.lock(), next, clock);
             Some(value)
         } else {
             None
@@ -566,7 +572,12 @@ impl Db {
         self.sequence = next;
         Some(result)
     }
-    fn set_heap_string(&mut self, key: &Bytes, value: &Bytes) -> bool {
+    fn set_heap_string(
+        &mut self,
+        key: &Bytes,
+        value: &Bytes,
+        clock: impl FnOnce() -> Instant,
+    ) -> bool {
         if self.tier.is_some()
             || self.transaction.is_some()
             || self.journal_keys.is_some()
@@ -587,7 +598,7 @@ impl Db {
         if !self
             .data
             .entries
-            .set_heap_string(key, value, revision, sequence)
+            .set_heap_string(key, value, revision, sequence, clock)
         {
             return false;
         }
@@ -600,12 +611,24 @@ impl Db {
         self.sequence = sequence;
         true
     }
+    pub(super) fn set_plain(
+        &mut self,
+        args: &[Bytes; 2],
+        now: i64,
+        started: Option<Instant>,
+    ) -> Result<Reply> {
+        if self.set_heap_string(&args[0], &args[1], || started.unwrap_or_else(Instant::now)) {
+            Ok(Reply::ok())
+        } else {
+            self.run_general(Op::Set, args, now, started)
+        }
+    }
     pub fn run(&mut self, op: Op, a: &[Bytes], now: i64) -> Result<Reply> {
         use Op::*;
-        if let (Set, [key, value]) = (op, a)
-            && self.set_heap_string(key, value)
+        if op == Set
+            && let Ok(args) = a.try_into()
         {
-            return Ok(Reply::ok());
+            return self.set_plain(args, now, None);
         }
         if op == Get
             && let [key] = a
@@ -613,19 +636,33 @@ impl Db {
         {
             return Ok(reply);
         }
+        self.run_general(op, a, now, None)
+    }
+    fn run_general(
+        &mut self,
+        op: Op,
+        a: &[Bytes],
+        now: i64,
+        started: Option<Instant>,
+    ) -> Result<Reply> {
+        use Op::*;
         if matches!(op, Memory | ObjectInfo | Rvhotkeys | Rvbigkeys) {
             return self.inspect_memory(op, a, now);
         }
         self.sequence = self.sequence.wrapping_add(1);
-        self.observing = !matches!(
+        self.observation = (!matches!(
             op,
             Rvchanges | Rvsnapshot | Scan | Keys | Dbsize | Flushdb | Rvrev
-        );
+        ))
+        .then_some(super::memory::Observation {
+            sequence: self.sequence,
+            started,
+        });
         let previous = self.notice_cause;
         self.notice_cause = super::notifications::Cause::Command(op);
         let result = self.run_inner(op, a, now);
         self.notice_cause = previous;
-        self.observing = false;
+        self.observation = None;
         result
     }
     fn run_inner(&mut self, op: Op, a: &[Bytes], now: i64) -> Result<Reply> {

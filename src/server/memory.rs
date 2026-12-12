@@ -25,26 +25,39 @@ pub(super) struct Access {
 }
 
 impl Access {
-    fn new(sequence: u64) -> Self {
-        Self {
-            count: 1,
-            seen: sequence,
-            last: Instant::now(),
-        }
-    }
-
-    fn hit(&mut self, sequence: u64) {
-        self.count = self.count.saturating_add(1);
-        self.seen = sequence;
-        self.last = Instant::now();
-    }
-
-    pub(in crate::server) fn observe(slot: &mut Option<Self>, sequence: u64) {
+    pub(in crate::server) fn observe(
+        slot: &mut Option<Self>,
+        sequence: u64,
+        clock: impl FnOnce() -> Instant,
+    ) {
         match slot {
-            Some(access) if access.seen != sequence => access.hit(sequence),
-            None => *slot = Some(Self::new(sequence)),
+            Some(access) if access.seen != sequence => {
+                access.count = access.count.saturating_add(1);
+                access.seen = sequence;
+                access.last = clock();
+            }
+            None => {
+                *slot = Some(Self {
+                    count: 1,
+                    seen: sequence,
+                    last: clock(),
+                })
+            }
             _ => {}
         }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(in crate::server) struct Observation {
+    pub sequence: u64,
+    pub started: Option<Instant>,
+}
+impl Observation {
+    pub fn apply(self, slot: &mut Option<Access>) {
+        Access::observe(slot, self.sequence, || {
+            self.started.unwrap_or_else(Instant::now)
+        });
     }
 }
 
@@ -84,10 +97,10 @@ pub(super) fn size_limit(value: &[u8]) -> Result<u64, &'static str> {
 
 impl Db {
     pub(super) fn record_access(&mut self, key: &Bytes) {
-        if self.observing
+        if let Some(observation) = self.observation
             && let Some((_, access)) = self.data.entries.get_with_access(key)
         {
-            Access::observe(&mut access.lock(), self.sequence);
+            observation.apply(&mut access.lock());
         }
     }
 
@@ -291,5 +304,44 @@ impl Engine {
             db.end_transaction(result.is_ok());
         }
         result.map_or_else(Reply::error, |_| reply)
+    }
+}
+
+#[cfg(test)]
+mod access_tests {
+    use super::*;
+    use std::time::Duration;
+
+    #[test]
+    fn plain_string_access_uses_the_supplied_monotonic_time() {
+        let mut db = Db::new(4, "epoch".into());
+        let args = [Bytes::from_static(b"key"), Bytes::from_static(b"value")];
+        let first = Instant::now() - Duration::from_secs(5);
+        assert!(db.set_plain(&args, 1, Some(first)).is_ok());
+        assert_eq!(db.data.entries.access(&args[0]).unwrap().last, first);
+        let second = first + Duration::from_secs(1);
+        assert_eq!(
+            db.get_heap_string(&args[0], 2, || second),
+            Some(Some(&args[1]))
+        );
+        let access = db.data.entries.access(&args[0]).unwrap();
+        assert_eq!((access.count, access.last), (2, second));
+        assert_eq!(
+            db.get_heap_string(b"missing", 3, || panic!("unexpected clock read")),
+            Some(None)
+        );
+        let third = second + Duration::from_secs(1);
+        db.set_plain(&args, 4, Some(third)).unwrap();
+        let access = db.data.entries.access(&args[0]).unwrap();
+        assert_eq!((access.count, access.last), (3, third));
+        db.store(
+            &args[0],
+            crate::server::db::Object::string(args[1].clone()),
+            Some(100),
+        );
+        let fourth = third + Duration::from_secs(1);
+        db.set_plain(&args, 5, Some(fourth)).unwrap();
+        let access = db.data.entries.access(&args[0]).unwrap();
+        assert_eq!((access.count, access.last), (4, fourth));
     }
 }

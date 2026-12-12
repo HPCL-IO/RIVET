@@ -180,12 +180,15 @@ fn borrowed_heap_value_shares_the_stored_bytes_and_records_one_read() {
     let mut db = Db::new(8, "epoch".into());
     let key = Bytes::from_static(b"key");
     let value = Bytes::from(vec![19; 65536]);
-    assert!(db.set_heap_string(&key, &value));
+    assert!(db.set_heap_string(&key, &value, Instant::now));
     assert_eq!(
-        db.get_heap_string(&key, 2).unwrap().unwrap().as_ptr(),
+        db.get_heap_string(&key, 2, Instant::now)
+            .unwrap()
+            .unwrap()
+            .as_ptr(),
         value.as_ptr()
     );
-    assert_eq!(db.get_heap_string(b"missing", 3), Some(None));
+    assert_eq!(db.get_heap_string(b"missing", 3, Instant::now), Some(None));
     assert_eq!(
         call(&mut db, Op::ObjectInfo, &["FREQ", "key"], 4),
         Reply::Int(2)
