@@ -1,0 +1,60 @@
+{
+  "rivet_revision": "9429519a6038ce59ecf7a45f3c6157526784abb0",
+  "windows_test_server_sha256": "ae637ca7f1249edcc87496a0b3306d8587b4c0d2beaac18faf72cc5483705259",
+  "unit": "reply comparisons",
+  "redis_versions": [
+    "8.0.4",
+    "8.10.5"
+  ],
+  "families": {
+    "data": [
+      3095,
+      3095
+    ],
+    "sorted": [
+      1618,
+      1634
+    ],
+    "streams": [
+      102,
+      140
+    ],
+    "field_expiry": [
+      932,
+      932
+    ],
+    "json": [
+      464,
+      468
+    ],
+    "series": [
+      592,
+      604
+    ],
+    "probabilistic": [
+      2056,
+      2056
+    ],
+    "vectors": [
+      576,
+      588
+    ],
+    "search": [
+      188,
+      188
+    ]
+  },
+  "sorted_encoding_separate": [
+    44,
+    44
+  ],
+  "vector_nearest_neighbors": {
+    "matches": 238,
+    "total": 240,
+    "reference_runs": 2
+  },
+  "totals": [
+    9623,
+    9705
+  ]
+}

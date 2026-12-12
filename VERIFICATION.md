@@ -2,6 +2,8 @@
 
 ## Official Redis functional tests
 
+On optimized revision `9429519`, the stock Redis 8.0.4 Tcl runner produced **582 matches out of 2,288 reference passes (25.44%)** in 93 units. The same runner, fixture selection and 120-second timeout were used for both candidates. [Optimized per-unit results](tests/results/redis-8.0.4-9429519.json)
+
 The Redis 8.0.4 Tcl runner recorded **581 matching passes out of 2,287 reference passes (25.40%)** on RIVET revision `9a6b625`. The run included 93 of the 96 units in the upstream default suite. Each unit ran against a fresh stock Redis process and a fresh RIVET process. The comparison counted passing assertions with the same test name in the same unit on both servers. An early fixture failure on RIVET contributed zero for subsequent reference passes. [Per-unit results](tests/results/redis-8.0.4-9a6b625.json)
 
 The upstream runner's external-server mode executed reference assertions in 39 units. The other 54 produced no reference passes, including all 13 cluster units. The stock `unit/type/set` fixture required a managed child PID after 107 passing assertions. One stock assertion in `integration/redis-cli` failed and was excluded from the denominator. The sorted-set unit matched 222 of 324 reference passes before RIVET rejected a replication configuration parameter. The three omitted units were `unit/violations`, `integration/corrupt-dump` and `integration/corrupt-dump-fuzzer`. Upstream maintains its module API and Sentinel test runners separately. The percentage describes the observed reference assertions in this run. The cluster-client, Sentinel, replication and module comparisons in this repository exercise separate fixtures.
@@ -22,6 +24,8 @@ python tests/upstream_matrix.py --server /path/to/rivet-server \
 ```
 
 ## Workload comparisons
+
+The instrumented Linux profile at `9429519` recorded 5,415 instructions per SET and 3,904 per GET, down from 13,374 and 7,700 at `9b640a6`. Both profiles used the production executable's machine code with matching text-section hashes. These instruction counts cover the measured server work. [Callgrind data and reproduction](benches/PROFILING.md)
 
 The packaged static Linux server ran on WSL2 with the server pinned to CPU 0 and the Redis benchmark client pinned to CPU 1. Each of three runs issued one million requests per operation using eight connections, a pipeline depth of 16, 1,024 warm keys and 64-byte values. The table gives the median requests per second. The report records individual latencies, image identifiers and the SHA-256 of the measured executable. [Release candidate measurements](benches/results/resp-9a6b625.json) · [Reproduction instructions](SERVER.md#standalone-server-comparison)
 
@@ -45,7 +49,7 @@ The repeated run on revision `e579006` measured the following median requests pe
 
 ## Redis command comparisons
 
-On release candidate revision `9a6b625`, nine data suites matched 9,623 replies against Redis 8.0.4 and 9,705 against Redis 8.10.5. The two runs included collections, streams, hash-field expiration, JSON, time series, probabilistic types, vector sets and indexed search. A separate 44 comparisons on each version covered sorted-set encoding thresholds, rollback, replication and configuration recovery. The HNSW fixture returned 238 of the 240 exact nearest neighbors on both runs. [Counts by family](tests/results/data-9a6b625.json)
+On optimized revision `9429519`, nine data suites matched 9,623 replies against Redis 8.0.4 and 9,705 against Redis 8.10.5. The two runs included collections, streams, hash-field expiration, JSON, time series, probabilistic types, vector sets and indexed search. A separate 44 comparisons on each version covered sorted-set encoding thresholds, rollback, replication and configuration recovery. The HNSW fixture returned 238 of the 240 exact nearest neighbors on both runs. [Counts by family](tests/results/data-9429519.json) · [Previous candidate](tests/results/data-9a6b625.json)
 
 ## Forkless snapshot memory
 
