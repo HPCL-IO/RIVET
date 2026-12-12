@@ -166,6 +166,11 @@ pub(super) fn categories(name: &str) -> &'static [&'static str] {
         "rvelemrev" => &["keyspace", "read", "slow"],
         "rvelemsnapshot" => &["keyspace", "read", "slow"],
         "rvhotkeys" => &["keyspace", "read", "slow"],
+        "rvwasm" | "rvwasm|load" | "rvwasm|delete" | "rvwasm|list" => {
+            &["admin", "scripting", "slow"]
+        }
+        "rvwcall" => &["scripting", "slow", "write"],
+        "rvwcall_ro" => &["read", "scripting", "slow"],
         "rvbigkeys" => &["keyspace", "read", "slow"],
         _ => &[],
     }
@@ -265,14 +270,16 @@ pub(super) fn specs(name: &str) -> &'static [(Begin, Find, Access)] {
             (Index(1), Range(0, 1, 0), Both),
             (Index(2), Range(0, 1, 0), Write),
         ],
-        "blmpop" | "bzmpop" | "eval" | "evalsha" | "fcall" => &[(Index(2), Count(0, 1, 1), Both)],
+        "blmpop" | "bzmpop" | "eval" | "evalsha" | "fcall" | "rvwcall" => {
+            &[(Index(2), Count(0, 1, 1), Both)]
+        }
         "blpop" | "brpop" | "bzpopmax" | "bzpopmin" => &[(Index(1), Range(-2, 1, 0), Both)],
         "copy" => &[
             (Index(1), Range(0, 1, 0), Read),
             (Index(2), Range(0, 1, 0), Write),
         ],
         "del" | "unlink" => &[(Index(1), Range(-1, 1, 0), Write)],
-        "eval_ro" | "evalsha_ro" | "fcall_ro" => &[(Index(2), Count(0, 1, 1), Read)],
+        "eval_ro" | "evalsha_ro" | "fcall_ro" | "rvwcall_ro" => &[(Index(2), Count(0, 1, 1), Read)],
         "exists" | "mget" | "pfcount" | "sdiff" | "sinter" | "sunion" | "watch" => {
             &[(Index(1), Range(-1, 1, 0), Read)]
         }
@@ -582,6 +589,12 @@ pub(super) const NAMES: &[&str] = &[
     "rvrev",
     "rvsnapshot",
     "rvvalidate",
+    "rvwasm",
+    "rvwasm|delete",
+    "rvwasm|list",
+    "rvwasm|load",
+    "rvwcall",
+    "rvwcall_ro",
     "sadd",
     "save",
     "scan",

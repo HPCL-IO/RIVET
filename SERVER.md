@@ -366,3 +366,28 @@ Set `RIVET_CDC_TARGET` to the destination and run `python tools/cdc.py webhook -
 | nats | JetStream acknowledges each message with its event ID in Nats-Msg-Id. Create a stream covering --topic before starting. | nats-py |
 
 Changes contain binary-safe post-images or deletion records. Resume depends on the source ring capacity and polling rate. With an independent durable sink, previously delivered events survive source-ring rollover. Run `python tests/verify_cdc.py --server <binary> --sink <destination>` to exercise each sink on loopback.
+
+## WebAssembly functions
+
+`RVWASM LOAD name READ|WRITE [REPLACE] binary` registers a Wasm32 core module in the tenant's function catalog. `RVWASM LIST` lists names and `RVWASM DELETE name` removes a function. `RVWCALL name numkeys key ... arg ...` invokes a fresh instance. `RVWCALL_RO` requires a function registered with READ. Each module exports one `memory` and a function `run() -> i64`. The return value becomes an integer reply unless the guest supplies a byte reply.
+
+The four optional imports use the module name `rivet`. All parameters are i32. Indices start at zero and byte offsets address the exported memory.
+
+| Import | Result | Operation |
+|---|---|---|
+| `read(kind, index, ptr, capacity)` | i32 | Kind 0 selects an argument, 1 selects a declared key name, and 2 reads a declared string key. Returns the full length or -1 for a missing item. Copies up to capacity bytes. Capacity zero queries the length. |
+| `set(key_index, ptr, len)` | void | Stages a string value and clears its TTL. |
+| `remove(key_index)` | void | Stages deletion of a declared key. |
+| `respond(ptr, len)` | void | Copies bytes for the response. The last response wins. |
+
+Reads see earlier staged writes to the same key. The host checks the active user's GET, SET and DEL permissions and the tenant's request rate. Successful calls apply their effects together. Traps, permission failures and budget exhaustion discard staged writes. Catalog records and the resulting data changes participate in native snapshots and effect journaling. Redis RDB export reports an error when a native WebAssembly catalog is present.
+
+Guest execution uses Wasmi with deterministic operations, a fresh bounded stack, up to 1,000,000 fuel units and a 100 ms wall-clock budget checked between fuel slices. Module validation and instantiation are bounded by size and structure. The guest has up to 16 MiB of linear memory, one table with up to 4,096 entries, 4,096 host calls and 4 MiB of total host byte transfers. Tenant memory ceilings can reduce those limits. Names are case-sensitive ASCII identifiers up to 128 bytes consisting of letters, digits and underscores. Each engine accepts 128 modules, up to 256 KiB per binary and 4 MiB of combined source and mode bytes. The host accepts imports from the table above, exposes no WASI capabilities and rejects module start functions.
+
+Build and call the example using a Rust installation with the `wasm32-unknown-unknown` target.
+
+```sh
+rustc --edition=2024 --target wasm32-unknown-unknown --crate-type cdylib -C opt-level=s -C panic=abort -C strip=symbols examples/wasm/uppercase.rs -o uppercase.wasm
+redis-cli -x RVWASM LOAD uppercase WRITE < uppercase.wasm
+redis-cli RVWCALL uppercase 1 title 'example'
+```

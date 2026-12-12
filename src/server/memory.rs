@@ -185,6 +185,7 @@ impl Engine {
             self.functions
                 .memory_bytes()
                 .saturating_add(self.script_bytes as u64)
+                .saturating_add(self.dbs[super::wasm::PROGRAM_DB].bytes_used())
         } else {
             0
         };

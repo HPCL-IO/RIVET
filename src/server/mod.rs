@@ -15,6 +15,7 @@ mod pubsub;
 mod scripts;
 #[cfg(test)]
 mod simulation;
+mod wasm;
 use crate::protocol as wire;
 mod tenants;
 mod tls;
@@ -42,6 +43,7 @@ pub use transport::{Config, serve, serve_with_tls};
 struct Engine {
     dbs: Vec<Db>,
     functions: functions::Catalog,
+    wasm: wasm::Runtime,
     running: Arc<scripts::Running>,
     scripts: HashMap<Bytes, Bytes>,
     script_bytes: usize,
@@ -109,11 +111,12 @@ impl Engine {
         getrandom::fill(&mut nonce).map_err(std::io::Error::other)?;
         let mut e = Self {
             functions: Default::default(),
+            wasm: wasm::Runtime::new()?,
             running: Default::default(),
-            dbs: (0..=functions::CATALOG_DB)
+            dbs: (0..=wasm::PROGRAM_DB)
                 .map(|i| {
                     Db::new(
-                        if i == functions::CATALOG_DB {
+                        if i >= functions::CATALOG_DB {
                             1
                         } else {
                             cfg.ring_capacity
@@ -154,6 +157,9 @@ impl Engine {
             persist::load(p, &mut e)?;
         }
         e.functions = functions::Catalog::recover(&e.dbs[functions::CATALOG_DB])
+            .map_err(std::io::Error::other)?;
+        e.wasm
+            .validate_catalog(&e.dbs[wasm::PROGRAM_DB])
             .map_err(std::io::Error::other)?;
         e.functions.publish_counts(&e.running);
         e.track_memory(e.admin.memory_limit().0 > 0);
@@ -366,6 +372,8 @@ impl Engine {
             },
             Bgsave if !a.is_empty() && !eq(&a[0], b"SCHEDULE") => Reply::error(SYNTAX),
             Save | Bgsave => Reply::ok(),
+            Rvwasm => self.wasm_command(a).unwrap_or_else(Reply::Error),
+            Rvwcall | RvwcallRo => self.wasm_call(s, r.op, a, now).unwrap_or_else(Reply::Error),
             Function => self.function_command(a).unwrap_or_else(Reply::Error),
             Script => match a.as_slice() {
                 [cmd] if eq(cmd, b"KILL") => self.running.kill(Script),
@@ -779,8 +787,8 @@ fn bounds(op: Op) -> (usize, usize) {
         Rvhotkeys | Rvbigkeys => (1, 1),
         Dump => (1, 1),
         Restore => (3, any),
-        Function | Acl => (1, any),
-        Fcall | FcallRo | EvalRo | EvalshaRo => (2, any),
+        Function | Acl | Rvwasm => (1, any),
+        Fcall | FcallRo | EvalRo | EvalshaRo | Rvwcall | RvwcallRo => (2, any),
         Bgsave => (0, 1),
         Get | Getdel | Ttl | Pttl | Persist | Type | Hgetall | Hkeys | Hvals | Hlen | Smembers
         | Scard | Incr | Decr | Select | Echo | Strlen | Keys | Expiretime | Pexpiretime => (1, 1),
@@ -864,6 +872,7 @@ fn read_only(op: Op) -> bool {
         EvalRo
             | EvalshaRo
             | FcallRo
+            | RvwcallRo
             | Ping
             | Echo
             | Time

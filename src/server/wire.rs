@@ -288,7 +288,10 @@ commands!(
     Jsonobjkeys = "JSON.OBJKEYS",
     Jsonobjlen = "JSON.OBJLEN",
     Jsonresp = "JSON.RESP",
-    Jsondebug = "JSON.DEBUG"
+    Jsondebug = "JSON.DEBUG",
+    Rvwasm,
+    Rvwcall,
+    RvwcallRo = "RVWCALL_RO"
 );
 #[derive(Clone, Debug)]
 pub struct Request {
