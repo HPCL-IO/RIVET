@@ -25,7 +25,7 @@ struct Row {
 
 impl Row {
     fn new(
-        key: &Bytes,
+        key: Bytes,
         hash: u64,
         value: Entry<Object>,
         mut access: Option<Access>,
@@ -36,7 +36,7 @@ impl Row {
         }
         Self {
             hash,
-            key: key.clone(),
+            key,
             value,
             access: Mutex::new(access),
         }
@@ -168,7 +168,7 @@ impl Entries {
                 let mut access = None;
                 Access::observe(&mut access, sequence, clock);
                 entry.insert(Row::new(
-                    key,
+                    Bytes::copy_from_slice(key),
                     hash,
                     Entry {
                         revision,
@@ -199,7 +199,7 @@ impl Entries {
                 }
             }
             hash_table::Entry::Vacant(entry) => {
-                entry.insert(Row::new(key, hash, value, prior, observation));
+                entry.insert(Row::new(key.clone(), hash, value, prior, observation));
                 self.added();
             }
         }
