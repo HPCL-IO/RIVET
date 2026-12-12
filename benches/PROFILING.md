@@ -163,3 +163,23 @@ A Windows x64 measurement compared the complete wire modules from `deee0a3e` and
 The mixed inputs include zero lengths, different key sizes and binary payloads through the four-digit length range. RVT uses binary lengths. The candidate folds the ASCII case bits of the three command letters and compares two overlapping eight-byte words. Both loads stay inside a checked 13-byte header. In the MSVC x64 assembly emitted by Rust 1.96.1, the baseline frame loop contained three call sites for the field decoder. In the candidate, the short decimal and field readers were inlined. Two calls to the general decimal reader remain for long or incomplete inputs. This experiment measures frame recognition in memory. It excludes storage, reply encoding and TCP.
 
 From the Git checkout, run `python benches/measure_headers.py --cpu 4 --assembly headers.s --output headers.json` with the locked bytes, itoa and smallvec packages cached locally. [Driver](measure_headers.py) · [Rust workload](wire/headers.rs) · [All intervals](results/header-decoding-a31d052.json)
+
+## Exact command timing within standalone string batches
+
+The prototype at `2fd22954` measured the start and finish of every GET and SET and evaluated ACLs, SLOWLOG and latency events for each command. Under the existing Engine lock it accumulated calls, elapsed microseconds and failures separately for reads and writes. A change to the histogram bucket or release of the batch guard published the accumulated totals. Saturating integer addition preserves the original counter limits. In an independent RC3 run, 99,835 of 100,000 SETs and 99,975 of 100,000 GETs fell into the first microsecond histogram bucket.
+
+Four alternating pairs ran on Linux loopback on the i9-10900KF with one server CPU, one stock client CPU, eight connections, 1,024 keys, 64-byte values and depth 16. Bounded polling was disabled. The 16 samples contained 4,194,304 timed commands and 16,384 separately verified keys. Both measured cores achieved at least 90% availability immediately before and after every sample. The RC3 rebuild from the unchanged server sources in `53345fb6` matched the release ELF byte for byte. The candidate used the same compiler flags and a fresh PGO profile from 129,600 verified training replies. [All timings, CPU counters, instruction totals, histograms and hashes](results/standalone-timing-runs.json.gz)
+
+| Command | RC3/s | Candidate/s | Median paired throughput change | Paired wins | Median paired userspace instructions | Median paired userspace cycles | RC3 / candidate p99 (ms) |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| SET | 1,328,001 | 1,593,949 | +14.0% | 3/4 | −0.46% | −12.45% | 0.251 / 0.227 |
+| GET | 1,446,842 | 1,653,743 | +9.1% | 4/4 | −0.50% | −7.81% | 0.203 / 0.191 |
+
+Under Callgrind, two RC3 samples averaged 1,777.3 instructions per SET and 1,076.7 per GET. Two candidate samples averaged 1,768.6 and 1,082.6 respectively. An earlier variant put two counters directly in Admin and generated 1,812.7 and 1,100.0 instructions per command using the frozen RC3 profile. SET throughput in the live experiment varied from −15.7% to +61.7% across pairs. The limited round count, spread and small instruction changes warrant independent testing on the release platform before selecting this prototype.
+
+A separate live check compared exact accounting across alternating commands, transactions, errors, toggled latency tracking and a statistics reset. Both executables reported 1,155 GETs with one failure, 1,153 SETs without failures and histogram counts of 771 and 769. The final Linux prototype passed the administration, ACL, transaction, observability and tracking fixtures. The latter fixtures covered SLOWLOG and monitor delivery, runtime ACL revocation, WATCH and rollback.
+
+~~~sh
+python3 benches/completion/compare_servers.py --base /path/to/rc3 --candidate /path/to/candidate \
+  --server-cpu 4 --client-cpu 6 --output timing-runs.json
+~~~
