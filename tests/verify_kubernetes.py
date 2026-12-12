@@ -73,12 +73,16 @@ def check(kubeconfig, operator, database, tls_files):
         def issue(*arguments):
             subprocess.run([openssl, *arguments], cwd=tls_files, check=True, capture_output=True)
         issue("req","-x509","-newkey","rsa:2048","-nodes","-days","2","-subj","/CN=RivetTestCA",
-              "-keyout","ca.key","-out","ca.crt","-addext","basicConstraints=critical,CA:TRUE")
+              "-keyout","ca.key","-out","ca.crt","-addext","basicConstraints=critical,CA:TRUE",
+              "-addext","keyUsage=critical,keyCertSign,cRLSign")
         issue("req","-new","-newkey","rsa:2048","-nodes","-subj","/CN=RivetNode","-keyout","tls.key","-out","tls.csr")
         (tls_files / "extensions").write_text(f"subjectAltName=DNS:localhost,DNS:orders-primary.{namespace}.svc\n"
-                                            "extendedKeyUsage=serverAuth,clientAuth\nbasicConstraints=CA:FALSE\n")
+                                            "basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature\n"
+                                            "extendedKeyUsage=serverAuth,clientAuth\n")
         issue("x509","-req","-in","tls.csr","-CA","ca.crt","-CAkey","ca.key","-CAcreateserial","-days","2",
               "-extfile","extensions","-out","tls.crt")
+        for purpose in ("sslserver", "sslclient"):
+            issue("verify", "-x509_strict", "-purpose", purpose, "-CAfile", "ca.crt", "tls.crt")
         kube("create","secret","generic","orders-tls",*(f"--from-file={v}={tls_files / v}" for v in ["ca.crt","tls.crt","tls.key"]))
         kube("patch","rvt","orders","--type=merge","-p",'{"spec":{"tls":{"secretName":"orders-tls","requireClientCertificate":true}}}')
         ready(3)
