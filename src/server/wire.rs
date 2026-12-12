@@ -1,4 +1,4 @@
-use bytes::{BufMut, Bytes, BytesMut};
+use bytes::{Buf, BufMut, Bytes, BytesMut};
 use std::io;
 use std::ops::Range;
 
@@ -6,6 +6,11 @@ use std::ops::Range;
 mod aggregate;
 #[path = "wire/inline.rs"]
 mod inline;
+#[path = "wire/lookup.rs"]
+mod lookup;
+#[cfg(test)]
+#[path = "wire/tests.rs"]
+mod tests;
 
 pub const MAX_FRAME: usize = 16 * 1024 * 1024;
 pub const MAX_ARGS: usize = 4096;
@@ -20,13 +25,11 @@ macro_rules! commands {
         pub enum Op { Unknown, $($op),+ }
         impl Op {
             pub const ALL: &'static [Self] = &[$(Self::$op),+];
-            pub fn name(self) -> &'static str {
+            pub const fn name(self) -> &'static str {
                 match self { Self::Unknown => "UNKNOWN", $(Self::$op => commands!(@name $op $($name)?)),+ }
             }
             pub fn parse(name: &[u8]) -> Self {
-                if name.eq_ignore_ascii_case(b"SLAVEOF") {return Self::Replicaof;}
-                $(if name.eq_ignore_ascii_case(commands!(@name $op $($name)?).as_bytes()) {return Self::$op;})+
-                Self::Unknown
+                lookup::parse(name)
             }
         }
     };
@@ -467,133 +470,203 @@ pub enum Format {
 fn bad() -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, "invalid or oversized request")
 }
+#[inline]
 fn decimal(buf: &[u8], pos: &mut usize, prefix: u8) -> io::Result<Option<usize>> {
-    if buf.get(*pos).is_none() {
+    let Some((&marker, body)) = buf[*pos..].split_first() else {
         return Ok(None);
-    }
-    if buf[*pos] != prefix {
+    };
+    if marker != prefix {
         return Err(bad());
     }
-    let start = *pos + 1;
-    let Some(len) = buf[start..].iter().take(13).position(|b| *b == b'\r') else {
-        return if buf.len() - start > 12 {
+    match body {
+        [a @ b'0'..=b'9', b'\r', b'\n', ..] => {
+            *pos += 4;
+            return Ok(Some((a - b'0') as usize));
+        }
+        [a @ b'0'..=b'9', b @ b'0'..=b'9', b'\r', b'\n', ..] => {
+            *pos += 5;
+            return Ok(Some(((a - b'0') * 10 + (b - b'0')) as usize));
+        }
+        _ => {}
+    }
+    let Some(end) = body.iter().take(13).position(|b| *b == b'\r') else {
+        return if body.len() > 12 {
             Err(bad())
         } else {
             Ok(None)
         };
     };
-    let end = start + len;
-    if end + 1 >= buf.len() {
+    let Some(&lf) = body.get(end + 1) else {
         return Ok(None);
-    }
-    if buf[end + 1] != b'\n' || len == 0 || !buf[start..end].iter().all(u8::is_ascii_digit) {
-        return Err(bad());
-    }
-    *pos = end + 2;
-    Ok(Some(
-        std::str::from_utf8(&buf[start..end])
-            .unwrap()
-            .parse()
-            .map_err(|_| bad())?,
-    ))
-}
-pub fn request(buf: &mut BytesMut, native: bool) -> io::Result<Option<Request>> {
-    if !native {
-        loop {
-            inline::skip_empty(buf);
-            let skip = [b"*0\r\n".as_slice(), b"*-1\r\n"]
-                .into_iter()
-                .find(|prefix| buf.starts_with(prefix));
-            if let Some(prefix) = skip {
-                let _ = buf.split_to(prefix.len());
-            } else {
-                break;
-            }
-        }
-    }
-    if buf.is_empty() {
-        return Ok(None);
-    }
-    let named = !native || buf[0] == 0;
-    let (mut pos, argc, op) = if native {
-        if buf.len() < 3 {
-            return Ok(None);
-        }
-        (
-            3,
-            u16::from_be_bytes([buf[1], buf[2]]) as usize,
-            Op::ALL
-                .get(buf[0].wrapping_sub(1) as usize)
-                .copied()
-                .unwrap_or(Op::Unknown),
-        )
-    } else if buf[0] == b'*' {
-        let mut p = 0;
-        let Some(count) = decimal(buf, &mut p, b'*')? else {
-            return Ok(None);
-        };
-        if count == 0 {
-            return Err(bad());
-        }
-        (p, count, Op::Unknown)
-    } else {
-        let Some(end) = buf
-            .iter()
-            .take(inline::MAX_LINE + 1)
-            .position(|b| *b == b'\n')
-        else {
-            return if buf.len() > inline::MAX_LINE {
-                Err(bad())
-            } else {
-                Ok(None)
-            };
-        };
-        let line = buf.split_to(end + 1).freeze();
-        return inline::parse(line).map(Some);
     };
-    if argc > MAX_ARGS + usize::from(native && named) || named && argc == 0 {
+    if lf != b'\n' || end == 0 {
         return Err(bad());
     }
-    let mut ranges: smallvec::SmallVec<[Range<usize>; 4]> = smallvec::SmallVec::new();
-    for _ in 0..argc {
-        let n = if native {
-            let Some(b) = buf.get(pos..pos + 4) else {
-                return Ok(None);
-            };
-            pos += 4;
-            u32::from_be_bytes(b.try_into().unwrap()) as usize
-        } else {
-            let Some(n) = decimal(buf, &mut pos, b'$')? else {
-                return Ok(None);
-            };
-            n
-        };
-        let end = pos
-            .checked_add(n)
-            .filter(|&end| end <= MAX_FRAME)
-            .ok_or_else(bad)?;
-        let next = end + if native { 0 } else { 2 };
-        if next > MAX_FRAME {
+    let mut size = 0u64;
+    for &byte in &body[..end] {
+        let digit = byte.wrapping_sub(b'0');
+        if digit > 9 {
             return Err(bad());
         }
-        if buf.len() < next {
+        size = size * 10 + u64::from(digit);
+    }
+    *pos += end + 3;
+    Ok(Some(usize::try_from(size).map_err(|_| bad())?))
+}
+
+#[inline]
+fn field<const NATIVE: bool>(buf: &[u8], pos: &mut usize) -> io::Result<Option<Range<usize>>> {
+    let n = if NATIVE {
+        let Some(header) = buf[*pos..].first_chunk::<4>() else {
             return Ok(None);
-        }
-        if !native && &buf[end..next] != b"\r\n" {
-            return Err(bad());
-        }
-        ranges.push(pos..end);
-        pos = next;
+        };
+        *pos += 4;
+        u32::from_be_bytes(*header) as usize
+    } else {
+        let Some(n) = decimal(buf, pos, b'$')? else {
+            return Ok(None);
+        };
+        n
+    };
+    let tail = if NATIVE { 0 } else { 2 };
+    if *pos > MAX_FRAME - tail || n > MAX_FRAME - tail - *pos {
+        return Err(bad());
     }
-    let frame = buf.split_to(pos).freeze();
-    let mut values = ranges.into_iter().map(|r| frame.slice(r));
-    if named {
-        return Ok(Some(named_request(values.next().unwrap(), values)));
+    let end = *pos + n;
+    let next = end + tail;
+    if buf.len() < next {
+        return Ok(None);
     }
-    Ok(Some(Request {
-        op,
-        args: values.collect(),
-    }))
+    if !NATIVE && &buf[end..next] != b"\r\n" {
+        return Err(bad());
+    }
+    let range = *pos..end;
+    *pos = next;
+    Ok(Some(range))
+}
+
+fn framed<const NATIVE: bool>(
+    buf: &mut BytesMut,
+    mut pos: usize,
+    argc: usize,
+    mut op: Op,
+    named: bool,
+) -> io::Result<Option<Request>> {
+    if argc > MAX_ARGS + usize::from(NATIVE && named) || named && argc == 0 {
+        return Err(bad());
+    }
+    let command = if named {
+        let Some(range) = field::<NATIVE>(buf, &mut pos)? else {
+            return Ok(None);
+        };
+        Some(range)
+    } else {
+        None
+    };
+    let count = argc - usize::from(named);
+    let minimum = if NATIVE { 4 } else { 6 };
+    let capacity = count.saturating_sub(1).min((buf.len() - pos) / minimum);
+    let mut ranges = smallvec::SmallVec::<[(u32, u32); 4]>::with_capacity(capacity);
+    for _ in 1..count {
+        let Some(range) = field::<NATIVE>(buf, &mut pos)? else {
+            return Ok(None);
+        };
+        ranges.push((range.start as u32, range.end as u32));
+    }
+    let last = if count > 0 {
+        let Some(range) = field::<NATIVE>(buf, &mut pos)? else {
+            return Ok(None);
+        };
+        Some(range)
+    } else {
+        None
+    };
+    let extension = command.filter(|r| {
+        let name = &buf[r.clone()];
+        op = Op::parse(name);
+        op == Op::Unknown && name.contains(&b'.')
+    });
+    let mut frame = buf.split_to(pos).freeze();
+    let mut args = smallvec::SmallVec::with_capacity(count + usize::from(extension.is_some()));
+    if let Some(r) = extension {
+        op = Op::Rvextension;
+        args.push(frame.slice(r));
+    }
+    args.extend(
+        ranges
+            .iter()
+            .map(|&(start, end)| frame.slice(start as usize..end as usize)),
+    );
+    if let Some(r) = last {
+        frame.truncate(r.end);
+        frame.advance(r.start);
+        args.push(frame);
+    }
+    Ok(Some(Request { op, args }))
+}
+
+pub fn request(buf: &mut BytesMut, native: bool) -> io::Result<Option<Request>> {
+    if native {
+        let Some(&[code, high, low]) = buf.first_chunk() else {
+            return Ok(None);
+        };
+        let argc = u16::from_be_bytes([high, low]) as usize;
+        let op = Op::ALL
+            .get(code.wrapping_sub(1) as usize)
+            .copied()
+            .unwrap_or(Op::Unknown);
+        return framed::<true>(buf, 3, argc, op, code == 0);
+    }
+    if let Some(header) = buf.first_chunk::<13>()
+        && matches!(&header[..2], b"*2" | b"*3")
+        && &header[2..8] == b"\r\n$3\r\n"
+        && &header[11..] == b"\r\n"
+    {
+        let op = Op::parse(&header[8..11]);
+        if op != Op::Unknown {
+            let arguments = usize::from(header[1] - b'1');
+            return framed::<false>(buf, header.len(), arguments, op, false);
+        }
+    }
+    loop {
+        match buf.first() {
+            None => return Ok(None),
+            Some(b'*') => {
+                if buf.starts_with(b"*0\r\n") {
+                    buf.advance(4);
+                } else if buf.starts_with(b"*-1\r\n") {
+                    buf.advance(5);
+                } else {
+                    let mut pos = 0;
+                    let Some(argc) = decimal(buf, &mut pos, b'*')? else {
+                        return Ok(None);
+                    };
+                    return framed::<false>(buf, pos, argc, Op::Unknown, true);
+                }
+            }
+            Some(ch) if ch.is_ascii_whitespace() => {
+                let before = buf.len();
+                inline::skip_empty(buf);
+                if buf.len() == before {
+                    break;
+                }
+            }
+            _ => break,
+        }
+    }
+    let Some(end) = buf
+        .iter()
+        .take(inline::MAX_LINE + 1)
+        .position(|b| *b == b'\n')
+    else {
+        return if buf.len() > inline::MAX_LINE {
+            Err(bad())
+        } else {
+            Ok(None)
+        };
+    };
+    let line = buf.split_to(end + 1).freeze();
+    inline::parse(line).map(Some)
 }
 fn named_request(command: Bytes, args: impl Iterator<Item = Bytes>) -> Request {
     let op = Op::parse(&command);
@@ -610,14 +683,33 @@ fn named_request(command: Bytes, args: impl Iterator<Item = Bytes>) -> Request {
     }
 }
 fn line(out: &mut Vec<u8>, marker: u8, n: i64) {
-    out.push(marker);
-    out.extend_from_slice(itoa::Buffer::new().format(n).as_bytes());
-    out.extend_from_slice(b"\r\n");
+    if (0..10).contains(&n) {
+        out.extend_from_slice(&[marker, b'0' + n as u8, b'\r', b'\n']);
+    } else if (10..100).contains(&n) {
+        let n = n as u8;
+        out.extend_from_slice(&[marker, b'0' + n / 10, b'0' + n % 10, b'\r', b'\n']);
+    } else {
+        out.push(marker);
+        out.extend_from_slice(itoa::Buffer::new().format(n).as_bytes());
+        out.extend_from_slice(b"\r\n");
+    }
 }
-fn native_bytes(out: &mut Vec<u8>, tag: u8, b: &[u8]) {
-    out.push(tag);
-    out.put_u32(b.len() as u32);
-    out.extend_from_slice(b);
+fn native_bytes(out: &mut Vec<u8>, tag: u8, data: &[u8]) {
+    let [a, b, c, d] = (data.len() as u32).to_be_bytes();
+    out.reserve(5 + data.len());
+    out.extend_from_slice(&[tag, a, b, c, d]);
+    out.extend_from_slice(data);
+}
+
+fn bulk(out: &mut Vec<u8>, format: Format, data: &[u8]) {
+    if format == Format::Native {
+        native_bytes(out, 4, data);
+    } else {
+        out.reserve(data.len() + 15);
+        line(out, b'$', data.len() as i64);
+        out.extend_from_slice(data);
+        out.extend_from_slice(b"\r\n");
+    }
 }
 fn fits(reply: &Reply, remaining: &mut usize) -> bool {
     let size = match reply {
@@ -681,7 +773,24 @@ pub(crate) fn double_text(value: f64) -> String {
     }
 }
 pub fn encode(reply: &Reply, format: Format, out: &mut Vec<u8>) {
-    if fits(reply, &mut (64 * 1024 * 1024)) {
+    const LIMIT: usize = 64 * 1024 * 1024;
+    match reply {
+        Reply::Simple("OK") => {
+            out.extend_from_slice(if format == Format::Native {
+                b"\x01\0\0\0\x02OK"
+            } else {
+                b"+OK\r\n"
+            });
+            return;
+        }
+        Reply::Bulk(value) if value.len() <= LIMIT - 24 => {
+            bulk(out, format, value);
+            return;
+        }
+        _ => {}
+    }
+    let mut remaining = LIMIT;
+    if fits(reply, &mut remaining) {
         encode_reply(reply, format, out);
     } else {
         encode_reply(
@@ -749,7 +858,7 @@ fn encode_reply(reply: &Reply, format: Format, out: &mut Vec<u8>) {
                 encode_reply(&Double(*score), format, out);
             }
         }
-        Bulk(b) if native => native_bytes(out, 4, b),
+        Bulk(b) => bulk(out, format, b),
         Bool(b) if format == Format::Resp3 => {
             out.extend_from_slice(if *b { b"#t\r\n" } else { b"#f\r\n" })
         }
@@ -790,11 +899,6 @@ fn encode_reply(reply: &Reply, format: Format, out: &mut Vec<u8>) {
             out.extend_from_slice(b"\r\n");
         }
         Int(n) => line(out, b':', *n),
-        Bulk(b) => {
-            line(out, b'$', b.len() as i64);
-            out.extend_from_slice(b);
-            out.extend_from_slice(b"\r\n");
-        }
         Null | NullArray => out.extend_from_slice(if format == Format::Resp3 {
             b"_\r\n"
         } else if matches!(reply, NullArray) {
