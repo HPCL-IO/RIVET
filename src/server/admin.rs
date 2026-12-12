@@ -5,6 +5,7 @@ use super::{
     pubsub::Peer,
 };
 use bytes::Bytes;
+mod clients;
 mod timings;
 use std::{
     collections::{HashMap, VecDeque},
@@ -176,6 +177,7 @@ pub(super) struct Admin {
     pub commands: u64,
     stats: std::collections::BTreeMap<&'static str, timings::Timings>,
     pub clients: HashMap<u64, (SocketAddr, Peer)>,
+    details: HashMap<u64, clients::Details>,
     pub pause: tokio::sync::watch::Sender<Option<(Instant, bool)>>,
 }
 impl Admin {
@@ -228,6 +230,7 @@ impl Admin {
             latency: VecDeque::new(),
             max_latency: 0,
             monitors: HashMap::new(),
+            details: HashMap::new(),
             commands: 0,
             stats: Default::default(),
             clients: HashMap::new(),
@@ -436,6 +439,8 @@ impl Engine {
         a: &[Bytes],
     ) -> Result<Reply, &'static str> {
         match a {
+            [cmd] if eq(cmd, b"INFO") => self.client_list(session, &[], true),
+            [cmd, args @ ..] if eq(cmd, b"LIST") => self.client_list(session, args, false),
             [cmd, duration, mode @ ..] if eq(cmd, b"PAUSE") && mode.len() <= 1 => {
                 let ms = u64::try_from(integer(duration)?).map_err(|_| SYNTAX)?;
                 let writes = match mode {
@@ -447,7 +452,14 @@ impl Engine {
                 let until = Instant::now()
                     .checked_add(std::time::Duration::from_millis(ms))
                     .ok_or(SYNTAX)?;
-                self.admin.pause.send_replace(Some((until, writes)));
+                self.admin.pause.send_modify(|paused| {
+                    *paused = Some(match *paused {
+                        Some((end, write_only)) if end > Instant::now() => {
+                            (end.max(until), write_only && writes)
+                        }
+                        _ => (until, writes),
+                    });
+                });
                 Ok(Reply::ok())
             }
             [cmd] if eq(cmd, b"UNPAUSE") => {

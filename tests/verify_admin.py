@@ -30,6 +30,11 @@ def verify(executable):
             assert list(hist[b"get"][b"histogram_usec"].values())[-1] == 1
             stats = control.info("commandstats")
             assert stats["cmdstat_get"]["calls"] == 1
+            assert control.client_setname("observer")
+            details = control.client_info()
+            assert details["name"] == "observer" and details["lib-name"] == "redis-py"
+            assert str(details["resp"]) == "3" and details["cmd"] == "client|info"
+            assert [int(row["id"]) for row in control.client_list(_id=[details["id"]])] == [details["id"]]
             assert control.config_set("slowlog-log-slower-than", 0)
             assert control.config_set("slowlog-max-len", 4)
             control.set("watched", "x")
@@ -47,6 +52,7 @@ def verify(executable):
                 writer = redis.Redis(port=rp, protocol=2, socket_timeout=4)
                 assert writer.ping()
                 assert control.execute_command("CLIENT", "PAUSE", 2000, "WRITE")
+                assert control.execute_command("CLIENT", "PAUSE", 1, "WRITE")
                 pending = pool.submit(writer.set, "during-pause", 1)
                 assert control.get("during-pause") is None
                 time.sleep(0.05)

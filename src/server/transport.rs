@@ -310,7 +310,7 @@ impl Drop for ConnectionSession {
         db.acl.unbind(s.id);
         db.admin.monitors.remove(&s.id);
         db.disconnect_tracking(s.id);
-        db.admin.clients.remove(&s.id);
+        db.admin.close_client(s.id);
         db.replication.disconnect(s.id);
         db.connections -= 1;
         db.dbs[s.db].blocked.cancel(s.id);
@@ -477,7 +477,7 @@ async fn connection(
     };
     let authed = {
         let mut engine = acquire(&db).await;
-        engine.admin.clients.insert(id, (addr, peer.clone()));
+        engine.admin.open_client(id, addr, peer.clone(), native);
         engine.tracking.format(
             id,
             if native {

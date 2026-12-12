@@ -233,6 +233,9 @@ impl Replication {
             progress.notify();
         }
     }
+    pub(super) fn downstream(&self, id: u64) -> bool {
+        self.peers.contains_key(&id)
+    }
     pub fn disconnect(&mut self, id: u64) {
         self.peers.remove(&id);
         if self.quorum_owner == Some(id) {

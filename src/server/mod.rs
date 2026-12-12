@@ -356,13 +356,20 @@ impl Engine {
                     s.name.clone().map(Reply::Bulk).unwrap_or(Reply::Null)
                 }
                 [cmd, name] if eq(cmd, b"SETNAME") => {
-                    s.name = Some(name.clone());
+                    if !name.iter().all(u8::is_ascii_graphic) {
+                        return Reply::error(
+                            "ERR Client names cannot contain spaces or control characters",
+                        );
+                    }
+                    s.name = (!name.is_empty()).then(|| name.clone());
                     Reply::ok()
                 }
-                [cmd, field, _]
+                [cmd, field, value]
                     if eq(cmd, b"SETINFO") && (eq(field, b"LIB-NAME") || eq(field, b"LIB-VER")) =>
                 {
-                    Reply::ok()
+                    self.admin
+                        .client_library(s.id, field, value)
+                        .unwrap_or_else(Reply::error)
                 }
                 _ => self.client_admin(s, a).unwrap_or_else(Reply::error),
             },
@@ -840,6 +847,7 @@ impl Engine {
         let observed = self.admin.begin(s, &r, self.now());
         self.tracking_writer = Some(s.id);
         let replies = self.dispatch(s, r);
+        self.admin.observe_client(s, op);
         self.admin.finish(
             observed,
             replies.iter().any(|reply| reply.error_message().is_some()),
