@@ -5,7 +5,3 @@ __pycache__/
 *.rvt.lock
 *.rvlog
 *.rvlog.lock
-/AGENTS.md
-/PROJECT_CONTEXT.md
-/.claude/
-/.mcp.json
