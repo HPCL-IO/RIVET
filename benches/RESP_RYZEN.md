@@ -523,3 +523,20 @@ Throughput and p99 are medians. Process CPU is the median share of a single core
 | 64 | Ring300 | 744,331 | 789,151 | 1.203 / 1.139 | 88% / 86% |
 
 [P1 samples](results/ryzen-7945hx/rings-2efcd96a-p1.json) · [P16 samples](results/ryzen-7945hx/rings-2efcd96a-p16.json) · [P64 samples](results/ryzen-7945hx/rings-2efcd96a-p64.json)
+
+## System allocator and jemalloc
+
+Four rounds compared the application-wide jemalloc 5.3 build b82b3214 with its system-allocator parent a2605d8f. Both builds used the full canonical P1/P16/P64 request counts and 300 microseconds of bounded polling. Each build ran first twice and second twice.
+
+Throughput and p99 are medians. Process CPU is the median share of a single core during each measured command. Peak RSS is the largest observed per-process Linux VmHWM across all rounds.
+
+| Depth | Profile | SET/s | GET/s | p99 SET/GET (ms) | Server CPU SET/GET | Peak RSS (MiB) |
+|---:|---|---:|---:|---:|---:|---:|
+| 1 | Jemalloc | 44,217 | 43,352 | 0.271 / 0.279 | 100% / 100% | 190.94 |
+| 1 | System | 43,367 | 41,748 | 0.279 / 0.287 | 100% / 100% | 182.85 |
+| 16 | Jemalloc | 540,099 | 652,450 | 0.335 / 0.299 | 100% / 99% | 12.34 |
+| 16 | System | 565,719 | 676,532 | 0.331 / 0.287 | 100% / 99% | 9.19 |
+| 64 | Jemalloc | 1,503,844 | 1,595,835 | 0.455 / 0.447 | 100% / 96% | 12.36 |
+| 64 | System | 1,468,765 | 1,572,638 | 0.475 / 0.463 | 99% / 99% | 9.19 |
+
+[P1 samples](results/ryzen-7945hx/jemalloc-b82b3214-p1.json) · [P16 samples](results/ryzen-7945hx/jemalloc-b82b3214-p16.json) · [P64 samples](results/ryzen-7945hx/jemalloc-b82b3214-p64.json)
