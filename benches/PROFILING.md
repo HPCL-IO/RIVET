@@ -95,3 +95,14 @@ The Linux RC2 release uses the profile-guided server from `2d200d0`, SHA-256 `8c
 | RC2 production, PGO | 78,144,715 | 3,907 | 54,751,405 | 2,738 |
 
 RC2 production executed 70.79% fewer SET instructions and 64.45% fewer GET instructions than RC1 for this workload. PGO accounted for a further 26.32% reduction for SET and 27.99% for GET relative to the ordinary RC2 build. Compiler inlining changes the attribution of individual functions, so compare total instructions across toolchain variants. [Ordinary SET](results/profile-2d200d0/ordinary-set.callgrind.gz) · [Ordinary GET](results/profile-2d200d0/ordinary-get.callgrind.gz) · [Production SET](results/profile-2d200d0/pgo-set.callgrind.gz) · [Production GET](results/profile-2d200d0/pgo-get.callgrind.gz)
+
+## Borrowed string requests
+
+The static Linux server at 0c7ae643760eefd05c7e166ce516e2f813d3a26e and its symbolized companion had the same machine code. Their `.text` section SHA-256 was 4f17b873d70eecb2c9a3b407f539e98ac83cdb35e258e5be96fde98198642008. The shipping-style stripped binary SHA-256 was cbf963699137b5025a4f0e5f821a1d90816f9d97a2edc3487b7329213a2f7cc0. The run used the single-threaded reactor, the same client workload and the same 20,000 requests per operation as the preceding instruction profiles.
+
+| Command | Total instructions | Instructions/request | RC2 instructions/request | Difference |
+|---|---:|---:|---:|---:|
+| SET | 59,384,955 | 2,969 | 3,907 | −24.0% |
+| GET | 31,863,112 | 1,593 | 2,738 | −41.8% |
+
+The database storage function accounted for 50.4% of SET instructions including callees and 37.9% inside the function. The guarded lookup, command timing and tracking of reads accounted together for 64.0% of GET instructions inside the string command handler and its callees. [SET profile](results/profile-0c7ae64/set.callgrind.gz) · [GET profile](results/profile-0c7ae64/get.callgrind.gz)

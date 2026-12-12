@@ -130,7 +130,10 @@ fn replacing_heap_strings_preserves_snapshot_watch_and_history() {
 
     assert!(watch.load(Ordering::Relaxed));
     assert_eq!(snapshot.get(&key).unwrap().revision, 1);
-    assert_eq!(snapshot.get(&key).unwrap().value.reply(), Reply::text("old"));
+    assert_eq!(
+        snapshot.get(&key).unwrap().value.reply(),
+        Reply::text("old")
+    );
     assert_eq!(db.key_revision(&key), 3);
     assert_eq!(db.data.events.len(), 2);
     for (revision, change) in (2..=3).zip(&db.data.events) {
@@ -138,5 +141,8 @@ fn replacing_heap_strings_preserves_snapshot_watch_and_history() {
         assert_eq!(change.key, key);
         assert_eq!(change.value.as_ref().unwrap().reply(), Reply::text("new"));
     }
-    assert_eq!(call(&mut db, ObjectInfo, &["FREQ", "key"], 2), Reply::Int(3));
+    assert_eq!(
+        call(&mut db, ObjectInfo, &["FREQ", "key"], 2),
+        Reply::Int(3)
+    );
 }
