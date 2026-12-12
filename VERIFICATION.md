@@ -23,6 +23,15 @@ python tests/upstream_matrix.py --server /path/to/rivet-server \
 
 The four-server RESP benchmark used eight clients, a pipeline depth of 16, 1,024 warm keys and 64-byte values. Each run measured 100,000 requests. The three-run medians correspond to the recorded server versions, CPU allocation and local WSL2 environment. [Raw runs and environment](benches/results/resp-9da1aa1.json) · [Benchmark driver](tools/compare_servers.py)
 
+The repeated run on revision `e579006` measured the following median requests per second with the same workload. Other builds and verification jobs shared the host during the run. [Raw repeated run](benches/results/resp-e579006.json)
+
+| Server | SET/s | GET/s |
+| --- | ---: | ---: |
+| RIVET | 116,414 | 179,211 |
+| Redis 8.10.5 | 343,643 | 344,828 |
+| Valkey 9.0.1 | 340,136 | 462,963 |
+| Dragonfly 1.34.1 | 134,409 | 213,220 |
+
 ## Independent integration checks
 
 The following tests start processes on private endpoints. Tests with a reference port or external service need disposable data. The scripts accept `--help`.
