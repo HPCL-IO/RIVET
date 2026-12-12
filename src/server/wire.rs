@@ -15,6 +15,7 @@ pub(crate) fn redis_request(
 ) -> io::Result<Option<NamedRequest>> {
     resp::request::<true>(buf, bulk_limit)
 }
+#[cfg(feature = "server")]
 pub(crate) const MAX_REDIS_BULK: usize = 512 << 20;
 #[path = "wire/lookup.rs"]
 mod lookup;
