@@ -254,7 +254,8 @@ commands!(
     Fcall,
     FcallRo = "FCALL_RO",
     EvalRo = "EVAL_RO",
-    EvalshaRo = "EVALSHA_RO"
+    EvalshaRo = "EVALSHA_RO",
+    Bgsave
 );
 #[derive(Clone, Debug)]
 pub struct Request {

@@ -128,8 +128,10 @@ async fn listen(
                 continue;
             }
             _ = save.tick(), if cfg.snapshot.is_some() => {
-                if let Err(error) = acquire(&db).await.save() {
-                    eprintln!("snapshot write failed: {error}");
+                let mut engine = acquire(&db).await;
+                engine.reap_snapshot();
+                if engine.snapshot_job.is_none() && let Err(error) = engine.start_snapshot() {
+                    eprintln!("cannot start snapshot: {error}");
                 }
                 continue;
             }
@@ -170,6 +172,10 @@ async fn listen(
     stop.send_replace(true);
     while tasks.join_next().await.is_some() {}
     if cfg.snapshot.is_some() {
+        let pending = db.lock().snapshot_job.clone();
+        if let Some(mut job) = pending {
+            let _ = job.wait_for(Option::is_some).await;
+        }
         db.lock().save()?;
     }
     db.lock().sync_journal()?;

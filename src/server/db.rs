@@ -62,8 +62,8 @@ impl Object {
 }
 pub(super) struct Db {
     epoch: Bytes,
-    pub data: State<Bytes, Object>,
-    pub deadlines: HashMap<Bytes, i64>,
+    pub data: State<Bytes, Object, Fields<Bytes, crate::Entry<Object>>>,
+    pub deadlines: Fields<Bytes, i64>,
     due: BTreeSet<(i64, Bytes)>,
     field_due: BTreeSet<(i64, Bytes)>,
     watches: HashMap<Bytes, Weak<AtomicBool>>,
@@ -170,12 +170,12 @@ impl Db {
         Self {
             epoch,
             data: State {
-                entries: HashMap::new(),
+                entries: Fields::new(),
                 events: VecDeque::new(),
                 capacity,
                 revision: 0,
             },
-            deadlines: HashMap::new(),
+            deadlines: Fields::new(),
             due: BTreeSet::new(),
             field_due: BTreeSet::new(),
             watches: HashMap::new(),
@@ -236,7 +236,10 @@ impl Db {
                 },
             );
         }
-        self.data.put(k.clone(), v);
+        let revision = self.data.append(k.clone(), Some(v.clone()));
+        self.data
+            .entries
+            .insert(k.clone(), crate::Entry { revision, value: v });
     }
     fn update(&mut self, k: &Bytes, v: Object) {
         let ttl = self.deadlines.get(k).copied();
@@ -254,9 +257,10 @@ impl Db {
         if let Some(old) = self.get(k).and_then(Object::first_field_deadline) {
             self.field_due.remove(&(old, k.clone()));
         }
-        if self.data.take(k).is_none() {
+        if self.data.entries.remove(k).is_none() {
             return false;
         }
+        self.data.append(k.clone(), None);
         self.set_deadline(k, None);
         self.changed(k);
         if let Some(keys) = &mut self.journal_keys {

@@ -96,50 +96,154 @@ pub(super) fn write_snapshot(
     now: i64,
     replace: bool,
 ) -> io::Result<()> {
-    let parent = parent(path);
-    let mut tmp = tempfile::NamedTempFile::new_in(parent)?;
-    {
-        let mut out = BufWriter::new(&mut tmp);
-        for db in &mut engine.dbs {
-            db.expire_due(now, usize::MAX);
-        }
-        if let Some(key) = &engine.storage_key {
-            out.write_all(ENCRYPTED)?;
-            let mut encoder = Encoder::new(out, key, ENCRYPTED)?;
-            write_rows(&mut encoder, engine)?;
-            encoder.finish()?;
-        } else {
-            out.write_all(HEADER)?;
-            write_rows(&mut out, engine)?;
-            out.flush()?;
-        }
-    }
-    tmp.as_file().sync_all()?;
-    if replace {
-        tmp.persist(path)
-    } else {
-        tmp.persist_noclobber(path)
-    }
-    .map_err(|e| e.error)?;
-    sync_directory(parent)?;
+    Snapshot::capture(engine, now).write(path, replace)?;
     engine.lastsave = now / 1000;
     Ok(())
 }
-fn write_rows(mut out: impl Write, engine: &Engine) -> io::Result<()> {
-    let count: usize = engine.dbs.iter().map(|db| db.data.entries.len()).sum();
-    out.write_all(&(count as u64).to_be_bytes())?;
-    for (index, db) in engine.dbs.iter().enumerate() {
-        for (key, entry) in &db.data.entries {
-            let row = Row {
-                db: index as u8,
-                key: key.clone(),
-                object: entry.value.clone(),
-                expires: db.deadlines.get(key).copied(),
-            };
-            codec().serialize_into(&mut out, &row).map_err(invalid)?;
+
+struct SnapshotDb {
+    entries: imbl::HashMap<Bytes, crate::Entry<Object>>,
+    deadlines: imbl::HashMap<Bytes, i64>,
+}
+
+struct Snapshot {
+    dbs: Vec<SnapshotDb>,
+    key: Option<Key>,
+    now: i64,
+}
+
+impl Snapshot {
+    fn capture(engine: &Engine, now: i64) -> Self {
+        let dbs = engine
+            .dbs
+            .iter()
+            .map(|db| SnapshotDb {
+                entries: db.data.entries.clone(),
+                deadlines: db.deadlines.clone(),
+            })
+            .collect();
+        Self {
+            dbs,
+            key: engine.storage_key.clone(),
+            now,
         }
     }
-    Ok(())
+
+    fn write(&self, path: &Path, replace: bool) -> io::Result<()> {
+        let parent = parent(path);
+        let mut tmp = tempfile::NamedTempFile::new_in(parent)?;
+        {
+            let mut out = BufWriter::new(&mut tmp);
+            if let Some(key) = &self.key {
+                out.write_all(ENCRYPTED)?;
+                let mut encoder = Encoder::new(out, key, ENCRYPTED)?;
+                self.write_rows(&mut encoder)?;
+                encoder.finish()?;
+            } else {
+                out.write_all(HEADER)?;
+                self.write_rows(&mut out)?;
+                out.flush()?;
+            }
+        }
+        tmp.as_file().sync_all()?;
+        if replace {
+            tmp.persist(path)
+        } else {
+            tmp.persist_noclobber(path)
+        }
+        .map_err(|e| e.error)?;
+        sync_directory(parent)
+    }
+    fn write_rows(&self, mut out: impl Write) -> io::Result<()> {
+        let count: usize = self
+            .dbs
+            .iter()
+            .map(|db| {
+                db.entries.len() - db.deadlines.values().filter(|at| **at <= self.now).count()
+            })
+            .sum();
+        out.write_all(&(count as u64).to_be_bytes())?;
+        for (index, db) in self.dbs.iter().enumerate() {
+            for (key, entry) in &db.entries {
+                let expires = db.deadlines.get(key).copied();
+                if expires.is_some_and(|at| at <= self.now) {
+                    continue;
+                }
+                let row = Row {
+                    db: index as u8,
+                    key: key.clone(),
+                    object: entry.value.clone(),
+                    expires,
+                };
+                codec().serialize_into(&mut out, &row).map_err(invalid)?;
+            }
+        }
+        Ok(())
+    }
+}
+
+pub(super) type SnapshotJob = tokio::sync::watch::Receiver<Option<Result<i64, String>>>;
+
+impl Engine {
+    pub(super) fn reap_snapshot(&mut self) {
+        if let Some(job) = &self.snapshot_job {
+            if job.borrow().is_none() && job.has_changed().is_ok() {
+                return;
+            }
+            let outcome = job.borrow().clone();
+            match outcome {
+                Some(Ok(time)) => {
+                    self.lastsave = time;
+                    self.snapshot_ok = true;
+                }
+                Some(Err(_)) => self.snapshot_ok = false,
+                None => self.snapshot_ok = false,
+            }
+            self.snapshot_job = None;
+        }
+    }
+
+    pub(super) fn start_snapshot(
+        &mut self,
+    ) -> io::Result<tokio::sync::oneshot::Receiver<(super::Reply, u64)>> {
+        self.journal_ok()?;
+        self.reap_snapshot();
+        if self.snapshot_job.is_some() {
+            return Err(io::Error::other("background save already in progress"));
+        }
+        let path = self
+            .snapshot
+            .clone()
+            .ok_or_else(|| io::Error::other("snapshot path not configured"))?;
+        let lock = self
+            .snapshot_lock
+            .as_ref()
+            .ok_or_else(|| io::Error::other("snapshot lock missing"))?
+            .try_clone()?;
+        let snapshot = Snapshot::capture(self, self.now());
+        let (complete, job) = tokio::sync::watch::channel(None);
+        let (reply, client) = tokio::sync::oneshot::channel();
+        std::thread::Builder::new()
+            .name("snapshot-writer".into())
+            .spawn(move || {
+                let result = snapshot.write(&path, true);
+                drop(lock);
+                let (outcome, response) = match result {
+                    Ok(()) => (Ok(snapshot.now / 1000), super::Reply::ok()),
+                    Err(error) => {
+                        eprintln!("snapshot write failed: {error}");
+                        (
+                            Err(error.to_string()),
+                            super::Reply::Error(format!("ERR snapshot: {error}")),
+                        )
+                    }
+                };
+                complete.send_replace(Some(outcome));
+                let _ = reply.send((response, 0));
+            })?;
+        self.snapshot_job = Some(job);
+        Ok(client)
+    }
 }
 
 pub fn encrypt_snapshot(source: &Path, output: &Path, key: &Path) -> io::Result<()> {

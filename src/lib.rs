@@ -41,14 +41,14 @@ pub struct Lagged {
     pub oldest_available: Revision,
 }
 
-struct State<K = Arc<str>, V = Bytes> {
-    entries: HashMap<K, Entry<V>>,
+struct State<K = Arc<str>, V = Bytes, M = HashMap<K, Entry<V>>> {
+    entries: M,
     events: VecDeque<Change<K, V>>,
     capacity: usize,
     revision: Revision,
 }
 
-impl<K: Eq + Hash + Clone, V: Clone> State<K, V> {
+impl<K, V, M> State<K, V, M> {
     fn append(&mut self, key: K, value: Option<V>) -> Revision {
         let revision = self.revision.checked_add(1).expect("revision exhausted");
         if self.events.len() == self.capacity {
@@ -62,7 +62,9 @@ impl<K: Eq + Hash + Clone, V: Clone> State<K, V> {
         self.revision = revision;
         revision
     }
+}
 
+impl<K: Eq + Hash + Clone, V: Clone> State<K, V> {
     fn put(&mut self, key: K, value: V) -> Revision {
         let revision = self.append(key.clone(), Some(value.clone()));
         self.entries.insert(key, Entry { revision, value });
