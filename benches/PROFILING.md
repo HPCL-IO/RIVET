@@ -123,3 +123,16 @@ An isolated Linux process recorded the byte counts of successful `recvfrom` call
 | 64 | 256 B | 3,686,478 | 642 | 578 |
 
 At 64-byte values the new build read all 768 depth-16 pipelines and all 192 depth-64 pipelines in one read each. At depth 1 it read each of the 12,288 ordinary 300-byte request frames in one call. The CPU-affinity throughput comparisons run separately without tracing. The JSON files include the client version, executable digest and full requested-capacity and returned-length histograms. [Original buffer](results/profile-aa2058c1/aa2058c1-reads.json) · [Reserved buffer](results/profile-aa2058c1/60b9a2b4-reads.json)
+
+## Memory after verified binary rewrites
+
+On the local i9-10900KF Linux guest, four fresh processes ran in A–B–B–A order. Each process wrote a deterministic permutation of 65,536 keys at four successive value sizes. Each value contained both its key index and the phase number. The client required a successful SET for every key, checked every byte read by GET, and checked DBSIZE after each phase. This produced 1,048,576 checked writes and the same number of checked reads. The values changed on every rewrite. RSS was sampled after verification, in MiB.
+
+| String storage | 256 B fill | 256 B rewrite | 32 B rewrite | 256 B rewrite |
+|---|---:|---:|---:|---:|
+| Compact keys, first process | 51.65 | 69.64 | 67.91 | 67.91 |
+| Compact keys and values, first process | 50.10 | 51.81 | 51.81 | 51.81 |
+| Compact keys and values, second process | 49.95 | 51.55 | 51.55 | 51.55 |
+| Compact keys, second process | 51.29 | 69.33 | 64.63 | 64.63 |
+
+The four-process stock-client comparison on Ryzen recorded peak RSS throughout each complete run. The changes reduced the large-keyspace peak from 108.20 to 51.72 MiB, and raised the small-keyspace peak by 2.13–2.16 MiB. Those are separate machines, clients and sampling methods. [Reproduction driver](../tools/compare_value_residency.py) · [All per-phase Linux counters and executable hashes](results/profile-aa2058c1/verified-string-residency.json) · [Ryzen stock-client comparison](RESP_RYZEN.md#reusing-short-value-buffers)

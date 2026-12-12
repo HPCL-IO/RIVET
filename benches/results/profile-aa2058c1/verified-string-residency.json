@@ -1,0 +1,198 @@
+[
+  {
+    "server_sha256": "3221e34ced22ca5e7202fdefefd1f440dbe77f79e672a45650173b2efe827db3",
+    "samples": [
+      {
+        "value_bytes": 256,
+        "verified_keys": 65536,
+        "VmHWM": 54161408,
+        "VmRSS": 54161408,
+        "RssAnon": 45522944,
+        "VmSwap": 0,
+        "Rss": 54161408,
+        "Pss": 54157312,
+        "Private_Dirty": 54157312
+      },
+      {
+        "value_bytes": 256,
+        "verified_keys": 65536,
+        "VmHWM": 73027584,
+        "VmRSS": 73027584,
+        "RssAnon": 64389120,
+        "VmSwap": 0,
+        "Rss": 73027584,
+        "Pss": 73023488,
+        "Private_Dirty": 73023488
+      },
+      {
+        "value_bytes": 32,
+        "verified_keys": 65536,
+        "VmHWM": 71553024,
+        "VmRSS": 71213056,
+        "RssAnon": 62574592,
+        "VmSwap": 0,
+        "Rss": 71213056,
+        "Pss": 71208960,
+        "Private_Dirty": 71208960
+      },
+      {
+        "value_bytes": 256,
+        "verified_keys": 65536,
+        "VmHWM": 71553024,
+        "VmRSS": 71213056,
+        "RssAnon": 62574592,
+        "VmSwap": 0,
+        "Rss": 71213056,
+        "Pss": 71208960,
+        "Private_Dirty": 71208960
+      }
+    ]
+  },
+  {
+    "server_sha256": "fd5d77228ae1f769be1b40b8ec2f346e9b6d812dfa0dababf41fef5029e5399b",
+    "samples": [
+      {
+        "value_bytes": 256,
+        "verified_keys": 65536,
+        "VmHWM": 52531200,
+        "VmRSS": 52531200,
+        "RssAnon": 43724800,
+        "VmSwap": 0,
+        "Rss": 52531200,
+        "Pss": 52527104,
+        "Private_Dirty": 52527104
+      },
+      {
+        "value_bytes": 256,
+        "verified_keys": 65536,
+        "VmHWM": 54325248,
+        "VmRSS": 54325248,
+        "RssAnon": 45518848,
+        "VmSwap": 0,
+        "Rss": 54325248,
+        "Pss": 54321152,
+        "Private_Dirty": 54321152
+      },
+      {
+        "value_bytes": 32,
+        "verified_keys": 65536,
+        "VmHWM": 54325248,
+        "VmRSS": 54325248,
+        "RssAnon": 45518848,
+        "VmSwap": 0,
+        "Rss": 54325248,
+        "Pss": 54321152,
+        "Private_Dirty": 54321152
+      },
+      {
+        "value_bytes": 256,
+        "verified_keys": 65536,
+        "VmHWM": 54325248,
+        "VmRSS": 54325248,
+        "RssAnon": 45518848,
+        "VmSwap": 0,
+        "Rss": 54325248,
+        "Pss": 54321152,
+        "Private_Dirty": 54321152
+      }
+    ]
+  },
+  {
+    "server_sha256": "fd5d77228ae1f769be1b40b8ec2f346e9b6d812dfa0dababf41fef5029e5399b",
+    "samples": [
+      {
+        "value_bytes": 256,
+        "verified_keys": 65536,
+        "VmHWM": 52375552,
+        "VmRSS": 52375552,
+        "RssAnon": 43778048,
+        "VmSwap": 0,
+        "Rss": 52375552,
+        "Pss": 52371456,
+        "Private_Dirty": 52371456
+      },
+      {
+        "value_bytes": 256,
+        "verified_keys": 65536,
+        "VmHWM": 54054912,
+        "VmRSS": 54054912,
+        "RssAnon": 45457408,
+        "VmSwap": 0,
+        "Rss": 54054912,
+        "Pss": 54050816,
+        "Private_Dirty": 54050816
+      },
+      {
+        "value_bytes": 32,
+        "verified_keys": 65536,
+        "VmHWM": 54054912,
+        "VmRSS": 54054912,
+        "RssAnon": 45457408,
+        "VmSwap": 0,
+        "Rss": 54054912,
+        "Pss": 54050816,
+        "Private_Dirty": 54050816
+      },
+      {
+        "value_bytes": 256,
+        "verified_keys": 65536,
+        "VmHWM": 54054912,
+        "VmRSS": 54054912,
+        "RssAnon": 45457408,
+        "VmSwap": 0,
+        "Rss": 54054912,
+        "Pss": 54050816,
+        "Private_Dirty": 54050816
+      }
+    ]
+  },
+  {
+    "server_sha256": "3221e34ced22ca5e7202fdefefd1f440dbe77f79e672a45650173b2efe827db3",
+    "samples": [
+      {
+        "value_bytes": 256,
+        "verified_keys": 65536,
+        "VmHWM": 53784576,
+        "VmRSS": 53784576,
+        "RssAnon": 45379584,
+        "VmSwap": 0,
+        "Rss": 53784576,
+        "Pss": 53780480,
+        "Private_Dirty": 53780480
+      },
+      {
+        "value_bytes": 256,
+        "verified_keys": 65536,
+        "VmHWM": 72699904,
+        "VmRSS": 72699904,
+        "RssAnon": 64294912,
+        "VmSwap": 0,
+        "Rss": 72699904,
+        "Pss": 72695808,
+        "Private_Dirty": 72695808
+      },
+      {
+        "value_bytes": 32,
+        "verified_keys": 65536,
+        "VmHWM": 71516160,
+        "VmRSS": 67772416,
+        "RssAnon": 59367424,
+        "VmSwap": 0,
+        "Rss": 67772416,
+        "Pss": 67768320,
+        "Private_Dirty": 67768320
+      },
+      {
+        "value_bytes": 256,
+        "verified_keys": 65536,
+        "VmHWM": 71516160,
+        "VmRSS": 67772416,
+        "RssAnon": 59367424,
+        "VmSwap": 0,
+        "Rss": 67772416,
+        "Pss": 67768320,
+        "Private_Dirty": 67768320
+      }
+    ]
+  }
+]
