@@ -1,5 +1,6 @@
 use super::{
     Change, Engine, ReplicaConfig,
+    lineage::Lineage,
     peer::{Peer, Value},
 };
 use crate::server::{
@@ -65,7 +66,7 @@ impl Read for Chunks<'_> {
     }
 }
 
-fn validate_epoch(epoch: &Bytes) -> io::Result<()> {
+pub(super) fn validate_epoch(epoch: &Bytes) -> io::Result<()> {
     if epoch.len() != 40 || !epoch.iter().all(u8::is_ascii_hexdigit) {
         return Err(io::Error::other("invalid replication history"));
     }
@@ -105,8 +106,10 @@ fn committed(
     revision: u64,
     origin: (Bytes, u64),
 ) -> io::Result<()> {
-    engine.replication.upstream.as_mut().unwrap().origin = Some(origin);
     engine.commit_journal()?;
+    engine.replication.epoch = origin.0.clone();
+    engine.replication.revision = origin.1;
+    engine.replication.upstream.as_mut().unwrap().origin = Some(origin);
     let journal = engine.journal.as_ref().map(|log| log.revision);
     let link = engine.replication.upstream.as_mut().unwrap();
     link.epoch = epoch;
@@ -124,20 +127,13 @@ impl Connection {
         epoch: Bytes,
         revision: u64,
         origin: (Bytes, u64),
-        ancestors: &[Value],
+        topology: (Vec<Bytes>, Lineage),
     ) -> io::Result<()> {
-        let lineage = ancestors
-            .iter()
-            .map(|v| {
-                let id = v.bytes()?;
-                validate_epoch(id)?;
-                Ok(id.clone())
-            })
-            .collect::<io::Result<Vec<_>>>()?;
+        let (ancestors, lineage) = topology;
         let (config, old) = {
             let engine = self.db.lock();
             self.check(&engine)?;
-            if lineage.contains(&engine.replication.id) || lineage.len() > 32 {
+            if ancestors.contains(&engine.replication.id) || ancestors.len() > 32 {
                 return Err(io::Error::other("replication loop"));
             }
             let keys = engine.journal.as_ref().map(|_| {
@@ -217,13 +213,13 @@ impl Connection {
             }
             engine.functions = catalog;
             engine.functions.publish_counts(&engine.running);
-            engine.replication.epoch = staging.replication.epoch;
+            engine.replication.lineage = lineage;
             engine.replication.history.clear();
             engine.replication.history_bytes = 0;
             engine.replication.revisions.clear();
             engine.replication.peers.clear();
             let link = engine.replication.upstream.as_mut().unwrap();
-            link.ancestors = lineage;
+            link.ancestors = ancestors;
             link.full_syncs += 1;
             link.durable = None;
             committed(&mut engine, epoch, revision, origin)?;
@@ -239,6 +235,7 @@ impl Connection {
         revision: u64,
         origin: (Bytes, u64),
         changes: Vec<Change>,
+        record_history: Bytes,
     ) -> io::Result<()> {
         let mut engine = self.db.lock();
         self.check(&engine)?;
@@ -273,22 +270,25 @@ impl Connection {
             engine.functions = functions::Catalog::recover(&catalog).map_err(io::Error::other)?;
             engine.functions.publish_counts(&engine.running);
         }
-        for change in changes {
+        for change in &changes {
             let db = &mut engine.dbs[usize::from(change.db)];
-            match change.value {
-                Some(value) => db.store(&change.key, value, change.expires),
+            match &change.value {
+                Some(value) => db.store(&change.key, value.clone(), change.expires),
                 None => {
                     db.delete(&change.key);
                 }
             }
         }
-        committed(&mut engine, epoch, revision, origin)
+        committed(&mut engine, epoch, revision, origin)?;
+        engine.replication.retain_batch(record_history, changes);
+        Ok(())
     }
 
     fn run(&mut self, port: u16) -> io::Result<()> {
         let port = port.to_string();
         let id = self.db.lock().replication.id.clone();
         let mut resumed = false;
+        let mut handshake = true;
         loop {
             let (history, applied, durable) = {
                 let mut engine = self.db.lock();
@@ -313,7 +313,7 @@ impl Connection {
             let durable = durable.map_or_else(|| "-1".into(), |n| n.to_string());
             let Value::Array(reply) = self.peer.call(&[
                 b"RVREPL",
-                b"PULL",
+                if handshake { b"RESUME" } else { b"PULL" },
                 &id,
                 port.as_bytes(),
                 epoch,
@@ -323,6 +323,7 @@ impl Connection {
             else {
                 return Err(io::Error::other("invalid replication response"));
             };
+            handshake = false;
             let [kind, epoch, revision, origin, root_rev, extra @ ..] = reply.as_slice() else {
                 return Err(io::Error::other("missing replication cursor"));
             };
@@ -333,11 +334,52 @@ impl Connection {
             validate_epoch(&root)?;
             let position = (root, root_rev.number()?);
             match (kind.bytes()?.as_ref(), extra) {
-                (b"FULL", [Value::Array(ancestors)]) => {
-                    self.full(epoch, revision, position, ancestors)?;
-                    resumed = true;
+                (
+                    kind @ (b"FULL" | b"CONTINUE"),
+                    [Value::Array(ancestry), Value::Array(historical)],
+                ) => {
+                    let ancestors = ancestry
+                        .iter()
+                        .map(|v| {
+                            let id = v.bytes()?;
+                            validate_epoch(id)?;
+                            Ok(id.clone())
+                        })
+                        .collect::<io::Result<Vec<_>>>()?;
+                    if ancestors.len() > 32
+                        || ancestors.contains(&id)
+                        || position != (epoch.clone(), revision)
+                    {
+                        return Err(io::Error::other("invalid replication topology"));
+                    }
+                    let lineage = Lineage::parse(historical, &epoch)?;
+                    if kind == b"FULL" {
+                        self.full(epoch, revision, position, (ancestors, lineage))?;
+                        resumed = true;
+                    } else {
+                        if revision != applied
+                            || history != epoch && !lineage.accepts(&history, applied)
+                        {
+                            return Err(io::Error::other("invalid replication resume point"));
+                        }
+                        let mut engine = self.db.lock();
+                        self.check(&engine)?;
+                        engine.replication.lineage = lineage;
+                        engine.replication.epoch = epoch.clone();
+                        let link = engine.replication.upstream.as_mut().unwrap();
+                        link.ancestors = ancestors;
+                        link.epoch = epoch;
+                        link.origin = Some(position);
+                        link.connected = true;
+                        link.partial_syncs += 1;
+                        resumed = true;
+                        engine.replication.notify_readers();
+                        engine.replication.wake();
+                    }
                 }
-                (b"DELTA", bytes) => {
+                (b"DELTA", [history, bytes @ ..]) => {
+                    let record_history = history.bytes()?.clone();
+                    validate_epoch(&record_history)?;
                     let changes = match bytes {
                         [Value::Bytes(data)] => read_batch(data.as_ref())?,
                         [] => read_batch(Chunks {
@@ -347,7 +389,7 @@ impl Connection {
                         })?,
                         _ => return Err(io::Error::other("invalid replication delta")),
                     };
-                    self.delta(epoch, revision, position, changes)?;
+                    self.delta(epoch, revision, position, changes, record_history)?;
                 }
                 (b"IDLE", []) if epoch == history && revision == applied => {
                     let mut engine = self.db.lock();

@@ -57,7 +57,7 @@ impl Object {
             Self::Json(_) => "ReJSON-RL",
         }
     }
-    fn reply(&self) -> Reply {
+    pub(super) fn reply(&self) -> Reply {
         match self {
             Self::String(b) => Reply::Bulk(b.clone()),
             Self::Hash(h) => Reply::Map(
