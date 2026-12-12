@@ -397,7 +397,7 @@ impl Engine {
                 }
                 self.drop_searches(Some(s.db));
                 self.dbs[s.db]
-                    .run(Flushdb, &[], now)
+                    .run(Flushdb, a, now)
                     .unwrap_or_else(Reply::error)
             }
             Flushall => {
@@ -406,7 +406,7 @@ impl Engine {
                 }
                 self.drop_searches(None);
                 for db in &mut self.dbs[..16] {
-                    if let Err(e) = db.run(Flushdb, &[], now) {
+                    if let Err(e) = db.run(Flushdb, a, now) {
                         return Reply::error(e);
                     }
                 }

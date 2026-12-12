@@ -93,13 +93,13 @@ impl StoredSet {
             };
         }
     }
-    pub(super) fn len(&self) -> usize {
+    pub(in crate::server::db) fn len(&self) -> usize {
         match self {
             Self::Packed { len, .. } => *len,
             Self::Indexed(z) | Self::Restored(z) => z.order.len(),
         }
     }
-    pub(super) fn is_indexed(&self) -> bool {
+    pub(in crate::server::db) fn is_indexed(&self) -> bool {
         matches!(self, Self::Indexed(_))
     }
     pub(in crate::server) fn encoding(&self) -> &'static str {

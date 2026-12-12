@@ -440,6 +440,8 @@ Configure `maxmemory` in bytes and `maxmemory-policy` with CONFIG SET. A zero bu
 
 Supported policies are `noeviction`, `allkeys-lru`, `allkeys-lfu`, `allkeys-random`, `volatile-lru`, `volatile-lfu`, `volatile-random` and `volatile-ttl`. The server ranks all eligible keys when it needs space. A command's changed keys are protected. An allocation that cannot fit returns OOM and restores its writes and candidate evictions. LFU uses unsampled reference counts for the running process. Activity counters restart with the process.
 
+`UNLINK` and `FLUSHDB ASYNC` / `FLUSHALL ASYNC` detach keys immediately. A bounded background worker releases large indexed collections and flushed batches. `CONFIG SET lazyfree-lazy-server-del yes` also enables this for internal deletions and replacements. `INFO MEMORY` reports queued objects in `lazyfree_pending_objects` and completed background releases in `lazyfreed_objects`. Flushes still visit keys to preserve revisions, indexes and notifications. Retained history and active snapshots retain their own references. When the worker queue is full the caller releases the retired objects synchronously.
+
 Use `OBJECT FREQ key`, `OBJECT IDLETIME key`, `OBJECT ENCODING key`, `RVHOTKEYS count` and `RVBIGKEYS count` to inspect key activity and size. The last two return key/value pairs in descending rank.
 ### Change-data capture
 

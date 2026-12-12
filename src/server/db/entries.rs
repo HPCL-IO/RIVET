@@ -209,18 +209,20 @@ impl Entries {
         value: Entry<Object>,
         prior: Option<Access>,
         observation: Option<Observation>,
-    ) {
+    ) -> Option<Entry<Object>> {
         match self.occupied_or_vacant(key, hash) {
             hash_table::Entry::Occupied(mut entry) => {
                 let row = entry.get_mut();
-                row.value = value;
+                let previous = std::mem::replace(&mut row.value, value);
                 if let Some(observation) = observation {
                     observation.apply(row.access.get_mut());
                 }
+                Some(previous)
             }
             hash_table::Entry::Vacant(entry) => {
                 entry.insert(Row::new(key.clone(), hash, value, prior, observation));
                 self.added();
+                None
             }
         }
     }

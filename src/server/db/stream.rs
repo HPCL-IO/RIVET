@@ -160,6 +160,9 @@ impl Stream {
             }
         }
     }
+    pub(super) fn release_effort(&self) -> usize {
+        self.entries.len().saturating_add(self.groups.len())
+    }
     pub(super) fn element_names(
         &self,
         previous: Option<&Self>,

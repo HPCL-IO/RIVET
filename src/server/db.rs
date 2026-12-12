@@ -14,6 +14,7 @@ pub(super) mod field_expiry;
 mod geo;
 mod hll;
 pub(super) mod json;
+pub(super) mod lazyfree;
 mod lcs;
 pub(super) mod list;
 mod listpack;
@@ -161,6 +162,9 @@ impl StringPair for &[Bytes; 2] {
 }
 
 pub(super) struct Db {
+    history_release_until: u64,
+    pub(in crate::server) lazy_server_del: bool,
+    pub(in crate::server) release_counters: Option<Arc<lazyfree::Counters>>,
     pub(in crate::server) stream_node_entries: usize,
     pub(in crate::server) hll_sparse_bytes: usize,
     pub(in crate::server) list_limits: list::Limits,
@@ -299,6 +303,9 @@ impl Db {
     }
     pub fn new(capacity: usize, epoch: Bytes) -> Self {
         Self {
+            history_release_until: 0,
+            lazy_server_del: false,
+            release_counters: None,
             stream_node_entries: 100,
             hll_sparse_bytes: 3000,
             list_limits: Default::default(),
@@ -471,18 +478,23 @@ impl Db {
             );
         }
         self.feed_update(k, Some(&v));
-        let revision = self.data.append(k.clone(), Some(v.clone()));
+        let revision = self.append_revision(k.clone(), Some(v.clone()));
         let prior = self
             .transaction
             .as_mut()
             .and_then(|tx| tx.detached_access.remove(k));
-        self.data.entries.put(
+        let previous = self.data.entries.put(
             k,
             hash,
             crate::Entry { revision, value: v },
             prior,
             self.observation,
         );
+        if self.lazy_server_del
+            && let Some(previous) = previous
+        {
+            self.release_value(previous.value)
+        }
     }
     fn update(&mut self, k: &Bytes, v: Object) {
         let ttl = self.deadlines.get(k).copied();
@@ -552,17 +564,30 @@ impl Db {
         true
     }
     pub(super) fn delete(&mut self, k: &Bytes) -> bool {
+        self.remove_key(k, self.lazy_server_del)
+    }
+    fn remove_key(&mut self, key: &Bytes, asynchronous: bool) -> bool {
+        let Some(value) = self.detach_value(key) else {
+            return false;
+        };
+        if asynchronous {
+            self.release_value(value)
+        }
+        true
+    }
+    fn detach_value(&mut self, k: &Bytes) -> Option<Object> {
         let hash = self.data.entries.hash(k);
         if !self.prepare_change(k, hash, None, None, None) {
-            return false;
+            return None;
         }
-        if let Some((_, Some(access))) = self.data.entries.remove_hashed(k, hash)
+        let (removed, access) = self.data.entries.remove_hashed(k, hash)?;
+        if let Some(access) = access
             && let Some(tx) = &mut self.transaction
         {
             tx.detached_access.insert(k.clone(), access);
         }
         self.feed_update(k, None);
-        self.data.append(k.clone(), None);
+        self.append_revision(k.clone(), None);
         self.set_deadline(k, None);
         self.changed(k);
         for keys in [&mut self.journal_keys, &mut self.replica_keys]
@@ -577,7 +602,7 @@ impl Db {
                 },
             );
         }
-        true
+        Some(removed.value)
     }
     pub fn expire_key(&mut self, k: &Bytes, now: i64) {
         self.record_access(k);
@@ -690,7 +715,7 @@ impl Db {
         let [key, value] = args.into_pair();
         let event = Object::string(value);
         self.feed_update(&key, Some(&event));
-        self.data.append(key, Some(event));
+        self.append_revision(key, Some(event));
         self.sequence = sequence;
         Ok(())
     }
@@ -905,14 +930,8 @@ impl Db {
                 self.expire_due(now, usize::MAX);
                 Ok(Reply::Int(self.data.entries.len() as i64))
             }
-            Flushdb if a.is_empty() => {
-                if let Some(pending) = &mut self.invalidations {
-                    pending.push(None);
-                }
-                let keys: Vec<_> = self.data.entries.keys().cloned().collect();
-                for k in keys {
-                    self.delete(&k);
-                }
+            Flushdb if a.len() <= 1 => {
+                self.clear_keys(matches!(a,[flag] if eq(flag,b"ASYNC")));
                 Ok(Reply::ok())
             }
             Get | Getdel | Strlen if a.len() == 1 => {
@@ -976,7 +995,7 @@ impl Db {
                     n += i64::from(if matches!(op, Exists | Touch) {
                         self.get(k).is_some()
                     } else {
-                        self.delete(k)
+                        self.remove_key(k, op == Unlink)
                     });
                 }
                 Ok(Reply::Int(n))

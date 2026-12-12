@@ -28,6 +28,7 @@ struct Settings {
     latency_ms: u64,
     script_busy_ms: u64,
     latency_tracking: bool,
+    lazy_server_del: bool,
     notifications: String,
     stream_node_entries: usize,
     hll_sparse_bytes: usize,
@@ -49,6 +50,7 @@ impl Default for Settings {
             latency_ms: 0,
             script_busy_ms: 5000,
             latency_tracking: true,
+            lazy_server_del: false,
             notifications: String::new(),
             stream_node_entries: 100,
             hll_sparse_bytes: 3000,
@@ -98,14 +100,19 @@ impl Settings {
                 .ok_or(SYNTAX)?;
             return Ok(());
         }
-        if eq(name, b"latency-tracking") {
-            self.latency_tracking = if eq(raw, b"yes") {
+        if eq(name, b"latency-tracking") || eq(name, b"lazyfree-lazy-server-del") {
+            let value = if eq(raw, b"yes") {
                 true
             } else if eq(raw, b"no") {
                 false
             } else {
                 return Err(SYNTAX);
             };
+            if eq(name, b"latency-tracking") {
+                self.latency_tracking = value
+            } else {
+                self.lazy_server_del = value
+            }
             return Ok(());
         }
         if eq(name, b"hash-max-listpack-value") || eq(name, b"hash-max-ziplist-value") {
@@ -177,6 +184,10 @@ impl Settings {
                 if self.latency_tracking { "yes" } else { "no" }.to_owned(),
             ),
             ("notify-keyspace-events", self.notifications.clone()),
+            (
+                "lazyfree-lazy-server-del",
+                if self.lazy_server_del { "yes" } else { "no" }.to_owned(),
+            ),
             (
                 "stream-node-max-entries",
                 self.stream_node_entries.to_string(),
@@ -805,6 +816,7 @@ impl Engine {
         self.replication.ping_period = self.admin.settings.ping_period;
         for db in &mut self.dbs {
             db.stream_node_entries = self.admin.settings.stream_node_entries;
+            db.lazy_server_del = self.admin.settings.lazy_server_del;
             db.hll_sparse_bytes = self.admin.settings.hll_sparse_bytes;
             db.list_limits.fill = self.admin.settings.list.fill;
             db.list_limits.depth = self.admin.settings.list.depth;
