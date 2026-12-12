@@ -19,10 +19,12 @@ This release candidate extends the embedded library, network server and deployme
 ## Deployment boundaries
 
 - The official Redis Tcl results and the command-level differential tests measure different workloads. Consult the per-unit report before selecting a deployment for a particular Redis application.
-- Search operates on the local worker's documents. The SSD tier covers large strings, bitmap payloads, list elements and registered extension payloads. Indexes and other collection data remain resident.
-- A retained cursor can cross a promotion along a shared history. A divergent branch or an expired retention window requires a new snapshot. Consumers should handle repeat delivery after an acknowledgment or checkpoint failure.
+- Search operates on the local worker's documents. The SSD tier covers large strings, bitmap payloads, list elements and registered extension payloads. Indexes and other collection data remain resident. Recovery rebuilds the SSD segments from a snapshot or journal.
+- Stock Redis Sentinels can promote RIVET replicas. Data replication uses RVREPL between RIVET peers. An asynchronous promotion can lose an acknowledged write when another replica becomes primary. A retained cursor can cross a promotion along a shared history. A divergent branch or an expired retention window requires a new snapshot. Consumers should handle repeat delivery after an acknowledgment or checkpoint failure.
 - Network-shard and quorum transactions have explicit key, image and request-size limits. Stock cluster clients can enforce a single slot before sending a command. A direct RESP connection can submit cross-owner operations. [Network shard guide](ha/SHARDING.md) · [Quorum guide](ha/README.md)
-- Root replication covers the primary namespace. Tenant storage has separate journals and backups. Native snapshots preserve linked time-series rules. Redis RDB import rejects unsupported producer-deduplication and unowned-pending stream metadata.
+- The standalone quorum endpoint serves data commands and transactions with one dedicated password. Scripts, blocking operations, subscriptions and tenant administration use other deployment modes. Network-shard transactions use database zero and declared keys. The independent worker and multi-region failure tests ran on one physical host.
+- Lua scripts run with a deadline. The EVAL debug and breakpoint helpers use Redis's ordinary execution behavior with the interactive script debugger disabled.
+- Root replication covers the primary namespace. Tenant storage has separate journals and backups. Pause source writes during live migration. Native snapshots preserve linked time-series rules, Wasm catalogs and registered types. Redis RDB export supports database-zero search schemas and rejects native Wasm catalogs and registered types. Redis RDB import rejects unsupported producer-deduplication and unowned-pending stream metadata.
 
 ## External verification and publication
 

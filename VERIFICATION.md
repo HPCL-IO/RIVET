@@ -2,11 +2,13 @@
 
 ## Official Redis functional tests
 
-The Redis 8.0.4 Tcl runner recorded **329 matching passes out of 2,286 reference passes (14.39%)** on RIVET revision `e579006`. The run included 93 of the 96 units in the upstream default suite. Each unit ran against a fresh stock Redis process and a fresh RIVET process. The comparison counted passing assertions with the same test name in the same unit on both servers. An early fixture failure on RIVET contributed zero for subsequent reference passes. [Per-unit results](tests/results/redis-8.0.4-e579006.json)
+The Redis 8.0.4 Tcl runner recorded **581 matching passes out of 2,287 reference passes (25.40%)** on RIVET revision `9a6b625`. The run included 93 of the 96 units in the upstream default suite. Each unit ran against a fresh stock Redis process and a fresh RIVET process. The comparison counted passing assertions with the same test name in the same unit on both servers. An early fixture failure on RIVET contributed zero for subsequent reference passes. [Per-unit results](tests/results/redis-8.0.4-9a6b625.json)
 
-The upstream runner's external-server mode executed reference assertions in 39 units. The other 54 produced no reference passes, including all 13 cluster units. The stock `unit/type/set` fixture required a managed child PID after 107 passing assertions. Two stock assertions in `integration/redis-cli` failed and were excluded from the denominator. The three omitted units were `unit/violations`, `integration/corrupt-dump` and `integration/corrupt-dump-fuzzer`. Upstream maintains its module API and Sentinel test runners separately. The percentage describes the observed reference assertions in this run. The cluster-client, Sentinel, replication and module comparisons in this repository exercise separate fixtures.
+The upstream runner's external-server mode executed reference assertions in 39 units. The other 54 produced no reference passes, including all 13 cluster units. The stock `unit/type/set` fixture required a managed child PID after 107 passing assertions. One stock assertion in `integration/redis-cli` failed and was excluded from the denominator. The sorted-set unit matched 222 of 324 reference passes before RIVET rejected a replication configuration parameter. The three omitted units were `unit/violations`, `integration/corrupt-dump` and `integration/corrupt-dump-fuzzer`. Upstream maintains its module API and Sentinel test runners separately. The percentage describes the observed reference assertions in this run. The cluster-client, Sentinel, replication and module comparisons in this repository exercise separate fixtures.
 
-The same 93 units on revision `ced36dd` recorded 288/2,288 (12.59%). [Previous expanded run](tests/results/redis-8.0.4-ced36dd.json)
+The same 93 units on revision `e579006` recorded 329/2,286 (14.39%). [Previous release development run](tests/results/redis-8.0.4-e579006.json)
+
+Revision `ced36dd` recorded 288/2,288 (12.59%). [Previous expanded run](tests/results/redis-8.0.4-ced36dd.json)
 
 An earlier run on revision `15eb35e` recorded 235/2,038 (11.53%) in 34 selected units. Its smaller selection and shorter time limit give it a different denominator. [Earlier measurements](tests/results/redis-8.0.4-15eb35e.json)
 
@@ -21,7 +23,16 @@ python tests/upstream_matrix.py --server /path/to/rivet-server \
 
 ## Workload comparisons
 
-The four-server RESP benchmark used eight clients, a pipeline depth of 16, 1,024 warm keys and 64-byte values. Each run measured 100,000 requests. The three-run medians correspond to the recorded server versions, CPU allocation and local WSL2 environment. [Raw runs and environment](benches/results/resp-9da1aa1.json) · [Benchmark driver](tools/compare_servers.py)
+The packaged static Linux server ran on WSL2 with the server pinned to CPU 0 and the Redis benchmark client pinned to CPU 1. Each of three runs issued one million requests per operation using eight connections, a pipeline depth of 16, 1,024 warm keys and 64-byte values. The table gives the median requests per second. The report records individual latencies, image identifiers and the SHA-256 of the measured executable. [Release candidate measurements](benches/results/resp-9a6b625.json) · [Reproduction instructions](SERVER.md#standalone-server-comparison)
+
+| Server | SET/s | GET/s |
+| --- | ---: | ---: |
+| RIVET `9a6b625` | 187,441 | 269,107 |
+| Redis 8.10.5 | 438,020 | 576,037 |
+| Valkey 9.0.1 | 213,721 | 271,444 |
+| Dragonfly 1.34.1 | 354,359 | 267,594 |
+
+An earlier four-server RESP benchmark used eight clients, a pipeline depth of 16, 1,024 warm keys and 64-byte values. Each run measured 100,000 requests. The three-run medians correspond to the recorded server versions, CPU allocation and local WSL2 environment. [Raw runs and environment](benches/results/resp-9da1aa1.json) · [Benchmark driver](tools/compare_servers.py)
 
 The repeated run on revision `e579006` measured the following median requests per second with the same workload. Other builds and verification jobs shared the host during the run. [Raw repeated run](benches/results/resp-e579006.json)
 
@@ -41,6 +52,10 @@ On release candidate revision `9a6b625`, nine data suites matched 9,623 replies 
 On Linux, an encrypted background snapshot captured 128 MiB of string payloads while clients continued to write. The server RSS before the save was 233,356 KiB. The process high-water mark after the save was 233,560 KiB, an increase of 204 KiB. Restoring the file recovered the pre-write values in both databases. The measurement covers the specified workload and its small set of concurrent changes. Run `tests/verify_background_save.py --server <binary> --rss-report memory.json` on Linux to repeat it. [Memory measurement](tests/results/encrypted-snapshot-188ef4c.json)
 
 ## Independent integration checks
+
+The Windows and Linux Rust workspaces each passed 26 tests. Clippy completed on both platforms. All 25 Windows integration scenarios passed across the initial run and the repeat. The first memcached run encountered a temporary log cleanup error. Both memcached and the browser gateway passed after the test harness waited for the Windows child processes to exit.
+
+The multi-node fixtures ran separate processes or containers on one physical host. Kubernetes v1.36.1 recovered the primary volume after pod replacement, reconciled three instances, required mutual TLS on the replication link and retained three persistent volumes after resource deletion. Three stock Redis Sentinels elected a new RIVET primary while four external sinks resumed their existing change-stream checkpoints. The Linux OCI distribution restored a saved value when started in a new read-only, unprivileged container with the same volume.
 
 The following tests start processes on private endpoints. Tests with a reference port or external service need disposable data. The scripts accept `--help`.
 

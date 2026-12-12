@@ -174,7 +174,7 @@ Set `RIVET_JOURNAL` to an append-only file for crash recovery. A new journal tak
 | `everysec` (default) | The server appends before replying and syncs pending writes about once a second. |
 | `no` | The server appends before replying. The operating system schedules writeback. |
 
-`WAITAOF 1 0 0` explicitly syncs previous local writes. The response reports the local and replica counts. Replica acknowledgements are zero on a standalone instance. A positive replica target waits until the requested number of directly attached replicas have synced the calling connectionÃ¢â‚¬â„¢s write revision to their own journals, or until the timeout expires. Zero milliseconds specifies an indefinite wait. Inside a transaction the command returns the current acknowledgement counts immediately. Graceful shutdown syncs the journal in every mode. Select a fast local disk because journal writes and syncs run under the engine lock.
+`WAITAOF 1 0 0` explicitly syncs previous local writes. The response reports the local and replica counts. Replica acknowledgements are zero on a standalone instance. A positive replica target waits until the requested number of directly attached replicas have synced the calling connection's write revision to their own journals, or until the timeout expires. Zero milliseconds specifies an indefinite wait. Inside a transaction the command returns the current acknowledgement counts immediately. Graceful shutdown syncs the journal in every mode. Select a fast local disk because journal writes and syncs run under the engine lock.
 
 `INFO persistence` reports `rivet_journal_revision` and `rivet_journal_synced_revision`. Journal revisions are global across all logical databases and advance once per committed batch. Revision zero is the initial state. Journal history is retained until the operator archives it. Record the revision at a recovery point and use the offline command on a stopped instance or a consistent copy:
 
@@ -202,7 +202,7 @@ A promoted replica starts a new history at its last applied revision. A subscrib
 
 Rust applications with the `server` feature can keep an in-process replica with `server::EmbeddedReplica`. Start it with a `ReplicaConfig` containing the upstream host and port, then call `wait_ready(timeout)`. `get(database, key)` and `read(database, op, args)` use the local copy. `state()` reports connectivity and the last applied upstream cursor. `wait_revision(&cursor, timeout)` waits for a particular primary write. After a disconnect, local reads continue at the last applied position. Use `follow(host, port)` to select a promoted node and resume from the current local cursor. The replica opens an outbound connection and does not participate in the server's replica acknowledgement counts.
 
-`ROLE` and `INFO REPLICATION` report link state, offsets and direct replicas. `WAIT n milliseconds` waits for direct replicas to apply the requesting connectionÃ¢â‚¬â„¢s previous writes. `WAITAOF local n milliseconds` additionally checks each replicaÃ¢â‚¬â„¢s journal sync position. Both return the counts reached before timeout. To read a write from a replica, obtain `[history, revision]` with `RVREPLREV` on the primary, then issue `RVWAITREV history revision milliseconds` on the replica. A reply of 1 confirms that the revision is visible. A timeout returns 0. The originating history travels through cascades.
+`ROLE` and `INFO REPLICATION` report link state, offsets and direct replicas. `WAIT n milliseconds` waits for direct replicas to apply the requesting connection's previous writes. `WAITAOF local n milliseconds` additionally checks each replica's journal sync position. Both return the counts reached before timeout. To read a write from a replica, obtain `[history, revision]` with `RVREPLREV` on the primary, then issue `RVWAITREV history revision milliseconds` on the replica. A reply of 1 confirms that the revision is visible. A timeout returns 0. The originating history travels through cascades.
 
 Standard Redis Sentinel discovers replicas from INFO and promotes and reparents them through SLAVEOF, the REPLICAOF alias. Run `tests/verify_sentinel.py --rivet-image <image>` to exercise automatic failover with three independent Sentinels and three RIVET nodes. Delivery acknowledgements describe replication progress. A write can still be lost when a different replica wins an asynchronous failover.
 
@@ -394,18 +394,24 @@ Release measurements on Windows x64, Intel Core i9-10900KF, loopback TCP, with s
 Both listeners used the same RIVET release engine. Redis 7.2.11 served as the independent reference for compatibility and bidirectional migration.
 ### Standalone server comparison
 
-On December 12, 2026, the same Redis 8.10.5 benchmark client measured the following median requests per second over three runs per operation. The test used the WSL2 Linux container host, one pinned server CPU and a separate pinned client CPU, 8 connections, a pipeline of 16, 100,000 requests per run, 1,024 prewarmed keys and 64-byte values. Each server ran separately on container loopback. Other workloads shared the host. This experiment covers in-memory GET and SET with persistence disabled.
+On December 12, 2026, the Redis 8.10.5 benchmark client measured the packaged Linux server on WSL2. The server and client each had a separate pinned CPU. Each of three runs used eight connections, a pipeline depth of 16, one million requests per operation, 1,024 warm keys and 64-byte values. The table gives median requests per second for in-memory operations on container loopback.
 
 | Server | SET/s | GET/s |
-|---|---:|---:|
-| RIVET `9da1aa1` | 305,810 | 442,478 |
-| Redis 8.10.5 | 763,359 | 980,392 |
-| Valkey 9.0.1 | 495,050 | 680,272 |
-| Dragonfly 1.34.1 | 343,643 | 354,610 |
+| --- | ---: | ---: |
+| RIVET `9a6b625` | 187,441 | 269,107 |
+| Redis 8.10.5 | 438,020 | 576,037 |
+| Valkey 9.0.1 | 213,721 | 271,444 |
+| Dragonfly 1.34.1 | 354,359 | 267,594 |
 
-The [raw results](benches/results/resp-9da1aa1.json) include the image IDs, the server arguments, throughput and latency percentiles for every run. RIVET used Cargo's release profile and the server and client features. Valkey used the source tag 9.0.1 with libc allocation and `OPT=-O2`. Dragonfly used one proactor thread and epoll.
+The raw report records the binary checksum, image IDs, server arguments, throughput and latency percentiles. Valkey was built from tag 9.0.1 with libc allocation and `OPT=-O2`. Dragonfly used one proactor thread and epoll. [Release candidate results](benches/results/resp-9a6b625.json) · [Earlier comparisons](VERIFICATION.md#workload-comparisons)
 
-Run `python tools/compare_servers.py --rivet-image <image> --valkey-image <image> --out results.json` on a Linux Podman host or Podman machine. Each image needs `taskset` and its server executable on PATH. The harness binds CPU 0 and CPU 1 by default. Use `--server-cpus` and `--client-cpus` to choose available cores.
+To reproduce the timing, extract `rivet-server` from the Linux release archive and build a local image from `debian:trixie` with the executable on PATH at `/usr/local/bin/rivet-server` and mode 0755. Each benchmark image needs `taskset`. Use the following on a Linux Podman host with CPU 0 and CPU 1 available. Use `--server-cpus` and `--client-cpus` to select other cores.
+
+```sh
+python tools/compare_servers.py --rivet-image <local-image> --valkey-image <valkey-image> \
+  --requests 1000000 --runs 3 --out results.json
+```
+
 ### Sharded and replayable subscriptions
 
 `SSUBSCRIBE`, `SUNSUBSCRIBE` and `SPUBLISH` share a separate channel namespace. `PUBSUB SHARDCHANNELS` and `PUBSUB SHARDNUMSUB` report shard subscriptions on this node.
