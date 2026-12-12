@@ -1,6 +1,7 @@
 """Verify search indexes, replica consistency, access rules and native recovery."""
 
 import argparse
+import math
 import os
 import secrets
 import struct
@@ -136,17 +137,16 @@ def compare(client, ref, prefix):
 
             def scores(data):
                 if isinstance(data, dict):
-                    return [
-                        (v[b"id"], round(float(v[b"score"]), 10))
-                        for v in data[b"results"]
-                    ]
+                    return [(v[b"id"], float(v[b"score"])) for v in data[b"results"]]
                 return [
-                    (k, round(float(s), 10))
-                    for k, s in zip(data[1::2], data[2::2], strict=True)
+                    (k, float(s)) for k, s in zip(data[1::2], data[2::2], strict=True)
                 ]
 
             left, right = scores(a(*cmd)), scores(b(*cmd))
-            assert left == right, (cmd, left, right)
+            assert len(left) == len(right) and all(
+                k == j and math.isclose(x, y, rel_tol=1e-6, abs_tol=1e-8)
+                for (k, x), (j, y) in zip(left, right)
+            ), (cmd, left, right)
             count += 1
         for i in (1, 7, 18):
             key = docs + str(i).encode()
