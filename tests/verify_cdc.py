@@ -6,7 +6,6 @@ import base64
 import json
 import os
 import subprocess
-import sys
 import tempfile
 import threading
 import time
@@ -17,9 +16,12 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import redis
-from verify_network import port, process, wait_for
+from verify_network import companion, port, process, wait_for
 
-ROOT = Path(__file__).resolve().parents[1]
+
+def cdc_binary(server=None):
+    reference = server or Path("rivet-server" + (".exe" if os.name == "nt" else ""))
+    return companion(reference, "rivet-cdc")
 
 
 @contextmanager
@@ -189,8 +191,7 @@ def verify(args):
         target, read = destination(args.sink, stack, args, args.runtime)
         env["RIVET_CDC_TARGET"] = target
         cmd = [
-            sys.executable,
-            ROOT / "tools/cdc.py",
+            cdc_binary(args.server),
             args.sink,
             "--checkpoint",
             root / "checkpoint.sqlite",
@@ -262,6 +263,7 @@ def destination_arguments(parser):
 
 
 def checkpoint_election(stack, runtime, images, root, secret, original):
+    binary = cdc_binary(getattr(images, "server", None))
     destinations = {
         kind: destination(kind, stack, images, runtime)
         for kind in ("webhook", "postgres", "kafka", "nats")
@@ -271,8 +273,7 @@ def checkpoint_election(stack, runtime, images, root, secret, original):
         def send(item):
             kind, (target, _) = item
             command = [
-                sys.executable,
-                ROOT / "tools/cdc.py",
+                binary,
                 kind,
                 "--checkpoint",
                 root / f"{kind}.sqlite",

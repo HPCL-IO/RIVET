@@ -4,7 +4,7 @@ Each shard runs a Redis Cluster frontend, a private RIVET worker and a persisten
 
 ## Deploy
 
-Build the server with the `server` feature and install Python 3.11 or newer with the `redis` package. All machines use an identical JSON membership file, an independent volume for each member and the same etcd group name. The member order determines the initial assignment of 16,384 slots. Names and addresses must be unique and stable.
+Build the server with the `server` feature and the frontend with `cargo build --release -p rivet-ha --bin rivet-shards`. The frontend is a single binary and needs no Python runtime. All machines use an identical JSON membership file, an independent volume for each member and the same etcd group name. The member order determines the initial assignment of 16,384 slots. Names and addresses must be unique and stable.
 
 ```json
 [
@@ -23,7 +23,7 @@ RIVET_QUORUM_WORKER=1 RIVET_NATIVE_BIND=127.0.0.1:6380 RIVET_REDIS_BIND=127.0.0.
 The following frontend runs on east. On each other host change the member name, listener port and volume path. Give the SQLite directory durable local storage, including its WAL. The advertised names must resolve from clients and peer frontends. With a private TLS authority, supply `--peer-ca` to verify peer frontend certificates.
 
 ```sh
-python ha/shards.py --members members.json --node east --host 0.0.0.0 --port 7001 \
+rivet-shards --members members.json --node east --host 0.0.0.0 --port 7001 \
   --volume /var/lib/rivet/east.sqlite --group orders \
   --worker-password-file /run/secrets/worker-password \
   --password-file /run/secrets/data-password --admin-password-file /run/secrets/shard-admin \
@@ -33,7 +33,7 @@ python ha/shards.py --members members.json --node east --host 0.0.0.0 --port 700
   --etcd-cert /run/secrets/etcd-client.crt --etcd-key /run/secrets/etcd-client.key
 ```
 
-An etcd token file is supported with `--etcd-token-file`. The prefix is `/rivet/shards/<group>/`. To encrypt stored keys and values, install the Python `cryptography` package and give every frontend the same random 32-byte `--storage-key-file` when creating the group. Each object uses an HMAC key identifier and an authenticated AES-256-GCM payload. Encryption covers the global journal, pending deliveries and staged transfers. Slot numbers, topology, object sizes and revision metadata remain visible. Preserve the key with the volumes.
+An etcd token file is supported with `--etcd-token-file`. The prefix is `/rivet/shards/<group>/`. To encrypt stored keys and values, give every frontend the same random 32-byte `--storage-key-file` when creating the group. The file holds the raw key bytes. Each object uses an HMAC key identifier and an authenticated AES-256-GCM payload. Encryption covers the global journal, pending deliveries and staged transfers. Slot numbers, topology, object sizes and revision metadata remain visible. Preserve the key with the volumes.
 
 ## Routing and delivery
 
@@ -51,4 +51,4 @@ Transactions support up to 64 changed keys. A proposed batch must fit the 1 MiB 
 
 Find the destination ID with `CLUSTER MYID`. Authenticate as `admin` and run `RVCLUSTER MOVE slot destination-id` on the source. Other slots can advance while the transfer is active. The selected slot returns `TRYAGAIN` until publication. The donor uploads only that slot. The receiver verifies the count and digest, commits the images to its own volume, then publishes the new owner. The donor removes its old copy after publication. These steps resume after disconnection or process termination. A timed-out caller may repeat the command. Physical movement preserves the global change cursor. `CLUSTER COUNTKEYSINSLOT` and `GETKEYSINSLOT` inspect the local shard.
 
-Run `python tests/verify_host_shards.py --server /path/to/rivet-server` for the isolated three-member etcd and three-shard fixture. Add `--encrypted` to verify encrypted volumes, transfers and journal records.
+Run `python tests/verify_host_shards.py --server /path/to/rivet-server` for the isolated three-member etcd and three-shard fixture. The driver needs Python with the `redis` package and Podman or Docker. It starts `rivet-shards` from the server's directory or from the directory named by `RIVET_BIN_DIR`. Add `--encrypted` to verify encrypted volumes, transfers and journal records.

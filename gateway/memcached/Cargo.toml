@@ -1,0 +1,15 @@
+[package]
+name = "rivet-memcached"
+version = "0.4.0-rc.3"
+edition = "2024"
+authors = ["RIVET team"]
+license = "Apache-2.0"
+repository = "https://github.com/HPCL-IO/RIVET"
+description = "Memcached text, binary and meta protocol gateway for RIVET"
+publish = false
+
+[dependencies]
+blake2 = "0.11"
+rivet-wire = { path = "../../crates/rivet-wire" }
+tokio = { version = "1.54.2", features = ["rt-multi-thread", "net", "io-util", "time", "macros", "sync"] }
+tokio-rustls = { version = "0.26.6", default-features = false, features = ["aws_lc_rs", "tls12"] }

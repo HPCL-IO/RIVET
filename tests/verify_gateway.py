@@ -7,10 +7,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 from pathlib import Path
-import sys
 import tempfile
 import threading
 
+from google.protobuf import descriptor_pb2, descriptor_pool, message_factory
 import grpc
 import httpx
 from opentelemetry.proto.collector.trace.v1.trace_service_pb2 import (
@@ -18,14 +18,25 @@ from opentelemetry.proto.collector.trace.v1.trace_service_pb2 import (
 )
 import redis
 from websockets.sync.client import connect
-from verify_network import port, process, wait_for
+from verify_network import companion, port, process, wait_for
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "gateway"))
-from rpc import types
+
+
+def proto_types():
+    descriptors = descriptor_pb2.FileDescriptorSet.FromString(
+        (ROOT / "gateway" / "rivet.desc").read_bytes()
+    )
+    file = descriptor_pool.DescriptorPool().Add(descriptors.file[0])
+    return {
+        name: message_factory.GetMessageClass(message)
+        for name, message in file.message_types_by_name.items()
+    }
 
 
 def verify(args):
+    types = proto_types()
+    gateway = companion(args.server, "rivet-gateway")
     ports = set()
     while len(ports) < 4:
         ports.add(port())
@@ -75,9 +86,8 @@ def verify(args):
         wait_for(upstream.ping, [server])
         gate = stack.enter_context(
             process(
-                sys.executable,
+                gateway,
                 [
-                    ROOT / "gateway/server.py",
                     "--port",
                     str(hp),
                     "--grpc",

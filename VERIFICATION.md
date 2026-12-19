@@ -285,6 +285,21 @@ The RC2 Windows and Linux workspaces passed 35 Rust tests per platform and Clipp
 
 On Linux, an encrypted background snapshot captured 128 MiB of string payloads while clients continued to write. The server RSS before the save was 233,356 KiB. The process high-water mark after the save was 233,560 KiB, an increase of 204 KiB. Restoring the file recovered the pre-write values in both databases. The measurement covers the specified workload and its small set of concurrent changes. Run `tests/verify_background_save.py --server <binary> --rss-report memory.json` on Linux to repeat it. [Memory measurement](tests/results/encrypted-snapshot-188ef4c.json)
 
+## Rust companion services
+
+On 2026-12-19 the quorum endpoint, network shards, regional replication, HTTP and gRPC gateway, memcached gateway, migration, backup, change data capture, upgrade supervisor and Kubernetes operator became native Rust programs. They keep their flags, environment variables, wire replies, etcd records, SQLite volumes, S3 manifests and checkpoints. The existing drivers changed only how they start each program.
+
+- On Windows, the [quorum](tests/verify_quorum.py) fixture partitioned a three-member etcd group. The [network shard](tests/verify_host_shards.py) fixture passed with plain and encrypted volumes. The [regional](tests/verify_regions.py), [memcached](tests/verify_memcached.py), [HTTP and gRPC](tests/verify_gateway.py), [change data capture](tests/verify_cdc.py) and [backup](tests/verify_backup.py) drivers passed. CDC covered webhook, PostgreSQL, Kafka and NATS sinks, and the backup used an S3-compatible service with conditional creation. [Migration](tests/verify_migration.py), [search migration](tests/verify_search_migration.py), [time series](tests/verify_series.py), probabilistic and vector transfers passed against Redis 8.0.4.
+- On Linux, [live upgrade](tests/verify_handoff.py) passed with and without mutual TLS. The memcached, gateway and regional drivers also passed. The [Kubernetes](tests/verify_kubernetes.py) fixture passed on kind with Kubernetes v1.36.1, including a refusal to adopt a Service owned by another object.
+- In side-by-side runs with the previous implementations:
+  - CDC produced identical event IDs and webhook bodies.
+  - Backup produced identical manifests, and each version restored the other's backups.
+  - Memcached replies were byte-identical over 270 exchanges.
+  - Shard volumes and etcd records stayed readable when the old and new services took turns.
+- The workspace passed formatting and Clippy with warnings denied. 368 tests passed on Windows and 369 on Linux.
+
+The Kafka sink waits for all in-sync replicas but has no idempotent producer. A retry after a lost acknowledgement can repeat a record, so consumers deduplicate by event ID.
+
 ## Independent integration checks
 
 The 0.3.0-rc.1 Windows and Linux Rust workspaces each passed 26 tests. Clippy completed on both platforms. All 25 Windows integration scenarios passed across the initial run and the repeat. The first memcached run encountered a temporary log cleanup error. Both memcached and the browser gateway passed after the test harness waited for the Windows child processes to exit.

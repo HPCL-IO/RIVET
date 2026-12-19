@@ -45,6 +45,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           cargo build --locked --features server,client --bins
+          cargo build --locked -p rivet-upgrade -p rivet-migrate
           python3 tests/verify_fragmented.py target/debug/rivet-server
           cargo build --locked --no-default-features --features native-server --bin rivet-native
           python3 tests/verify_native_topology.py --server target/debug/rivet-native
@@ -86,7 +87,7 @@ jobs:
       - name: Kubernetes operator
         if: runner.os == 'Linux'
         run: |
-          docker build -t rivet-operator:local deploy/kubernetes
+          docker build -t rivet-operator:local -f deploy/kubernetes/Dockerfile .
           mkdir -p "$RUNNER_TEMP/rivet-image"
           cp target/debug/rivet-server "$RUNNER_TEMP/rivet-image/"
           docker build -t rivet-server:local -f - "$RUNNER_TEMP/rivet-image" <<EOF
@@ -98,6 +99,14 @@ jobs:
           trap 'kind delete cluster --name rivet-ci' EXIT
           kind load docker-image --name rivet-ci rivet-operator:local rivet-server:local
           "$RUNNER_TEMP/rivet-functions/bin/python" tests/verify_kubernetes.py --kubeconfig "$RUNNER_TEMP/rivet.kubeconfig" --operator-image rivet-operator:local --server-image rivet-server:local
+      - name: Companion services
+        if: runner.os == 'Linux'
+        run: |
+          cargo build --locked -p rivet-ha -p rivet-gateway -p rivet-memcached
+          "$RUNNER_TEMP/rivet-functions/bin/pip" install pymemcache==4.0.0 grpcio==1.86.0 protobuf==7.37.0 httpx==0.29.0 websockets==17.4 opentelemetry-proto==1.46.1
+          for driver in memcached gateway regions; do
+            "$RUNNER_TEMP/rivet-functions/bin/python" "tests/verify_$driver.py" --server target/debug/rivet-server
+          done
       - name: Embedded C ABI
         if: runner.os == 'Linux'
         run: |

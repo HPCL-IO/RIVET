@@ -2,21 +2,57 @@
 import argparse
 import os
 from pathlib import Path
-import sys
+import re
+import subprocess
 import tempfile
 
 import redis
-from verify_network import port, process, test_lists, test_redis, wait_for
+from verify_network import companion, port, process, test_lists, test_redis, wait_for
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
-from migrate import copy
+MIGRATE = None
+
+
+def endpoint(client):
+    options = client.connection_pool.connection_kwargs
+    host = options.get("host", "localhost")
+    return "127.0.0.1" if host == "localhost" else host, options.get("port", 6379)
+
+
+def database(client):
+    return client.connection_pool.connection_kwargs.get("db", 0)
+
+
+def migrate(source, target, db):
+    env = dict(os.environ, **{name: "redis://%s:%d" % endpoint(client)
+                              for name, client in (("RIVET_SOURCE_URL", source), ("RIVET_TARGET_URL", target))})
+    result = subprocess.run([str(MIGRATE), "--db", str(db), "--skip-search-indexes"], env=env,
+                            capture_output=True, text=True)
+    if result.returncode:
+        raise ValueError(result.stderr.strip() or f"rivet-migrate exited with {result.returncode}")
+    copied = re.fullmatch(r"Copied (\d+) keys\. Both directions verified\.\s*", result.stdout)
+    assert copied, result.stdout
+    return int(copied.group(1))
+
+
+def copy(source, target):
+    db, other = database(source), database(target)
+    if db == other:
+        return migrate(source, target, db)
+    assert endpoint(source) != endpoint(target), "swapping databases would also move the source"
+    target.swapdb(db, other)
+    try:
+        return migrate(source, target, db)
+    finally:
+        target.swapdb(db, other)
 
 
 def main():
+    global MIGRATE
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--server", type=Path, required=True)
     parser.add_argument("--reference-port", type=int, required=True)
     args = parser.parse_args()
+    MIGRATE = companion(args.server, "rivet-migrate")
     source = redis.Redis(port=args.reference_port, db=13, protocol=2)
     rollback = redis.Redis(port=args.reference_port, db=14, protocol=2)
     assert not source.dbsize() and not rollback.dbsize(), "use new, empty test databases"

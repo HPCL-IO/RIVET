@@ -27,7 +27,18 @@ name = "rivet_kv"
 features = ["client", "native-server", "server", "http", "uring"]
 
 [workspace]
-members = ["bindings/c"]
+members = [
+    "bindings/c",
+    "crates/rivet-wire",
+    "ha",
+    "gateway",
+    "gateway/memcached",
+    "deploy/kubernetes",
+    "tools/migrate",
+    "tools/backup",
+    "tools/cdc",
+    "tools/upgrade",
+]
 default-members = ["."]
 resolver = "3"
 

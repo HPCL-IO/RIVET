@@ -1,0 +1,14 @@
+.git
+.github
+.ruff_cache
+**/target
+**/__pycache__
+**/.venv
+**/venv
+**/*.rvt
+**/*.rvt.lock
+**/*.rvlog
+**/*.rvlog.lock
+output
+benches/results
+tests/results

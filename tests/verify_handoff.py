@@ -14,6 +14,15 @@ import time
 from pathlib import Path
 
 
+def companion(server, name):
+    directory = os.environ.get("RIVET_BIN_DIR")
+    base = Path(directory) if directory else Path(server).resolve().parent
+    path = base / (name + Path(server).suffix)
+    if not path.is_file():
+        raise SystemExit(f"{path} is missing; build it with cargo build -p {name} or set RIVET_BIN_DIR")
+    return path
+
+
 def port():
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
@@ -55,7 +64,6 @@ def send(sock, stream, *args):
 
 
 def check(server, root, mtls=False):
-    tool = Path(__file__).resolve().parents[1] / "tools/upgrade.py"
     control = root / "admin.sock"
     rp, np = port(), port()
     while rp == np:
@@ -71,7 +79,7 @@ def check(server, root, mtls=False):
     env = dict(os.environ, RIVET_REDIS_BIND=f"127.0.0.1:{rp}", RIVET_NATIVE_BIND=f"127.0.0.1:{np}",
                RIVET_JOURNAL=str(root / "journal"), RIVET_STORAGE_KEY_FILE=str(secret), RIVET_FSYNC="always",
                RIVET_TENANTS_FILE=str(manifest), TMPDIR=str(runtime))
-    runner = [sys.executable, str(tool)]
+    runner = [str(companion(server, "rivet-upgrade"))]
     tls = None
     if mtls:
         from verify_tls import generate, tls_context

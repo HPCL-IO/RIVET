@@ -14,6 +14,9 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 PROGRAMS = ("rivet-server", "rivet-native", "rivet-cli")
+COMPANIONS = ("rivet-quorum", "rivet-shards", "rivet-regions", "rivet-gateway", "rivet-memcached",
+              "rivet-migrate", "rivet-backup", "rivet-cdc")
+LINUX_COMPANIONS = ("rivet-upgrade", "rivet-operator")
 
 
 def sha(data):
@@ -227,15 +230,16 @@ def main():
     docs = {name: data for name, data in sources.items()
             if name in ("LICENSE", "tests/bindings/c_api.c", "tests/verify_windows_service.ps1")
             or ("/" not in name and name.endswith(".md"))
-            or name.startswith((".github/assets/", "deploy/", "gateway/", "ha/", "bindings/", "tools/",
-                                "benches/", "tests/results/"))}
+            or (name.startswith((".github/assets/", "deploy/", "gateway/", "ha/", "bindings/", "tools/",
+                                 "benches/", "tests/results/"))
+                and not name.endswith((".rs", "Cargo.toml")))}
     for name in ("rivet.container", "rivet-data.volume"):
         docs[name] = sources["deploy/" + name]
     docs["THIRD-PARTY-NOTICES.txt"] = notices()
     docs["SOURCE-REVISION"] = (revision + "\n").encode()
     sources["SOURCE-REVISION"] = docs["SOURCE-REVISION"]
-    windows = {n + ".exe": (a.windows / (n + ".exe")).read_bytes() for n in PROGRAMS}
-    linux = {n: (a.linux / n).read_bytes() for n in PROGRAMS}
+    windows = {n + ".exe": (a.windows / (n + ".exe")).read_bytes() for n in PROGRAMS + COMPANIONS}
+    linux = {n: (a.linux / n).read_bytes() for n in PROGRAMS + COMPANIONS + LINUX_COMPANIONS}
     libraries = {"lib/rivet_c.lib": (a.windows / "rivet_c.lib").read_bytes(),
                  "lib/librivet_c.a": (a.linux / "librivet_c.a").read_bytes()}
     for name, data in libraries.items():

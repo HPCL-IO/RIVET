@@ -92,6 +92,21 @@ def check(kubeconfig, operator, database, tls_files):
         kube("delete", "rvt", "orders", "--cascade=foreground")
         wait_for(lambda: not json.loads(kube("get", "statefulsets", "-o", "json"))["items"], [], seconds=90)
         assert len(json.loads(kube("get", "pvc", "-o", "json"))["items"]) == 3
+        kube("create", "service", "clusterip", "ledger-primary", "--clusterip=None")
+        kube("apply", "-f", "-", body=json.dumps({**spec, "metadata": {"name": "ledger"}, "spec": {**spec["spec"], "replicas": 1}}))
+        def refused():
+            status = get("rvt", "ledger").get("status", {})
+            return status.get("phase") == "Error" and status.get("message") == "Service ledger-primary belongs to a different owner"
+        wait_for(refused, [], seconds=60)
+        assert not kube("get", "statefulset", "ledger-primary", "--ignore-not-found", "-o", "name").strip()
+        kube("delete", "service", "ledger-primary", "--wait=true")
+        owner = get("rvt", "ledger")["metadata"]["uid"]
+        def owned():
+            found = kube("get", "service", "ledger-primary", "--ignore-not-found", "-o", "json")
+            references = json.loads(found)["metadata"].get("ownerReferences", []) if found.strip() else []
+            return any(reference["uid"] == owner and reference.get("controller") for reference in references)
+        wait_for(owned, [], seconds=30)
+        kube("delete", "rvt", "ledger", "--cascade=foreground")
     except Exception:
         print(kube("get", "pods,statefulsets,rivetclusters", "-o", "wide"))
         print(kube("get", "events", "--sort-by=.metadata.creationTimestamp")[-4000:])
@@ -108,4 +123,4 @@ if __name__ == "__main__":
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as directory:
         check(args.kubeconfig, args.operator_image, args.server_image, Path(directory))
-    print("Kubernetes reconciliation, authentication, replication, PVC recovery, scaling and ownership passed")
+    print("Kubernetes reconciliation, authentication, replication, PVC recovery, scaling, ownership and adoption refusal passed")

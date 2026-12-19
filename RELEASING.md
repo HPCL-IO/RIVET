@@ -34,9 +34,16 @@ cargo rustc --locked --release --target x86_64-pc-windows-msvc --no-default-feat
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 cargo rustc --locked --release --target x86_64-pc-windows-msvc -p rivet-c --lib --crate-type staticlib -- --print=native-static-libs
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+$companions = [ordered]@{ 'rivet-quorum'='rivet-ha'; 'rivet-shards'='rivet-ha'; 'rivet-regions'='rivet-ha'
+    'rivet-gateway'='rivet-gateway'; 'rivet-memcached'='rivet-memcached'; 'rivet-migrate'='rivet-migrate'
+    'rivet-backup'='rivet-backup'; 'rivet-cdc'='rivet-cdc' }
+foreach ($entry in $companions.GetEnumerator()) {
+    cargo rustc --locked --release --target x86_64-pc-windows-msvc -p $entry.Value --bin $entry.Key -- -Clink-arg=/Brepro
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+}
 ```
 
-MSVC dependencies can also use DOS short names. The mappings include both forms. Use a new target directory when changing the remapping flags so all native objects are rebuilt. The three executables and `rivet_c.lib` are under `$env:CARGO_TARGET_DIR/x86_64-pc-windows-msvc/release`, or under `target/x86_64-pc-windows-msvc/release` with the default target directory.
+MSVC dependencies can also use DOS short names. The mappings include both forms. Use a new target directory when changing the remapping flags so all native objects are rebuilt. The three server executables, the eight companion programs and `rivet_c.lib` are under `$env:CARGO_TARGET_DIR/x86_64-pc-windows-msvc/release`, or under `target/x86_64-pc-windows-msvc/release` with the default target directory.
 
 RC3 and RC4 pass `/Brepro` only to the final executable links. This stabilizes the PE timestamp and debug identifier. The server, CLI and C library matched byte for byte across two checkout and target directory pairs. [RC4 checksums](tests/results/release-9f918891.json) · [RC3 checksums](tests/results/release-deee0a3e.json)
 
@@ -52,9 +59,10 @@ export CXXFLAGS="$CFLAGS"
 cargo build --locked --release --target x86_64-unknown-linux-gnu --features server,client,uring,uring-network --bin rivet-server --bin rivet-cli
 cargo build --locked --release --target x86_64-unknown-linux-gnu --no-default-features --features native-server --bin rivet-native
 cargo rustc --locked --release --target x86_64-unknown-linux-gnu -p rivet-c --lib --crate-type staticlib -- --print=native-static-libs
+cargo build --locked --release --target x86_64-unknown-linux-gnu -p rivet-ha -p rivet-gateway -p rivet-memcached -p rivet-migrate -p rivet-backup -p rivet-cdc -p rivet-upgrade -p rivet-operator
 ```
 
-Use `rivet-server`, `rivet-native`, `rivet-cli` and `librivet_c.a` under `${CARGO_TARGET_DIR:-target}/x86_64-unknown-linux-gnu/release`. Build `rivet-native` separately with the `native-server` feature to produce the dedicated RVT/2 executable.
+Use `rivet-server`, `rivet-native`, `rivet-cli`, the ten companion programs and `librivet_c.a` under `${CARGO_TARGET_DIR:-target}/x86_64-unknown-linux-gnu/release`. Build `rivet-native` separately with the `native-server` feature to produce the dedicated RVT/2 executable.
 
 The 0.4.0-rc.3 Linux archive and OCI image use a profile-guided server with the optional jemalloc feature. Run the generate, train and use steps in the PGO guide with the release toolchain, then stage its `rivet-server-use` as `rivet-server` beside the regular Linux CLI and C archive. Compare the staged executable's SHA-256 with the recorded benchmark binary before packaging. Windows uses the regular MSVC release build. A separate Windows profile-feedback trial showed mixed latency and throughput in repeated deep-pipeline reads. [Linux build and frozen training profile](tools/pgo/README.md) · [Windows release measurements](SERVER.md#benchmarks)
 
@@ -70,7 +78,7 @@ python tools/release.py --windows /path/to/windows/release --linux /path/to/linu
 python tests/verify_release.py --out "$PACKAGE" --measurements "${MEASUREMENTS:?set the report filename}" --cc cc --podman podman
 ```
 
-The source ZIP takes every file from the committed Git tree. Both binary distributions include the deployment directories, gateways, high-availability tools, language clients, embedded C header and static library, migration helpers and operator scripts. The benchmark guides, drivers, raw measurements and compatibility reports accompany the binaries. Linux retains the Git executable bit on shipped scripts. `SOURCE-REVISION` records the Git commit. The OCI image carries the same revision label. The version comes from the root Cargo package.
+The source ZIP takes every file from the committed Git tree. Both binary distributions include the companion programs (quorum, network shards, regional replication, HTTP and gRPC gateway, memcached gateway, migration, backup and change data capture), the deployment manifests, language clients, and the embedded C header and static library. The Linux archive and OCI image also contain the live upgrade supervisor and the Kubernetes operator. The benchmark guides, drivers, raw measurements and compatibility reports accompany the binaries. Linux retains the Git executable bit on shipped scripts. `SOURCE-REVISION` records the Git commit. The OCI image carries the same revision label. The version comes from the root Cargo package.
 
 The verifier compares each executable and static C library with its platform's `artifacts_sha256` map in the measurement report. For 0.4.0-rc.3 these maps cover eight artifacts. Each binary archive also includes `BINARY-SHA256SUMS` with paths relative to its root. On Linux, extract the archive and run `sha256sum -c BINARY-SHA256SUMS`. The packaging command accepts an existing identical distribution and refuses to replace differing files.
 

@@ -4,16 +4,14 @@ import math
 import random
 import os
 from pathlib import Path
+import re
 import secrets
 import subprocess
-import sys
 import tempfile
 
 import redis
-from verify_network import port, process, wait_for
+from verify_network import companion, port, process, wait_for
 from verify_sorted import connection
-sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"tools"))
-from migrate import copy
 
 
 class SeriesDatabase:
@@ -26,6 +24,50 @@ class SeriesDatabase:
 
     def __getattr__(self, attr):
         return getattr(self.client, attr)
+
+
+def migrate_binary():
+    parser = argparse.ArgumentParser(add_help=False)
+    parser.add_argument("--server", type=Path, required=True)
+    return companion(parser.parse_known_args()[0].server, "rivet-migrate")
+
+
+def endpoint(client):
+    options = client.connection_pool.connection_kwargs
+    host = options.get("host", "localhost")
+    return "127.0.0.1" if host == "localhost" else host, options.get("port", 6379)
+
+
+def database(client):
+    return client.connection_pool.connection_kwargs.get("db", 0)
+
+
+def copy(source, target):
+    key = source.key
+    assert target.key == key and endpoint(source) != endpoint(target)
+    used = {database(source), database(target)}
+    scratch = next((db for db in range(15, 0, -1) if db not in used and not any(
+        redis.Redis(host=host, port=number, db=db, protocol=2).dbsize()
+        for host, number in (endpoint(source), endpoint(target)))), None)
+    assert scratch is not None, "no logical database is empty on both servers"
+    staged = [(wrapper, redis.Redis(host=endpoint(wrapper)[0], port=endpoint(wrapper)[1], db=scratch, protocol=2))
+              for wrapper in (source, target)]
+    try:
+        for wrapper, _ in staged:
+            wrapper.client.move(key, scratch)
+        env = dict(os.environ, RIVET_SOURCE_URL="redis://%s:%d" % endpoint(source),
+                   RIVET_TARGET_URL="redis://%s:%d" % endpoint(target))
+        result = subprocess.run([str(migrate_binary()), "--db", str(scratch), "--skip-search-indexes"],
+                                env=env, capture_output=True, text=True)
+        if result.returncode:
+            raise ValueError(result.stderr.strip() or f"rivet-migrate exited with {result.returncode}")
+        copied = re.fullmatch(r"Copied (\d+) keys\. Both directions verified\.\s*", result.stdout)
+        assert copied, result.stdout
+        return int(copied.group(1))
+    finally:
+        for wrapper, holder in staged:
+            if holder.exists(key):
+                assert holder.move(key, database(wrapper)), f"could not restore {key!r} from database {scratch}"
 
 
 def comparable(item):

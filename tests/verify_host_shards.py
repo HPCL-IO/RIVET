@@ -10,7 +10,6 @@ import socket
 import socketserver
 import sqlite3
 import subprocess
-import sys
 import tempfile
 import threading
 import urllib.request
@@ -20,10 +19,8 @@ from pathlib import Path
 
 import redis
 from redis.cluster import key_slot
-from verify_network import port, process, wait_for
+from verify_network import companion, port, process, wait_for
 from verify_replication import relay
-
-ROOT = Path(__file__).resolve().parents[1]
 
 
 @contextmanager
@@ -163,6 +160,7 @@ def distributed(clients, keys, cluster, split, armed, fired, restart):
 
 
 def verify(server, runtime, image, root, stack, encrypted):
+    shards = companion(server, "rivet-shards")
     tag = "rivet-host-shards-" + secrets.token_hex(5)
 
     def cli(*args):
@@ -255,7 +253,6 @@ def verify(server, runtime, image, root, stack, encrypted):
 
     def frontend(i, volume=None):
         args = [
-            ROOT / "ha/shards.py",
             "--node",
             str(i),
             "--port",
@@ -282,7 +279,7 @@ def verify(server, runtime, image, root, stack, encrypted):
         if encrypted:
             args.extend(("--storage-key-file", encryption))
         return stack.enter_context(
-            process(sys.executable, args, os.environ, root / f"front-{i}.log")
+            process(shards, args, os.environ, root / f"front-{i}.log")
         )
 
     workers = [worker(i) for i in range(3)]

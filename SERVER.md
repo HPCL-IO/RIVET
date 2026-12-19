@@ -278,12 +278,12 @@ With the source stopped and `RIVET_STORAGE_KEY_FILE` set, use `rivet-server --en
 
 #### Incremental S3 backup
 
-Install `boto3` and `redis` for `tools/backup.py`. Set `RIVET_BACKUP_URL` to the source Redis connection URL and configure the AWS credential chain for the backup bucket. Use `--endpoint` for an S3-compatible service. The source server must have journaling enabled.
+Use `rivet-backup`, which ships beside the server. Set `RIVET_BACKUP_URL` to the source Redis connection URL and configure the AWS credential chain for the backup bucket. Use `--endpoint` for an S3-compatible service. The source server must have journaling enabled.
 
 ```sh
-python tools/backup.py --repository s3://rivet-backups/production push
-python tools/backup.py --repository s3://rivet-backups/production push --base <manifest-id>
-python tools/backup.py --repository s3://rivet-backups/production restore <manifest-id> restored.rvlog
+rivet-backup --repository s3://rivet-backups/production push
+rivet-backup --repository s3://rivet-backups/production push --base <manifest-id>
+rivet-backup --repository s3://rivet-backups/production restore <manifest-id> restored.rvlog
 ```
 
 Each backup records a complete committed prefix through `RVBACKUP` while the server continues accepting writes. The tool uploads missing SHA-256-addressed 4 MiB blocks, then publishes the manifest and prints its ID and journal revision. A previous manifest from the same server process also avoids rereading complete blocks over the database connection. Restores validate the manifest and every block before publishing a new local file. Start the server with `RIVET_JOURNAL` pointing to the restored journal.
@@ -415,7 +415,7 @@ The source user needs the MIGRATE command and read permission on every key. Movi
 
 The server sends each value with its absolute expiration and waits for every RESTORE acknowledgement before removing any source key. A destination error or lost acknowledgement preserves all the source keys. Earlier acknowledged keys may already exist at the destination. Inspect both endpoints before retrying with REPLACE. Unauthenticated connections can be reused for ten seconds. INFO STATS reports their number in `migrate_cached_sockets`. Transfers with AUTH or AUTH2 use a fresh connection.
 
-Use `tools/migrate.py` with Python and redis-py 8.2.0. It migrates strings, hashes, sets, lists, sorted sets and streams with their exact absolute expiration times, and works with Redis 7 or later. Choose a maintenance window, drain clients and stop writes for the duration of copying and verification. Synchronize host clocks.
+Use `rivet-migrate`, which ships beside the server. It migrates strings, hashes, sets, lists, sorted sets and streams with their exact absolute expiration times, and works with Redis 7 or later. Choose a maintenance window, drain clients and stop writes for the duration of copying and verification. Synchronize host clocks.
 
 The migration preserves absolute hash field expiration times when both endpoints support the Redis 7.4 field expiration commands. HSET clears the deadline of each field it overwrites. HSETEX with KEEPTTL and numeric increments retain the field deadline. The server expires fields on access and in the background. Removing the final field deletes the key.
 
@@ -423,7 +423,7 @@ The migration reconstructs each stream under a temporary key and checks its entr
 
 1. Start a fresh RIVET with a writable snapshot path. Keep the Redis instance available.
 2. Set `RIVET_SOURCE_URL` and `RIVET_TARGET_URL` to the Redis endpoint and the RIVET RESP endpoint. Use environment variables for credentials.
-3. Run `python tools/migrate.py --db 0` for each required database. It inventories source types, refuses conflicting destination values, copies missing keys transactionally and re-reads both databases to compare types, bytes and absolute TTLs. Re-running the copy resumes from matching keys.
+3. Run `rivet-migrate --db 0` for each required database. It inventories source types, refuses conflicting destination values, copies missing keys transactionally and re-reads both databases to compare types, bytes and absolute TTLs. Re-running the copy resumes from matching keys.
 4. Send SAVE to RIVET, point the clients' Redis address, password and database at RIVET, and restart the drained clients. For LiveKit, check that both nodes register and that a room created on one can be listed and deleted via the other.
 5. Before allowing writes, roll back by restoring the previous address. After new writes, drain again and reverse-copy to a **fresh** Redis database, verify, then point clients at that database.
 
@@ -555,16 +555,16 @@ Supported policies are `noeviction`, `allkeys-lru`, `allkeys-lfu`, `allkeys-rand
 Use `OBJECT FREQ key`, `OBJECT IDLETIME key`, `OBJECT ENCODING key`, `RVHOTKEYS count` and `RVBIGKEYS count` to inspect key activity and size. The last two return key/value pairs in descending rank.
 ### Change-data capture
 
-`tools/cdc.py` sends a consistent filtered snapshot followed by committed key revisions. It writes its cursor to SQLite only after the destination acknowledges the batch. Every event has a stable ID. A delivery repeated after a failure has the same ID. Consumers apply a snapshot between its begin and end records as a replacement of the selected key range. A gap stops the worker. Use `--resnapshot` to accept a new snapshot after retention loss or an epoch change. Each checkpoint belongs to one source, filter and destination.
+`rivet-cdc` sends a consistent filtered snapshot followed by committed key revisions. It writes its cursor to SQLite only after the destination acknowledges the batch. Every event has a stable ID. A delivery repeated after a failure has the same ID. Consumers apply a snapshot between its begin and end records as a replacement of the selected key range. A gap stops the worker. Use `--resnapshot` to accept a new snapshot after retention loss or an epoch change. Each checkpoint belongs to one source, filter and destination.
 
-Set `RIVET_CDC_TARGET` to the destination and run `python tools/cdc.py webhook --source cache-west --checkpoint west.sqlite --pattern 'cache:*'`. Use `--host`, `--port` and `--db` to select the RIVET source. Set `RIVET_CDC_PASSWORD` and pass `--user` for authentication. TLS connections accept `--tls`, `--ca`, `--cert` and `--key`. Run the worker under a service supervisor for automatic restart.
+Set `RIVET_CDC_TARGET` to the destination and run `rivet-cdc webhook --source cache-west --checkpoint west.sqlite --pattern 'cache:*'`. Use `--host`, `--port` and `--db` to select the RIVET source. Set `RIVET_CDC_PASSWORD` and pass `--user` for authentication. TLS connections accept `--tls`, `--ca`, `--cert` and `--key`. Run the worker under a service supervisor for automatic restart.
 
-| Destination | Destination confirmation | Python dependency |
-|---|---|---|
-| webhook | HTTP 2xx. The request carries an Idempotency-Key header. An optional bearer token comes from RIVET_CDC_BEARER. | Standard library |
-| postgres | The insertion into rivet_changes commits. A primary key deduplicates retried event IDs. | psycopg[binary] |
-| kafka | All in-sync replicas acknowledge an idempotent producer. Events from the same source use the same partition key. Set --topic and optionally RIVET_CDC_KAFKA_CONFIG for client authentication. | confluent-kafka |
-| nats | JetStream acknowledges each message with its event ID in Nats-Msg-Id. Create a stream covering --topic before starting. | nats-py |
+| Destination | Destination confirmation |
+|---|---|
+| webhook | HTTP 2xx. Redirects count as failures. The request carries an Idempotency-Key header. An optional bearer token comes from RIVET_CDC_BEARER. |
+| postgres | The insertion into rivet_changes commits. A primary key deduplicates retried event IDs. RIVET_CDC_TARGET accepts libpq connection strings and URIs, the PG* variables and all sslmode values. |
+| kafka | All in-sync replicas acknowledge each record. Events from the same source use the same partition key. A retry after a lost acknowledgement can repeat a record, so consumers deduplicate by event ID. Set --topic and optionally RIVET_CDC_KAFKA_CONFIG with librdkafka-style keys for TLS, SASL PLAIN or SCRAM, compression and partitioner. |
+| nats | JetStream acknowledges each message with its event ID in Nats-Msg-Id. Create a stream covering --topic before starting. |
 
 Changes contain binary-safe post-images or deletion records. Resume depends on the source ring capacity and polling rate. With an independent durable sink, previously delivered events survive source-ring rollover. Run `python tests/verify_cdc.py --server <binary> --sink <destination>` to exercise each sink on loopback.
 
@@ -617,11 +617,11 @@ With `RIVET_STORAGE_KEY_FILE`, each disk record uses the storage key, a fresh no
 
 ## Unix process upgrades
 
-`python3 tools/upgrade.py serve --control /run/rivet/upgrade.sock --binary /opt/rivet/rivet-server` starts a local supervisor. Give its user a private runtime directory and set the usual RIVET environment variables before starting it. Both server executables must implement the inherited-descriptor protocol. The supervisor keeps private copies of the executables for rollback. Its local management socket permits access by the owning user.
+`rivet-upgrade serve --control /run/rivet/upgrade.sock --binary /opt/rivet/rivet-server` starts a local supervisor. Give its user a private runtime directory and set the usual RIVET environment variables before starting it. Both server executables must implement the inherited-descriptor protocol. The supervisor keeps private copies of the executables for rollback. Its local management socket permits access by the owning user.
 
-Run `python3 tools/upgrade.py replace --control /run/rivet/upgrade.sock --binary /opt/rivet-next/rivet-server` to stage the candidate. A managed server pauses established RESP and RVT sessions at completed command boundaries. Pending accepted input and Pub/Sub deliveries stay with their original connections. New arrivals queue in the listening socket backlog. The server synchronizes the journal, checkpoints each namespace and releases its storage locks. The replacement restores all transferable sessions and subscriptions before processing its first client command. Authentication, selected database, client ID, name, protocol version, TTLs, registered functions, trigger queues, ACLs, active configuration and cached Lua scripts survive the switch. Change feeds start a new epoch.
+Run `rivet-upgrade replace --control /run/rivet/upgrade.sock --binary /opt/rivet-next/rivet-server` to stage the candidate. A managed server pauses established RESP and RVT sessions at completed command boundaries. Pending accepted input and Pub/Sub deliveries stay with their original connections. New arrivals queue in the listening socket backlog. The server synchronizes the journal, checkpoints each namespace and releases its storage locks. The replacement restores all transferable sessions and subscriptions before processing its first client command. Authentication, selected database, client ID, name, protocol version, TTLs, registered functions, trigger queues, ACLs, active configuration and cached Lua scripts survive the switch. Change feeds start a new epoch.
 
-Original connections keep their TCP or TLS sessions, including mutual TLS. A retired process forwards bytes between its established sockets and the new server through private Unix sockets. Only the current server runs database commands. Each retired process exits after its last forwarded connection closes. Repeated upgrades can leave several forwarding generations while a client holds the same connection. `python3 tools/upgrade.py status --control /run/rivet/upgrade.sock` reports the serving PID and the number of forwarding processes.
+Original connections keep their TCP or TLS sessions, including mutual TLS. A retired process forwards bytes between its established sockets and the new server through private Unix sockets. Only the current server runs database commands. Each retired process exits after its last forwarded connection closes. Repeated upgrades can leave several forwarding generations while a client holds the same connection. `rivet-upgrade status --control /run/rivet/upgrade.sock` reports the serving PID and the number of forwarding processes.
 
 Open transactions, WATCH state, blocked commands, client tracking, MONITOR, cluster-worker sessions and active replication transfers require completion or disconnect before handoff. If these sessions remain after `--drain-ms` (1 through 60000, default 1000), the server unpauses its clients and the supervisor reports a busy result. Following replicas require promotion or detachment before a process handoff. The checkpoint and restore add latency to in-flight requests. Size client timeouts and the TCP backlog for the dataset and connection rate.
 
@@ -670,7 +670,7 @@ Single-shard key operations take only their worker's engine lock. Cross-shard da
 
 ## Kubernetes operator
 
-Install the cluster-scoped CRD once with `kubectl apply -f deploy/kubernetes/crd.yaml`. Build `deploy/kubernetes/Dockerfile` with `deploy/kubernetes` as the context and make the image accessible to your worker nodes. Set the deployment image in `deploy/kubernetes/operator.yaml` and apply that manifest in each managed namespace. The controller's service account can reconcile services, StatefulSets and RivetCluster status in its own namespace. The database pods do not receive Kubernetes API credentials.
+Install the cluster-scoped CRD once with `kubectl apply -f deploy/kubernetes/crd.yaml`. Build the Rust operator image from the repository root with `docker build -t rivet-operator -f deploy/kubernetes/Dockerfile .` and make the image accessible to your worker nodes. Set the deployment image in `deploy/kubernetes/operator.yaml` and apply that manifest in each managed namespace. The controller's service account can reconcile services, StatefulSets and RivetCluster status in its own namespace. The database pods do not receive Kubernetes API credentials.
 
 Create a namespace-local Secret with a `password` key, then apply a RivetCluster using `deploy/kubernetes/example.yaml` with your server image and Secret name. The example creates `orders-primary` and `orders-replica` services on ports 6379 and 6380. The replica count includes the primary. Each pod receives an independent persistent volume and uses the native effect journal with fsync on each commit. The operator reconciles drift, scales followers and reports its observed generation and ready replica count. The default storage class must provision ReadWriteOnce volumes or the manifest must identify an appropriate class.
 

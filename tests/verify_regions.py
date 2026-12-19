@@ -4,18 +4,18 @@ import argparse
 import json
 import os
 import secrets
-import sys
 import tempfile
 import time
 from contextlib import ExitStack
 from pathlib import Path
 
 import redis
-from verify_network import port, process, wait_for
+from verify_network import companion, port, process, wait_for
 from verify_replication import relay
 
 
 def verify(server, root):
+    regions = companion(server, "rivet-regions")
     secret = secrets.token_hex(20)
     (root / "secret").write_text(secret)
     key = b"data:\xff\0"
@@ -57,12 +57,8 @@ def verify(server, root):
         config.write_text(json.dumps(cfg))
         stack.enter_context(
             process(
-                sys.executable,
-                [
-                    Path(__file__).resolve().parents[1] / "ha" / "regions.py",
-                    "--config",
-                    config,
-                ],
+                regions,
+                ["--config", config],
                 os.environ,
                 root / f"{label}.log",
             )

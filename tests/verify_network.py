@@ -45,6 +45,15 @@ def wait_for_port(number, processes):
     wait_for(accepts, processes)
 
 
+def companion(server, name):
+    directory = os.environ.get("RIVET_BIN_DIR")
+    base = Path(directory) if directory else Path(server).resolve().parent
+    path = base / (name + Path(server).suffix)
+    if not path.is_file():
+        raise SystemExit(f"{path} is missing; build it with cargo build -p {name} or set RIVET_BIN_DIR")
+    return path
+
+
 @contextmanager
 def process(exe, args, env, logfile):
     with logfile.open("wb") as log:

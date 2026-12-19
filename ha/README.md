@@ -17,10 +17,10 @@ Start a private `rivet-server` process with these environment settings. The work
 | `RIVET_NATIVE_BIND` | `127.0.0.1:16380` |
 | `RIVET_PASSWORD_FILE` | `/run/secrets/worker` |
 
-Start the endpoint with Python 3.10 or later. It uses the standard library and the bundled RVT/1 binding.
+Build the endpoint with `cargo build --release -p rivet-ha --bin rivet-quorum` and install `target/release/rivet-quorum` next to `rivet-server`. It is a single native executable with a built-in TLS stack and no runtime dependencies. Start it with the same flags on Linux and Windows.
 
 ```sh
-python ha/quorum.py --group orders --worker-port 16380 \
+rivet-quorum --group orders --worker-port 16380 \
   --worker-password-file /run/secrets/worker \
   --etcd https://etcd-a:2379 --etcd https://etcd-b:2379 --etcd https://etcd-c:2379 \
   --etcd-ca /etc/rivet/etcd-ca.pem --etcd-cert /etc/rivet/etcd-client.pem \
@@ -28,6 +28,8 @@ python ha/quorum.py --group orders --worker-port 16380 \
   --host 0.0.0.0 --port 6379 --password-file /run/secrets/quorum-client \
   --tls-cert /etc/rivet/quorum.pem --tls-key /run/secrets/quorum.key
 ```
+
+A listener on an address other than loopback requires `--password-file`. `--tls-cert` and `--tls-key` enable TLS for clients. `--etcd` accepts plain `http` or `https` endpoints and can be repeated; the endpoint fails over between them and refuses endpoints that report different cluster IDs. `--etcd-ca` replaces the system roots for etcd certificates, `--etcd-cert` and `--etcd-key` present a client certificate, and `--etcd-token-file` sends its content as the etcd `Authorization` token. With etcd authentication enabled, the JSON gateway rejects client certificates that carry a common name, so pair a token with a certificate whose subject has no CN. `--etcd-timeout` bounds each etcd request in seconds and defaults to 2.
 
 Only the quorum endpoint serves application traffic. Each endpoint in a group owns a separate private worker. The RESP2 endpoint serves data commands for strings, lists, hashes, sets, sorted sets, streams and supported modules. `SELECT` chooses one of 16 databases. `MULTI` and `EXEC` commit a transaction in one database. `MULTI ROLLBACK` discards its changes on a command error. The mode excludes subscriptions, scripts, namespaces, administration, blocking waits and process-local revision cursors. `RVQUORUMREV` returns the stable group identity and latest committed revision. Client authentication uses one dedicated password.
 
@@ -38,7 +40,8 @@ Reads and writes require an available etcd majority. A transport failure can lea
 ## Verify a partition
 
 ```sh
+cargo build -p rivet-ha
 python tests/verify_quorum.py --server target/debug/rivet-server
 ```
 
-The fixture starts three isolated etcd processes and removes the elected leader's peer network while preserving its client network. It checks that the majority can commit, restores communication and kills the elected leader. It also tests concurrent increments, rollback, module postimages and recovery of an empty worker.
+The driver needs Podman and the Python `redis` package. It starts `rivet-quorum` from the directory of `--server`, or from `RIVET_BIN_DIR` when that is set, and runs on Linux and Windows. The fixture starts three isolated etcd processes and removes the elected leader's peer network while preserving its client network. It checks that the majority can commit, restores communication and kills the elected leader. It also tests concurrent increments, rollback, module postimages and recovery of an empty worker.

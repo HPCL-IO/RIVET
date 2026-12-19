@@ -1,0 +1,17 @@
+[package]
+name = "rivet-migrate"
+version = "0.4.0-rc.3"
+edition = "2024"
+authors = ["RIVET team"]
+license = "Apache-2.0"
+repository = "https://github.com/HPCL-IO/RIVET"
+description = "Copy and verify Redis datasets into RIVET"
+publish = false
+
+[dependencies]
+bytes = "1.12.2"
+clap = { version = "4.6.10", features = ["derive"] }
+getrandom = "0.4.4"
+rivet-wire = { path = "../../crates/rivet-wire" }
+rustls = { version = "0.23.49", default-features = false, features = ["std", "aws_lc_rs", "tls12"] }
+tokio = { version = "1.54.2", features = ["rt", "net", "time"] }

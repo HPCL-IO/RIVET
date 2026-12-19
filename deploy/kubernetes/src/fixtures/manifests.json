@@ -1,0 +1,2338 @@
+[
+  {
+    "cluster": {
+      "apiVersion": "rivet.hpcl.io/v1alpha1",
+      "kind": "RivetCluster",
+      "metadata": {
+        "name": "orders",
+        "namespace": "shop",
+        "uid": "6f1d3c1e-0b7a-4c55-9a43-1f2e3d4c5b6a",
+        "generation": 1,
+        "resourceVersion": "100"
+      },
+      "spec": {
+        "image": "rivet:0.4.0-rc.3",
+        "credentialsSecret": "orders-auth",
+        "replicas": 2,
+        "storage": "10Gi"
+      }
+    },
+    "resources": [
+      {
+        "collection": "/api/v1/namespaces/shop/services",
+        "object": {
+          "apiVersion": "v1",
+          "kind": "Service",
+          "metadata": {
+            "name": "orders-primary",
+            "namespace": "shop",
+            "ownerReferences": [
+              {
+                "apiVersion": "rivet.hpcl.io/v1alpha1",
+                "kind": "RivetCluster",
+                "name": "orders",
+                "uid": "6f1d3c1e-0b7a-4c55-9a43-1f2e3d4c5b6a",
+                "controller": true
+              }
+            ],
+            "labels": {
+              "rivet.hpcl.io/cluster": "orders",
+              "rivet.hpcl.io/role": "primary"
+            }
+          },
+          "spec": {
+            "clusterIP": "None",
+            "selector": {
+              "rivet.hpcl.io/cluster": "orders",
+              "rivet.hpcl.io/role": "primary"
+            },
+            "ports": [
+              {
+                "name": "resp",
+                "port": 6379,
+                "targetPort": "resp"
+              },
+              {
+                "name": "native",
+                "port": 6380,
+                "targetPort": "native"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "collection": "/apis/apps/v1/namespaces/shop/statefulsets",
+        "object": {
+          "apiVersion": "apps/v1",
+          "kind": "StatefulSet",
+          "metadata": {
+            "name": "orders-primary",
+            "namespace": "shop",
+            "ownerReferences": [
+              {
+                "apiVersion": "rivet.hpcl.io/v1alpha1",
+                "kind": "RivetCluster",
+                "name": "orders",
+                "uid": "6f1d3c1e-0b7a-4c55-9a43-1f2e3d4c5b6a",
+                "controller": true
+              }
+            ],
+            "labels": {
+              "rivet.hpcl.io/cluster": "orders",
+              "rivet.hpcl.io/role": "primary"
+            }
+          },
+          "spec": {
+            "replicas": 1,
+            "serviceName": "orders-primary",
+            "selector": {
+              "matchLabels": {
+                "rivet.hpcl.io/cluster": "orders",
+                "rivet.hpcl.io/role": "primary"
+              }
+            },
+            "template": {
+              "metadata": {
+                "labels": {
+                  "rivet.hpcl.io/cluster": "orders",
+                  "rivet.hpcl.io/role": "primary"
+                }
+              },
+              "spec": {
+                "automountServiceAccountToken": false,
+                "terminationGracePeriodSeconds": 90,
+                "securityContext": {
+                  "runAsNonRoot": true,
+                  "runAsUser": 65532,
+                  "runAsGroup": 65532,
+                  "fsGroup": 65532,
+                  "seccompProfile": {
+                    "type": "RuntimeDefault"
+                  }
+                },
+                "containers": [
+                  {
+                    "name": "rivet",
+                    "image": "rivet:0.4.0-rc.3",
+                    "imagePullPolicy": "IfNotPresent",
+                    "env": [
+                      {
+                        "name": "RIVET_PASSWORD",
+                        "valueFrom": {
+                          "secretKeyRef": {
+                            "name": "orders-auth",
+                            "key": "password"
+                          }
+                        }
+                      },
+                      {
+                        "name": "RIVET_FSYNC",
+                        "value": "always"
+                      },
+                      {
+                        "name": "RIVET_JOURNAL",
+                        "value": "/data/changes.log"
+                      },
+                      {
+                        "name": "RIVET_NATIVE_BIND",
+                        "value": "0.0.0.0:6380"
+                      },
+                      {
+                        "name": "RIVET_REDIS_BIND",
+                        "value": "0.0.0.0:6379"
+                      },
+                      {
+                        "name": "RIVET_SNAPSHOT",
+                        "value": "/data/store.rvt"
+                      }
+                    ],
+                    "ports": [
+                      {
+                        "name": "resp",
+                        "containerPort": 6379
+                      },
+                      {
+                        "name": "native",
+                        "containerPort": 6380
+                      }
+                    ],
+                    "readinessProbe": {
+                      "tcpSocket": {
+                        "port": "resp"
+                      },
+                      "periodSeconds": 2
+                    },
+                    "startupProbe": {
+                      "tcpSocket": {
+                        "port": "resp"
+                      },
+                      "periodSeconds": 2,
+                      "failureThreshold": 150
+                    },
+                    "securityContext": {
+                      "allowPrivilegeEscalation": false,
+                      "readOnlyRootFilesystem": true,
+                      "capabilities": {
+                        "drop": [
+                          "ALL"
+                        ]
+                      }
+                    },
+                    "volumeMounts": [
+                      {
+                        "name": "data",
+                        "mountPath": "/data"
+                      }
+                    ]
+                  }
+                ]
+              }
+            },
+            "volumeClaimTemplates": [
+              {
+                "metadata": {
+                  "name": "data"
+                },
+                "spec": {
+                  "accessModes": [
+                    "ReadWriteOnce"
+                  ],
+                  "resources": {
+                    "requests": {
+                      "storage": "10Gi"
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        }
+      },
+      {
+        "collection": "/api/v1/namespaces/shop/services",
+        "object": {
+          "apiVersion": "v1",
+          "kind": "Service",
+          "metadata": {
+            "name": "orders-replica",
+            "namespace": "shop",
+            "ownerReferences": [
+              {
+                "apiVersion": "rivet.hpcl.io/v1alpha1",
+                "kind": "RivetCluster",
+                "name": "orders",
+                "uid": "6f1d3c1e-0b7a-4c55-9a43-1f2e3d4c5b6a",
+                "controller": true
+              }
+            ],
+            "labels": {
+              "rivet.hpcl.io/cluster": "orders",
+              "rivet.hpcl.io/role": "replica"
+            }
+          },
+          "spec": {
+            "clusterIP": "None",
+            "selector": {
+              "rivet.hpcl.io/cluster": "orders",
+              "rivet.hpcl.io/role": "replica"
+            },
+            "ports": [
+              {
+                "name": "resp",
+                "port": 6379,
+                "targetPort": "resp"
+              },
+              {
+                "name": "native",
+                "port": 6380,
+                "targetPort": "native"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "collection": "/apis/apps/v1/namespaces/shop/statefulsets",
+        "object": {
+          "apiVersion": "apps/v1",
+          "kind": "StatefulSet",
+          "metadata": {
+            "name": "orders-replica",
+            "namespace": "shop",
+            "ownerReferences": [
+              {
+                "apiVersion": "rivet.hpcl.io/v1alpha1",
+                "kind": "RivetCluster",
+                "name": "orders",
+                "uid": "6f1d3c1e-0b7a-4c55-9a43-1f2e3d4c5b6a",
+                "controller": true
+              }
+            ],
+            "labels": {
+              "rivet.hpcl.io/cluster": "orders",
+              "rivet.hpcl.io/role": "replica"
+            }
+          },
+          "spec": {
+            "replicas": 1,
+            "serviceName": "orders-replica",
+            "selector": {
+              "matchLabels": {
+                "rivet.hpcl.io/cluster": "orders",
+                "rivet.hpcl.io/role": "replica"
+              }
+            },
+            "template": {
+              "metadata": {
+                "labels": {
+                  "rivet.hpcl.io/cluster": "orders",
+                  "rivet.hpcl.io/role": "replica"
+                }
+              },
+              "spec": {
+                "automountServiceAccountToken": false,
+                "terminationGracePeriodSeconds": 90,
+                "securityContext": {
+                  "runAsNonRoot": true,
+                  "runAsUser": 65532,
+                  "runAsGroup": 65532,
+                  "fsGroup": 65532,
+                  "seccompProfile": {
+                    "type": "RuntimeDefault"
+                  }
+                },
+                "containers": [
+                  {
+                    "name": "rivet",
+                    "image": "rivet:0.4.0-rc.3",
+                    "imagePullPolicy": "IfNotPresent",
+                    "env": [
+                      {
+                        "name": "RIVET_PASSWORD",
+                        "valueFrom": {
+                          "secretKeyRef": {
+                            "name": "orders-auth",
+                            "key": "password"
+                          }
+                        }
+                      },
+                      {
+                        "name": "RIVET_FSYNC",
+                        "value": "always"
+                      },
+                      {
+                        "name": "RIVET_JOURNAL",
+                        "value": "/data/changes.log"
+                      },
+                      {
+                        "name": "RIVET_NATIVE_BIND",
+                        "value": "0.0.0.0:6380"
+                      },
+                      {
+                        "name": "RIVET_REDIS_BIND",
+                        "value": "0.0.0.0:6379"
+                      },
+                      {
+                        "name": "RIVET_REPLICAOF",
+                        "value": "orders-primary.shop.svc:6379"
+                      },
+                      {
+                        "name": "RIVET_SNAPSHOT",
+                        "value": "/data/store.rvt"
+                      }
+                    ],
+                    "ports": [
+                      {
+                        "name": "resp",
+                        "containerPort": 6379
+                      },
+                      {
+                        "name": "native",
+                        "containerPort": 6380
+                      }
+                    ],
+                    "readinessProbe": {
+                      "tcpSocket": {
+                        "port": "resp"
+                      },
+                      "periodSeconds": 2
+                    },
+                    "startupProbe": {
+                      "tcpSocket": {
+                        "port": "resp"
+                      },
+                      "periodSeconds": 2,
+                      "failureThreshold": 150
+                    },
+                    "securityContext": {
+                      "allowPrivilegeEscalation": false,
+                      "readOnlyRootFilesystem": true,
+                      "capabilities": {
+                        "drop": [
+                          "ALL"
+                        ]
+                      }
+                    },
+                    "volumeMounts": [
+                      {
+                        "name": "data",
+                        "mountPath": "/data"
+                      }
+                    ]
+                  }
+                ]
+              }
+            },
+            "volumeClaimTemplates": [
+              {
+                "metadata": {
+                  "name": "data"
+                },
+                "spec": {
+                  "accessModes": [
+                    "ReadWriteOnce"
+                  ],
+                  "resources": {
+                    "requests": {
+                      "storage": "10Gi"
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    ]
+  },
+  {
+    "cluster": {
+      "apiVersion": "rivet.hpcl.io/v1alpha1",
+      "kind": "RivetCluster",
+      "metadata": {
+        "name": "ledger",
+        "namespace": "finance",
+        "uid": "0d9e8f7a-6b5c-4d3e-2f1a-0b9c8d7e6f5a",
+        "generation": 1,
+        "resourceVersion": "100"
+      },
+      "spec": {
+        "image": "registry.example/rivet:0.4.0-rc.3",
+        "imagePullPolicy": "Never",
+        "credentialsSecret": "ledger-auth",
+        "tls": {
+          "secretName": "ledger-tls",
+          "requireClientCertificate": true
+        },
+        "replicas": 3,
+        "storage": "64Mi",
+        "storageClassName": "fast"
+      }
+    },
+    "resources": [
+      {
+        "collection": "/api/v1/namespaces/finance/services",
+        "object": {
+          "apiVersion": "v1",
+          "kind": "Service",
+          "metadata": {
+            "name": "ledger-primary",
+            "namespace": "finance",
+            "ownerReferences": [
+              {
+                "apiVersion": "rivet.hpcl.io/v1alpha1",
+                "kind": "RivetCluster",
+                "name": "ledger",
+                "uid": "0d9e8f7a-6b5c-4d3e-2f1a-0b9c8d7e6f5a",
+                "controller": true
+              }
+            ],
+            "labels": {
+              "rivet.hpcl.io/cluster": "ledger",
+              "rivet.hpcl.io/role": "primary"
+            }
+          },
+          "spec": {
+            "clusterIP": "None",
+            "selector": {
+              "rivet.hpcl.io/cluster": "ledger",
+              "rivet.hpcl.io/role": "primary"
+            },
+            "ports": [
+              {
+                "name": "resp",
+                "port": 6379,
+                "targetPort": "resp"
+              },
+              {
+                "name": "native",
+                "port": 6380,
+                "targetPort": "native"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "collection": "/apis/apps/v1/namespaces/finance/statefulsets",
+        "object": {
+          "apiVersion": "apps/v1",
+          "kind": "StatefulSet",
+          "metadata": {
+            "name": "ledger-primary",
+            "namespace": "finance",
+            "ownerReferences": [
+              {
+                "apiVersion": "rivet.hpcl.io/v1alpha1",
+                "kind": "RivetCluster",
+                "name": "ledger",
+                "uid": "0d9e8f7a-6b5c-4d3e-2f1a-0b9c8d7e6f5a",
+                "controller": true
+              }
+            ],
+            "labels": {
+              "rivet.hpcl.io/cluster": "ledger",
+              "rivet.hpcl.io/role": "primary"
+            }
+          },
+          "spec": {
+            "replicas": 1,
+            "serviceName": "ledger-primary",
+            "selector": {
+              "matchLabels": {
+                "rivet.hpcl.io/cluster": "ledger",
+                "rivet.hpcl.io/role": "primary"
+              }
+            },
+            "template": {
+              "metadata": {
+                "labels": {
+                  "rivet.hpcl.io/cluster": "ledger",
+                  "rivet.hpcl.io/role": "primary"
+                }
+              },
+              "spec": {
+                "automountServiceAccountToken": false,
+                "terminationGracePeriodSeconds": 90,
+                "securityContext": {
+                  "runAsNonRoot": true,
+                  "runAsUser": 65532,
+                  "runAsGroup": 65532,
+                  "fsGroup": 65532,
+                  "seccompProfile": {
+                    "type": "RuntimeDefault"
+                  }
+                },
+                "containers": [
+                  {
+                    "name": "rivet",
+                    "image": "registry.example/rivet:0.4.0-rc.3",
+                    "imagePullPolicy": "Never",
+                    "env": [
+                      {
+                        "name": "RIVET_PASSWORD",
+                        "valueFrom": {
+                          "secretKeyRef": {
+                            "name": "ledger-auth",
+                            "key": "password"
+                          }
+                        }
+                      },
+                      {
+                        "name": "RIVET_FSYNC",
+                        "value": "always"
+                      },
+                      {
+                        "name": "RIVET_JOURNAL",
+                        "value": "/data/changes.log"
+                      },
+                      {
+                        "name": "RIVET_NATIVE_BIND",
+                        "value": "0.0.0.0:6380"
+                      },
+                      {
+                        "name": "RIVET_REDIS_BIND",
+                        "value": "0.0.0.0:6379"
+                      },
+                      {
+                        "name": "RIVET_SNAPSHOT",
+                        "value": "/data/store.rvt"
+                      },
+                      {
+                        "name": "RIVET_TLS_CERT",
+                        "value": "/tls/tls.crt"
+                      },
+                      {
+                        "name": "RIVET_TLS_CLIENT_CA",
+                        "value": "/tls/ca.crt"
+                      },
+                      {
+                        "name": "RIVET_TLS_KEY",
+                        "value": "/tls/tls.key"
+                      }
+                    ],
+                    "ports": [
+                      {
+                        "name": "resp",
+                        "containerPort": 6379
+                      },
+                      {
+                        "name": "native",
+                        "containerPort": 6380
+                      }
+                    ],
+                    "readinessProbe": {
+                      "tcpSocket": {
+                        "port": "resp"
+                      },
+                      "periodSeconds": 2
+                    },
+                    "startupProbe": {
+                      "tcpSocket": {
+                        "port": "resp"
+                      },
+                      "periodSeconds": 2,
+                      "failureThreshold": 150
+                    },
+                    "securityContext": {
+                      "allowPrivilegeEscalation": false,
+                      "readOnlyRootFilesystem": true,
+                      "capabilities": {
+                        "drop": [
+                          "ALL"
+                        ]
+                      }
+                    },
+                    "volumeMounts": [
+                      {
+                        "name": "data",
+                        "mountPath": "/data"
+                      },
+                      {
+                        "name": "tls",
+                        "mountPath": "/tls",
+                        "readOnly": true
+                      }
+                    ]
+                  }
+                ],
+                "volumes": [
+                  {
+                    "name": "tls",
+                    "secret": {
+                      "secretName": "ledger-tls",
+                      "defaultMode": 288
+                    }
+                  }
+                ]
+              }
+            },
+            "volumeClaimTemplates": [
+              {
+                "metadata": {
+                  "name": "data"
+                },
+                "spec": {
+                  "accessModes": [
+                    "ReadWriteOnce"
+                  ],
+                  "resources": {
+                    "requests": {
+                      "storage": "64Mi"
+                    }
+                  },
+                  "storageClassName": "fast"
+                }
+              }
+            ]
+          }
+        }
+      },
+      {
+        "collection": "/api/v1/namespaces/finance/services",
+        "object": {
+          "apiVersion": "v1",
+          "kind": "Service",
+          "metadata": {
+            "name": "ledger-replica",
+            "namespace": "finance",
+            "ownerReferences": [
+              {
+                "apiVersion": "rivet.hpcl.io/v1alpha1",
+                "kind": "RivetCluster",
+                "name": "ledger",
+                "uid": "0d9e8f7a-6b5c-4d3e-2f1a-0b9c8d7e6f5a",
+                "controller": true
+              }
+            ],
+            "labels": {
+              "rivet.hpcl.io/cluster": "ledger",
+              "rivet.hpcl.io/role": "replica"
+            }
+          },
+          "spec": {
+            "clusterIP": "None",
+            "selector": {
+              "rivet.hpcl.io/cluster": "ledger",
+              "rivet.hpcl.io/role": "replica"
+            },
+            "ports": [
+              {
+                "name": "resp",
+                "port": 6379,
+                "targetPort": "resp"
+              },
+              {
+                "name": "native",
+                "port": 6380,
+                "targetPort": "native"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "collection": "/apis/apps/v1/namespaces/finance/statefulsets",
+        "object": {
+          "apiVersion": "apps/v1",
+          "kind": "StatefulSet",
+          "metadata": {
+            "name": "ledger-replica",
+            "namespace": "finance",
+            "ownerReferences": [
+              {
+                "apiVersion": "rivet.hpcl.io/v1alpha1",
+                "kind": "RivetCluster",
+                "name": "ledger",
+                "uid": "0d9e8f7a-6b5c-4d3e-2f1a-0b9c8d7e6f5a",
+                "controller": true
+              }
+            ],
+            "labels": {
+              "rivet.hpcl.io/cluster": "ledger",
+              "rivet.hpcl.io/role": "replica"
+            }
+          },
+          "spec": {
+            "replicas": 2,
+            "serviceName": "ledger-replica",
+            "selector": {
+              "matchLabels": {
+                "rivet.hpcl.io/cluster": "ledger",
+                "rivet.hpcl.io/role": "replica"
+              }
+            },
+            "template": {
+              "metadata": {
+                "labels": {
+                  "rivet.hpcl.io/cluster": "ledger",
+                  "rivet.hpcl.io/role": "replica"
+                }
+              },
+              "spec": {
+                "automountServiceAccountToken": false,
+                "terminationGracePeriodSeconds": 90,
+                "securityContext": {
+                  "runAsNonRoot": true,
+                  "runAsUser": 65532,
+                  "runAsGroup": 65532,
+                  "fsGroup": 65532,
+                  "seccompProfile": {
+                    "type": "RuntimeDefault"
+                  }
+                },
+                "containers": [
+                  {
+                    "name": "rivet",
+                    "image": "registry.example/rivet:0.4.0-rc.3",
+                    "imagePullPolicy": "Never",
+                    "env": [
+                      {
+                        "name": "RIVET_PASSWORD",
+                        "valueFrom": {
+                          "secretKeyRef": {
+                            "name": "ledger-auth",
+                            "key": "password"
+                          }
+                        }
+                      },
+                      {
+                        "name": "RIVET_FSYNC",
+                        "value": "always"
+                      },
+                      {
+                        "name": "RIVET_JOURNAL",
+                        "value": "/data/changes.log"
+                      },
+                      {
+                        "name": "RIVET_NATIVE_BIND",
+                        "value": "0.0.0.0:6380"
+                      },
+                      {
+                        "name": "RIVET_REDIS_BIND",
+                        "value": "0.0.0.0:6379"
+                      },
+                      {
+                        "name": "RIVET_REPLICAOF",
+                        "value": "ledger-primary.finance.svc:6379"
+                      },
+                      {
+                        "name": "RIVET_REPL_TLS_CA",
+                        "value": "/tls/ca.crt"
+                      },
+                      {
+                        "name": "RIVET_REPL_TLS_CERT",
+                        "value": "/tls/tls.crt"
+                      },
+                      {
+                        "name": "RIVET_REPL_TLS_KEY",
+                        "value": "/tls/tls.key"
+                      },
+                      {
+                        "name": "RIVET_SNAPSHOT",
+                        "value": "/data/store.rvt"
+                      },
+                      {
+                        "name": "RIVET_TLS_CERT",
+                        "value": "/tls/tls.crt"
+                      },
+                      {
+                        "name": "RIVET_TLS_CLIENT_CA",
+                        "value": "/tls/ca.crt"
+                      },
+                      {
+                        "name": "RIVET_TLS_KEY",
+                        "value": "/tls/tls.key"
+                      }
+                    ],
+                    "ports": [
+                      {
+                        "name": "resp",
+                        "containerPort": 6379
+                      },
+                      {
+                        "name": "native",
+                        "containerPort": 6380
+                      }
+                    ],
+                    "readinessProbe": {
+                      "tcpSocket": {
+                        "port": "resp"
+                      },
+                      "periodSeconds": 2
+                    },
+                    "startupProbe": {
+                      "tcpSocket": {
+                        "port": "resp"
+                      },
+                      "periodSeconds": 2,
+                      "failureThreshold": 150
+                    },
+                    "securityContext": {
+                      "allowPrivilegeEscalation": false,
+                      "readOnlyRootFilesystem": true,
+                      "capabilities": {
+                        "drop": [
+                          "ALL"
+                        ]
+                      }
+                    },
+                    "volumeMounts": [
+                      {
+                        "name": "data",
+                        "mountPath": "/data"
+                      },
+                      {
+                        "name": "tls",
+                        "mountPath": "/tls",
+                        "readOnly": true
+                      }
+                    ]
+                  }
+                ],
+                "volumes": [
+                  {
+                    "name": "tls",
+                    "secret": {
+                      "secretName": "ledger-tls",
+                      "defaultMode": 288
+                    }
+                  }
+                ]
+              }
+            },
+            "volumeClaimTemplates": [
+              {
+                "metadata": {
+                  "name": "data"
+                },
+                "spec": {
+                  "accessModes": [
+                    "ReadWriteOnce"
+                  ],
+                  "resources": {
+                    "requests": {
+                      "storage": "64Mi"
+                    }
+                  },
+                  "storageClassName": "fast"
+                }
+              }
+            ]
+          }
+        }
+      }
+    ]
+  },
+  {
+    "cluster": {
+      "apiVersion": "rivet.hpcl.io/v1alpha1",
+      "kind": "RivetCluster",
+      "metadata": {
+        "name": "cache",
+        "namespace": "edge",
+        "uid": "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d",
+        "generation": 1,
+        "resourceVersion": "100"
+      },
+      "spec": {
+        "image": "rivet:local",
+        "credentialsSecret": "cache-auth",
+        "tls": {
+          "secretName": "cache-tls"
+        }
+      }
+    },
+    "resources": [
+      {
+        "collection": "/api/v1/namespaces/edge/services",
+        "object": {
+          "apiVersion": "v1",
+          "kind": "Service",
+          "metadata": {
+            "name": "cache-primary",
+            "namespace": "edge",
+            "ownerReferences": [
+              {
+                "apiVersion": "rivet.hpcl.io/v1alpha1",
+                "kind": "RivetCluster",
+                "name": "cache",
+                "uid": "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d",
+                "controller": true
+              }
+            ],
+            "labels": {
+              "rivet.hpcl.io/cluster": "cache",
+              "rivet.hpcl.io/role": "primary"
+            }
+          },
+          "spec": {
+            "clusterIP": "None",
+            "selector": {
+              "rivet.hpcl.io/cluster": "cache",
+              "rivet.hpcl.io/role": "primary"
+            },
+            "ports": [
+              {
+                "name": "resp",
+                "port": 6379,
+                "targetPort": "resp"
+              },
+              {
+                "name": "native",
+                "port": 6380,
+                "targetPort": "native"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "collection": "/apis/apps/v1/namespaces/edge/statefulsets",
+        "object": {
+          "apiVersion": "apps/v1",
+          "kind": "StatefulSet",
+          "metadata": {
+            "name": "cache-primary",
+            "namespace": "edge",
+            "ownerReferences": [
+              {
+                "apiVersion": "rivet.hpcl.io/v1alpha1",
+                "kind": "RivetCluster",
+                "name": "cache",
+                "uid": "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d",
+                "controller": true
+              }
+            ],
+            "labels": {
+              "rivet.hpcl.io/cluster": "cache",
+              "rivet.hpcl.io/role": "primary"
+            }
+          },
+          "spec": {
+            "replicas": 1,
+            "serviceName": "cache-primary",
+            "selector": {
+              "matchLabels": {
+                "rivet.hpcl.io/cluster": "cache",
+                "rivet.hpcl.io/role": "primary"
+              }
+            },
+            "template": {
+              "metadata": {
+                "labels": {
+                  "rivet.hpcl.io/cluster": "cache",
+                  "rivet.hpcl.io/role": "primary"
+                }
+              },
+              "spec": {
+                "automountServiceAccountToken": false,
+                "terminationGracePeriodSeconds": 90,
+                "securityContext": {
+                  "runAsNonRoot": true,
+                  "runAsUser": 65532,
+                  "runAsGroup": 65532,
+                  "fsGroup": 65532,
+                  "seccompProfile": {
+                    "type": "RuntimeDefault"
+                  }
+                },
+                "containers": [
+                  {
+                    "name": "rivet",
+                    "image": "rivet:local",
+                    "imagePullPolicy": "IfNotPresent",
+                    "env": [
+                      {
+                        "name": "RIVET_PASSWORD",
+                        "valueFrom": {
+                          "secretKeyRef": {
+                            "name": "cache-auth",
+                            "key": "password"
+                          }
+                        }
+                      },
+                      {
+                        "name": "RIVET_FSYNC",
+                        "value": "always"
+                      },
+                      {
+                        "name": "RIVET_JOURNAL",
+                        "value": "/data/changes.log"
+                      },
+                      {
+                        "name": "RIVET_NATIVE_BIND",
+                        "value": "0.0.0.0:6380"
+                      },
+                      {
+                        "name": "RIVET_REDIS_BIND",
+                        "value": "0.0.0.0:6379"
+                      },
+                      {
+                        "name": "RIVET_SNAPSHOT",
+                        "value": "/data/store.rvt"
+                      },
+                      {
+                        "name": "RIVET_TLS_CERT",
+                        "value": "/tls/tls.crt"
+                      },
+                      {
+                        "name": "RIVET_TLS_KEY",
+                        "value": "/tls/tls.key"
+                      }
+                    ],
+                    "ports": [
+                      {
+                        "name": "resp",
+                        "containerPort": 6379
+                      },
+                      {
+                        "name": "native",
+                        "containerPort": 6380
+                      }
+                    ],
+                    "readinessProbe": {
+                      "tcpSocket": {
+                        "port": "resp"
+                      },
+                      "periodSeconds": 2
+                    },
+                    "startupProbe": {
+                      "tcpSocket": {
+                        "port": "resp"
+                      },
+                      "periodSeconds": 2,
+                      "failureThreshold": 150
+                    },
+                    "securityContext": {
+                      "allowPrivilegeEscalation": false,
+                      "readOnlyRootFilesystem": true,
+                      "capabilities": {
+                        "drop": [
+                          "ALL"
+                        ]
+                      }
+                    },
+                    "volumeMounts": [
+                      {
+                        "name": "data",
+                        "mountPath": "/data"
+                      },
+                      {
+                        "name": "tls",
+                        "mountPath": "/tls",
+                        "readOnly": true
+                      }
+                    ]
+                  }
+                ],
+                "volumes": [
+                  {
+                    "name": "tls",
+                    "secret": {
+                      "secretName": "cache-tls",
+                      "defaultMode": 288
+                    }
+                  }
+                ]
+              }
+            },
+            "volumeClaimTemplates": [
+              {
+                "metadata": {
+                  "name": "data"
+                },
+                "spec": {
+                  "accessModes": [
+                    "ReadWriteOnce"
+                  ],
+                  "resources": {
+                    "requests": {
+                      "storage": "1Gi"
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        }
+      },
+      {
+        "collection": "/api/v1/namespaces/edge/services",
+        "object": {
+          "apiVersion": "v1",
+          "kind": "Service",
+          "metadata": {
+            "name": "cache-replica",
+            "namespace": "edge",
+            "ownerReferences": [
+              {
+                "apiVersion": "rivet.hpcl.io/v1alpha1",
+                "kind": "RivetCluster",
+                "name": "cache",
+                "uid": "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d",
+                "controller": true
+              }
+            ],
+            "labels": {
+              "rivet.hpcl.io/cluster": "cache",
+              "rivet.hpcl.io/role": "replica"
+            }
+          },
+          "spec": {
+            "clusterIP": "None",
+            "selector": {
+              "rivet.hpcl.io/cluster": "cache",
+              "rivet.hpcl.io/role": "replica"
+            },
+            "ports": [
+              {
+                "name": "resp",
+                "port": 6379,
+                "targetPort": "resp"
+              },
+              {
+                "name": "native",
+                "port": 6380,
+                "targetPort": "native"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "collection": "/apis/apps/v1/namespaces/edge/statefulsets",
+        "object": {
+          "apiVersion": "apps/v1",
+          "kind": "StatefulSet",
+          "metadata": {
+            "name": "cache-replica",
+            "namespace": "edge",
+            "ownerReferences": [
+              {
+                "apiVersion": "rivet.hpcl.io/v1alpha1",
+                "kind": "RivetCluster",
+                "name": "cache",
+                "uid": "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d",
+                "controller": true
+              }
+            ],
+            "labels": {
+              "rivet.hpcl.io/cluster": "cache",
+              "rivet.hpcl.io/role": "replica"
+            }
+          },
+          "spec": {
+            "replicas": 0,
+            "serviceName": "cache-replica",
+            "selector": {
+              "matchLabels": {
+                "rivet.hpcl.io/cluster": "cache",
+                "rivet.hpcl.io/role": "replica"
+              }
+            },
+            "template": {
+              "metadata": {
+                "labels": {
+                  "rivet.hpcl.io/cluster": "cache",
+                  "rivet.hpcl.io/role": "replica"
+                }
+              },
+              "spec": {
+                "automountServiceAccountToken": false,
+                "terminationGracePeriodSeconds": 90,
+                "securityContext": {
+                  "runAsNonRoot": true,
+                  "runAsUser": 65532,
+                  "runAsGroup": 65532,
+                  "fsGroup": 65532,
+                  "seccompProfile": {
+                    "type": "RuntimeDefault"
+                  }
+                },
+                "containers": [
+                  {
+                    "name": "rivet",
+                    "image": "rivet:local",
+                    "imagePullPolicy": "IfNotPresent",
+                    "env": [
+                      {
+                        "name": "RIVET_PASSWORD",
+                        "valueFrom": {
+                          "secretKeyRef": {
+                            "name": "cache-auth",
+                            "key": "password"
+                          }
+                        }
+                      },
+                      {
+                        "name": "RIVET_FSYNC",
+                        "value": "always"
+                      },
+                      {
+                        "name": "RIVET_JOURNAL",
+                        "value": "/data/changes.log"
+                      },
+                      {
+                        "name": "RIVET_NATIVE_BIND",
+                        "value": "0.0.0.0:6380"
+                      },
+                      {
+                        "name": "RIVET_REDIS_BIND",
+                        "value": "0.0.0.0:6379"
+                      },
+                      {
+                        "name": "RIVET_REPLICAOF",
+                        "value": "cache-primary.edge.svc:6379"
+                      },
+                      {
+                        "name": "RIVET_REPL_TLS_CA",
+                        "value": "/tls/ca.crt"
+                      },
+                      {
+                        "name": "RIVET_SNAPSHOT",
+                        "value": "/data/store.rvt"
+                      },
+                      {
+                        "name": "RIVET_TLS_CERT",
+                        "value": "/tls/tls.crt"
+                      },
+                      {
+                        "name": "RIVET_TLS_KEY",
+                        "value": "/tls/tls.key"
+                      }
+                    ],
+                    "ports": [
+                      {
+                        "name": "resp",
+                        "containerPort": 6379
+                      },
+                      {
+                        "name": "native",
+                        "containerPort": 6380
+                      }
+                    ],
+                    "readinessProbe": {
+                      "tcpSocket": {
+                        "port": "resp"
+                      },
+                      "periodSeconds": 2
+                    },
+                    "startupProbe": {
+                      "tcpSocket": {
+                        "port": "resp"
+                      },
+                      "periodSeconds": 2,
+                      "failureThreshold": 150
+                    },
+                    "securityContext": {
+                      "allowPrivilegeEscalation": false,
+                      "readOnlyRootFilesystem": true,
+                      "capabilities": {
+                        "drop": [
+                          "ALL"
+                        ]
+                      }
+                    },
+                    "volumeMounts": [
+                      {
+                        "name": "data",
+                        "mountPath": "/data"
+                      },
+                      {
+                        "name": "tls",
+                        "mountPath": "/tls",
+                        "readOnly": true
+                      }
+                    ]
+                  }
+                ],
+                "volumes": [
+                  {
+                    "name": "tls",
+                    "secret": {
+                      "secretName": "cache-tls",
+                      "defaultMode": 288
+                    }
+                  }
+                ]
+              }
+            },
+            "volumeClaimTemplates": [
+              {
+                "metadata": {
+                  "name": "data"
+                },
+                "spec": {
+                  "accessModes": [
+                    "ReadWriteOnce"
+                  ],
+                  "resources": {
+                    "requests": {
+                      "storage": "1Gi"
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    ]
+  },
+  {
+    "cluster": {
+      "apiVersion": "rivet.hpcl.io/v1alpha1",
+      "kind": "RivetCluster",
+      "metadata": {
+        "name": "cache-plain-tls-off",
+        "namespace": "edge",
+        "uid": "b2c3d4e5-f6a7-4b8c-9d0e-1f2a3b4c5d6e",
+        "generation": 1,
+        "resourceVersion": "100"
+      },
+      "spec": {
+        "image": "rivet:local",
+        "imagePullPolicy": "Always",
+        "credentialsSecret": "plain-auth",
+        "tls": {
+          "secretName": "plain-tls",
+          "requireClientCertificate": false
+        },
+        "replicas": 1,
+        "storageClassName": ""
+      }
+    },
+    "resources": [
+      {
+        "collection": "/api/v1/namespaces/edge/services",
+        "object": {
+          "apiVersion": "v1",
+          "kind": "Service",
+          "metadata": {
+            "name": "cache-plain-tls-off-primary",
+            "namespace": "edge",
+            "ownerReferences": [
+              {
+                "apiVersion": "rivet.hpcl.io/v1alpha1",
+                "kind": "RivetCluster",
+                "name": "cache-plain-tls-off",
+                "uid": "b2c3d4e5-f6a7-4b8c-9d0e-1f2a3b4c5d6e",
+                "controller": true
+              }
+            ],
+            "labels": {
+              "rivet.hpcl.io/cluster": "cache-plain-tls-off",
+              "rivet.hpcl.io/role": "primary"
+            }
+          },
+          "spec": {
+            "clusterIP": "None",
+            "selector": {
+              "rivet.hpcl.io/cluster": "cache-plain-tls-off",
+              "rivet.hpcl.io/role": "primary"
+            },
+            "ports": [
+              {
+                "name": "resp",
+                "port": 6379,
+                "targetPort": "resp"
+              },
+              {
+                "name": "native",
+                "port": 6380,
+                "targetPort": "native"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "collection": "/apis/apps/v1/namespaces/edge/statefulsets",
+        "object": {
+          "apiVersion": "apps/v1",
+          "kind": "StatefulSet",
+          "metadata": {
+            "name": "cache-plain-tls-off-primary",
+            "namespace": "edge",
+            "ownerReferences": [
+              {
+                "apiVersion": "rivet.hpcl.io/v1alpha1",
+                "kind": "RivetCluster",
+                "name": "cache-plain-tls-off",
+                "uid": "b2c3d4e5-f6a7-4b8c-9d0e-1f2a3b4c5d6e",
+                "controller": true
+              }
+            ],
+            "labels": {
+              "rivet.hpcl.io/cluster": "cache-plain-tls-off",
+              "rivet.hpcl.io/role": "primary"
+            }
+          },
+          "spec": {
+            "replicas": 1,
+            "serviceName": "cache-plain-tls-off-primary",
+            "selector": {
+              "matchLabels": {
+                "rivet.hpcl.io/cluster": "cache-plain-tls-off",
+                "rivet.hpcl.io/role": "primary"
+              }
+            },
+            "template": {
+              "metadata": {
+                "labels": {
+                  "rivet.hpcl.io/cluster": "cache-plain-tls-off",
+                  "rivet.hpcl.io/role": "primary"
+                }
+              },
+              "spec": {
+                "automountServiceAccountToken": false,
+                "terminationGracePeriodSeconds": 90,
+                "securityContext": {
+                  "runAsNonRoot": true,
+                  "runAsUser": 65532,
+                  "runAsGroup": 65532,
+                  "fsGroup": 65532,
+                  "seccompProfile": {
+                    "type": "RuntimeDefault"
+                  }
+                },
+                "containers": [
+                  {
+                    "name": "rivet",
+                    "image": "rivet:local",
+                    "imagePullPolicy": "Always",
+                    "env": [
+                      {
+                        "name": "RIVET_PASSWORD",
+                        "valueFrom": {
+                          "secretKeyRef": {
+                            "name": "plain-auth",
+                            "key": "password"
+                          }
+                        }
+                      },
+                      {
+                        "name": "RIVET_FSYNC",
+                        "value": "always"
+                      },
+                      {
+                        "name": "RIVET_JOURNAL",
+                        "value": "/data/changes.log"
+                      },
+                      {
+                        "name": "RIVET_NATIVE_BIND",
+                        "value": "0.0.0.0:6380"
+                      },
+                      {
+                        "name": "RIVET_REDIS_BIND",
+                        "value": "0.0.0.0:6379"
+                      },
+                      {
+                        "name": "RIVET_SNAPSHOT",
+                        "value": "/data/store.rvt"
+                      },
+                      {
+                        "name": "RIVET_TLS_CERT",
+                        "value": "/tls/tls.crt"
+                      },
+                      {
+                        "name": "RIVET_TLS_KEY",
+                        "value": "/tls/tls.key"
+                      }
+                    ],
+                    "ports": [
+                      {
+                        "name": "resp",
+                        "containerPort": 6379
+                      },
+                      {
+                        "name": "native",
+                        "containerPort": 6380
+                      }
+                    ],
+                    "readinessProbe": {
+                      "tcpSocket": {
+                        "port": "resp"
+                      },
+                      "periodSeconds": 2
+                    },
+                    "startupProbe": {
+                      "tcpSocket": {
+                        "port": "resp"
+                      },
+                      "periodSeconds": 2,
+                      "failureThreshold": 150
+                    },
+                    "securityContext": {
+                      "allowPrivilegeEscalation": false,
+                      "readOnlyRootFilesystem": true,
+                      "capabilities": {
+                        "drop": [
+                          "ALL"
+                        ]
+                      }
+                    },
+                    "volumeMounts": [
+                      {
+                        "name": "data",
+                        "mountPath": "/data"
+                      },
+                      {
+                        "name": "tls",
+                        "mountPath": "/tls",
+                        "readOnly": true
+                      }
+                    ]
+                  }
+                ],
+                "volumes": [
+                  {
+                    "name": "tls",
+                    "secret": {
+                      "secretName": "plain-tls",
+                      "defaultMode": 288
+                    }
+                  }
+                ]
+              }
+            },
+            "volumeClaimTemplates": [
+              {
+                "metadata": {
+                  "name": "data"
+                },
+                "spec": {
+                  "accessModes": [
+                    "ReadWriteOnce"
+                  ],
+                  "resources": {
+                    "requests": {
+                      "storage": "1Gi"
+                    }
+                  },
+                  "storageClassName": ""
+                }
+              }
+            ]
+          }
+        }
+      },
+      {
+        "collection": "/api/v1/namespaces/edge/services",
+        "object": {
+          "apiVersion": "v1",
+          "kind": "Service",
+          "metadata": {
+            "name": "cache-plain-tls-off-replica",
+            "namespace": "edge",
+            "ownerReferences": [
+              {
+                "apiVersion": "rivet.hpcl.io/v1alpha1",
+                "kind": "RivetCluster",
+                "name": "cache-plain-tls-off",
+                "uid": "b2c3d4e5-f6a7-4b8c-9d0e-1f2a3b4c5d6e",
+                "controller": true
+              }
+            ],
+            "labels": {
+              "rivet.hpcl.io/cluster": "cache-plain-tls-off",
+              "rivet.hpcl.io/role": "replica"
+            }
+          },
+          "spec": {
+            "clusterIP": "None",
+            "selector": {
+              "rivet.hpcl.io/cluster": "cache-plain-tls-off",
+              "rivet.hpcl.io/role": "replica"
+            },
+            "ports": [
+              {
+                "name": "resp",
+                "port": 6379,
+                "targetPort": "resp"
+              },
+              {
+                "name": "native",
+                "port": 6380,
+                "targetPort": "native"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "collection": "/apis/apps/v1/namespaces/edge/statefulsets",
+        "object": {
+          "apiVersion": "apps/v1",
+          "kind": "StatefulSet",
+          "metadata": {
+            "name": "cache-plain-tls-off-replica",
+            "namespace": "edge",
+            "ownerReferences": [
+              {
+                "apiVersion": "rivet.hpcl.io/v1alpha1",
+                "kind": "RivetCluster",
+                "name": "cache-plain-tls-off",
+                "uid": "b2c3d4e5-f6a7-4b8c-9d0e-1f2a3b4c5d6e",
+                "controller": true
+              }
+            ],
+            "labels": {
+              "rivet.hpcl.io/cluster": "cache-plain-tls-off",
+              "rivet.hpcl.io/role": "replica"
+            }
+          },
+          "spec": {
+            "replicas": 0,
+            "serviceName": "cache-plain-tls-off-replica",
+            "selector": {
+              "matchLabels": {
+                "rivet.hpcl.io/cluster": "cache-plain-tls-off",
+                "rivet.hpcl.io/role": "replica"
+              }
+            },
+            "template": {
+              "metadata": {
+                "labels": {
+                  "rivet.hpcl.io/cluster": "cache-plain-tls-off",
+                  "rivet.hpcl.io/role": "replica"
+                }
+              },
+              "spec": {
+                "automountServiceAccountToken": false,
+                "terminationGracePeriodSeconds": 90,
+                "securityContext": {
+                  "runAsNonRoot": true,
+                  "runAsUser": 65532,
+                  "runAsGroup": 65532,
+                  "fsGroup": 65532,
+                  "seccompProfile": {
+                    "type": "RuntimeDefault"
+                  }
+                },
+                "containers": [
+                  {
+                    "name": "rivet",
+                    "image": "rivet:local",
+                    "imagePullPolicy": "Always",
+                    "env": [
+                      {
+                        "name": "RIVET_PASSWORD",
+                        "valueFrom": {
+                          "secretKeyRef": {
+                            "name": "plain-auth",
+                            "key": "password"
+                          }
+                        }
+                      },
+                      {
+                        "name": "RIVET_FSYNC",
+                        "value": "always"
+                      },
+                      {
+                        "name": "RIVET_JOURNAL",
+                        "value": "/data/changes.log"
+                      },
+                      {
+                        "name": "RIVET_NATIVE_BIND",
+                        "value": "0.0.0.0:6380"
+                      },
+                      {
+                        "name": "RIVET_REDIS_BIND",
+                        "value": "0.0.0.0:6379"
+                      },
+                      {
+                        "name": "RIVET_REPLICAOF",
+                        "value": "cache-plain-tls-off-primary.edge.svc:6379"
+                      },
+                      {
+                        "name": "RIVET_REPL_TLS_CA",
+                        "value": "/tls/ca.crt"
+                      },
+                      {
+                        "name": "RIVET_SNAPSHOT",
+                        "value": "/data/store.rvt"
+                      },
+                      {
+                        "name": "RIVET_TLS_CERT",
+                        "value": "/tls/tls.crt"
+                      },
+                      {
+                        "name": "RIVET_TLS_KEY",
+                        "value": "/tls/tls.key"
+                      }
+                    ],
+                    "ports": [
+                      {
+                        "name": "resp",
+                        "containerPort": 6379
+                      },
+                      {
+                        "name": "native",
+                        "containerPort": 6380
+                      }
+                    ],
+                    "readinessProbe": {
+                      "tcpSocket": {
+                        "port": "resp"
+                      },
+                      "periodSeconds": 2
+                    },
+                    "startupProbe": {
+                      "tcpSocket": {
+                        "port": "resp"
+                      },
+                      "periodSeconds": 2,
+                      "failureThreshold": 150
+                    },
+                    "securityContext": {
+                      "allowPrivilegeEscalation": false,
+                      "readOnlyRootFilesystem": true,
+                      "capabilities": {
+                        "drop": [
+                          "ALL"
+                        ]
+                      }
+                    },
+                    "volumeMounts": [
+                      {
+                        "name": "data",
+                        "mountPath": "/data"
+                      },
+                      {
+                        "name": "tls",
+                        "mountPath": "/tls",
+                        "readOnly": true
+                      }
+                    ]
+                  }
+                ],
+                "volumes": [
+                  {
+                    "name": "tls",
+                    "secret": {
+                      "secretName": "plain-tls",
+                      "defaultMode": 288
+                    }
+                  }
+                ]
+              }
+            },
+            "volumeClaimTemplates": [
+              {
+                "metadata": {
+                  "name": "data"
+                },
+                "spec": {
+                  "accessModes": [
+                    "ReadWriteOnce"
+                  ],
+                  "resources": {
+                    "requests": {
+                      "storage": "1Gi"
+                    }
+                  },
+                  "storageClassName": ""
+                }
+              }
+            ]
+          }
+        }
+      }
+    ]
+  },
+  {
+    "cluster": {
+      "apiVersion": "rivet.hpcl.io/v1alpha1",
+      "kind": "RivetCluster",
+      "metadata": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "namespace": "limits",
+        "uid": "c3d4e5f6-a7b8-4c9d-8e0f-1a2b3c4d5e6f",
+        "generation": 1,
+        "resourceVersion": "100"
+      },
+      "spec": {
+        "image": "rivet:local",
+        "credentialsSecret": "limit-auth",
+        "replicas": 16
+      }
+    },
+    "resources": [
+      {
+        "collection": "/api/v1/namespaces/limits/services",
+        "object": {
+          "apiVersion": "v1",
+          "kind": "Service",
+          "metadata": {
+            "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-primary",
+            "namespace": "limits",
+            "ownerReferences": [
+              {
+                "apiVersion": "rivet.hpcl.io/v1alpha1",
+                "kind": "RivetCluster",
+                "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "uid": "c3d4e5f6-a7b8-4c9d-8e0f-1a2b3c4d5e6f",
+                "controller": true
+              }
+            ],
+            "labels": {
+              "rivet.hpcl.io/cluster": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "rivet.hpcl.io/role": "primary"
+            }
+          },
+          "spec": {
+            "clusterIP": "None",
+            "selector": {
+              "rivet.hpcl.io/cluster": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "rivet.hpcl.io/role": "primary"
+            },
+            "ports": [
+              {
+                "name": "resp",
+                "port": 6379,
+                "targetPort": "resp"
+              },
+              {
+                "name": "native",
+                "port": 6380,
+                "targetPort": "native"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "collection": "/apis/apps/v1/namespaces/limits/statefulsets",
+        "object": {
+          "apiVersion": "apps/v1",
+          "kind": "StatefulSet",
+          "metadata": {
+            "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-primary",
+            "namespace": "limits",
+            "ownerReferences": [
+              {
+                "apiVersion": "rivet.hpcl.io/v1alpha1",
+                "kind": "RivetCluster",
+                "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "uid": "c3d4e5f6-a7b8-4c9d-8e0f-1a2b3c4d5e6f",
+                "controller": true
+              }
+            ],
+            "labels": {
+              "rivet.hpcl.io/cluster": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "rivet.hpcl.io/role": "primary"
+            }
+          },
+          "spec": {
+            "replicas": 1,
+            "serviceName": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-primary",
+            "selector": {
+              "matchLabels": {
+                "rivet.hpcl.io/cluster": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "rivet.hpcl.io/role": "primary"
+              }
+            },
+            "template": {
+              "metadata": {
+                "labels": {
+                  "rivet.hpcl.io/cluster": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "rivet.hpcl.io/role": "primary"
+                }
+              },
+              "spec": {
+                "automountServiceAccountToken": false,
+                "terminationGracePeriodSeconds": 90,
+                "securityContext": {
+                  "runAsNonRoot": true,
+                  "runAsUser": 65532,
+                  "runAsGroup": 65532,
+                  "fsGroup": 65532,
+                  "seccompProfile": {
+                    "type": "RuntimeDefault"
+                  }
+                },
+                "containers": [
+                  {
+                    "name": "rivet",
+                    "image": "rivet:local",
+                    "imagePullPolicy": "IfNotPresent",
+                    "env": [
+                      {
+                        "name": "RIVET_PASSWORD",
+                        "valueFrom": {
+                          "secretKeyRef": {
+                            "name": "limit-auth",
+                            "key": "password"
+                          }
+                        }
+                      },
+                      {
+                        "name": "RIVET_FSYNC",
+                        "value": "always"
+                      },
+                      {
+                        "name": "RIVET_JOURNAL",
+                        "value": "/data/changes.log"
+                      },
+                      {
+                        "name": "RIVET_NATIVE_BIND",
+                        "value": "0.0.0.0:6380"
+                      },
+                      {
+                        "name": "RIVET_REDIS_BIND",
+                        "value": "0.0.0.0:6379"
+                      },
+                      {
+                        "name": "RIVET_SNAPSHOT",
+                        "value": "/data/store.rvt"
+                      }
+                    ],
+                    "ports": [
+                      {
+                        "name": "resp",
+                        "containerPort": 6379
+                      },
+                      {
+                        "name": "native",
+                        "containerPort": 6380
+                      }
+                    ],
+                    "readinessProbe": {
+                      "tcpSocket": {
+                        "port": "resp"
+                      },
+                      "periodSeconds": 2
+                    },
+                    "startupProbe": {
+                      "tcpSocket": {
+                        "port": "resp"
+                      },
+                      "periodSeconds": 2,
+                      "failureThreshold": 150
+                    },
+                    "securityContext": {
+                      "allowPrivilegeEscalation": false,
+                      "readOnlyRootFilesystem": true,
+                      "capabilities": {
+                        "drop": [
+                          "ALL"
+                        ]
+                      }
+                    },
+                    "volumeMounts": [
+                      {
+                        "name": "data",
+                        "mountPath": "/data"
+                      }
+                    ]
+                  }
+                ]
+              }
+            },
+            "volumeClaimTemplates": [
+              {
+                "metadata": {
+                  "name": "data"
+                },
+                "spec": {
+                  "accessModes": [
+                    "ReadWriteOnce"
+                  ],
+                  "resources": {
+                    "requests": {
+                      "storage": "1Gi"
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        }
+      },
+      {
+        "collection": "/api/v1/namespaces/limits/services",
+        "object": {
+          "apiVersion": "v1",
+          "kind": "Service",
+          "metadata": {
+            "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-replica",
+            "namespace": "limits",
+            "ownerReferences": [
+              {
+                "apiVersion": "rivet.hpcl.io/v1alpha1",
+                "kind": "RivetCluster",
+                "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "uid": "c3d4e5f6-a7b8-4c9d-8e0f-1a2b3c4d5e6f",
+                "controller": true
+              }
+            ],
+            "labels": {
+              "rivet.hpcl.io/cluster": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "rivet.hpcl.io/role": "replica"
+            }
+          },
+          "spec": {
+            "clusterIP": "None",
+            "selector": {
+              "rivet.hpcl.io/cluster": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "rivet.hpcl.io/role": "replica"
+            },
+            "ports": [
+              {
+                "name": "resp",
+                "port": 6379,
+                "targetPort": "resp"
+              },
+              {
+                "name": "native",
+                "port": 6380,
+                "targetPort": "native"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "collection": "/apis/apps/v1/namespaces/limits/statefulsets",
+        "object": {
+          "apiVersion": "apps/v1",
+          "kind": "StatefulSet",
+          "metadata": {
+            "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-replica",
+            "namespace": "limits",
+            "ownerReferences": [
+              {
+                "apiVersion": "rivet.hpcl.io/v1alpha1",
+                "kind": "RivetCluster",
+                "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "uid": "c3d4e5f6-a7b8-4c9d-8e0f-1a2b3c4d5e6f",
+                "controller": true
+              }
+            ],
+            "labels": {
+              "rivet.hpcl.io/cluster": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "rivet.hpcl.io/role": "replica"
+            }
+          },
+          "spec": {
+            "replicas": 15,
+            "serviceName": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-replica",
+            "selector": {
+              "matchLabels": {
+                "rivet.hpcl.io/cluster": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "rivet.hpcl.io/role": "replica"
+              }
+            },
+            "template": {
+              "metadata": {
+                "labels": {
+                  "rivet.hpcl.io/cluster": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "rivet.hpcl.io/role": "replica"
+                }
+              },
+              "spec": {
+                "automountServiceAccountToken": false,
+                "terminationGracePeriodSeconds": 90,
+                "securityContext": {
+                  "runAsNonRoot": true,
+                  "runAsUser": 65532,
+                  "runAsGroup": 65532,
+                  "fsGroup": 65532,
+                  "seccompProfile": {
+                    "type": "RuntimeDefault"
+                  }
+                },
+                "containers": [
+                  {
+                    "name": "rivet",
+                    "image": "rivet:local",
+                    "imagePullPolicy": "IfNotPresent",
+                    "env": [
+                      {
+                        "name": "RIVET_PASSWORD",
+                        "valueFrom": {
+                          "secretKeyRef": {
+                            "name": "limit-auth",
+                            "key": "password"
+                          }
+                        }
+                      },
+                      {
+                        "name": "RIVET_FSYNC",
+                        "value": "always"
+                      },
+                      {
+                        "name": "RIVET_JOURNAL",
+                        "value": "/data/changes.log"
+                      },
+                      {
+                        "name": "RIVET_NATIVE_BIND",
+                        "value": "0.0.0.0:6380"
+                      },
+                      {
+                        "name": "RIVET_REDIS_BIND",
+                        "value": "0.0.0.0:6379"
+                      },
+                      {
+                        "name": "RIVET_REPLICAOF",
+                        "value": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-primary.limits.svc:6379"
+                      },
+                      {
+                        "name": "RIVET_SNAPSHOT",
+                        "value": "/data/store.rvt"
+                      }
+                    ],
+                    "ports": [
+                      {
+                        "name": "resp",
+                        "containerPort": 6379
+                      },
+                      {
+                        "name": "native",
+                        "containerPort": 6380
+                      }
+                    ],
+                    "readinessProbe": {
+                      "tcpSocket": {
+                        "port": "resp"
+                      },
+                      "periodSeconds": 2
+                    },
+                    "startupProbe": {
+                      "tcpSocket": {
+                        "port": "resp"
+                      },
+                      "periodSeconds": 2,
+                      "failureThreshold": 150
+                    },
+                    "securityContext": {
+                      "allowPrivilegeEscalation": false,
+                      "readOnlyRootFilesystem": true,
+                      "capabilities": {
+                        "drop": [
+                          "ALL"
+                        ]
+                      }
+                    },
+                    "volumeMounts": [
+                      {
+                        "name": "data",
+                        "mountPath": "/data"
+                      }
+                    ]
+                  }
+                ]
+              }
+            },
+            "volumeClaimTemplates": [
+              {
+                "metadata": {
+                  "name": "data"
+                },
+                "spec": {
+                  "accessModes": [
+                    "ReadWriteOnce"
+                  ],
+                  "resources": {
+                    "requests": {
+                      "storage": "1Gi"
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    ]
+  },
+  {
+    "cluster": {
+      "apiVersion": "rivet.hpcl.io/v1alpha1",
+      "kind": "RivetCluster",
+      "metadata": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "namespace": "broken",
+        "uid": "d4e5f6a7-b8c9-4d0e-9f1a-2b3c4d5e6f7a",
+        "generation": 1,
+        "resourceVersion": "100"
+      },
+      "spec": {
+        "image": "rivet:local",
+        "credentialsSecret": "x"
+      }
+    },
+    "error": "cluster name must be a DNS label of up to 45 characters"
+  },
+  {
+    "cluster": {
+      "apiVersion": "rivet.hpcl.io/v1alpha1",
+      "kind": "RivetCluster",
+      "metadata": {
+        "name": "Orders",
+        "namespace": "broken",
+        "uid": "d4e5f6a7-b8c9-4d0e-9f1a-2b3c4d5e6f7a",
+        "generation": 1,
+        "resourceVersion": "100"
+      },
+      "spec": {
+        "image": "rivet:local",
+        "credentialsSecret": "x"
+      }
+    },
+    "error": "cluster name must be a DNS label of up to 45 characters"
+  },
+  {
+    "cluster": {
+      "apiVersion": "rivet.hpcl.io/v1alpha1",
+      "kind": "RivetCluster",
+      "metadata": {
+        "name": "-orders",
+        "namespace": "broken",
+        "uid": "d4e5f6a7-b8c9-4d0e-9f1a-2b3c4d5e6f7a",
+        "generation": 1,
+        "resourceVersion": "100"
+      },
+      "spec": {
+        "image": "rivet:local",
+        "credentialsSecret": "x"
+      }
+    },
+    "error": "cluster name must be a DNS label of up to 45 characters"
+  },
+  {
+    "cluster": {
+      "apiVersion": "rivet.hpcl.io/v1alpha1",
+      "kind": "RivetCluster",
+      "metadata": {
+        "name": "orders-",
+        "namespace": "broken",
+        "uid": "d4e5f6a7-b8c9-4d0e-9f1a-2b3c4d5e6f7a",
+        "generation": 1,
+        "resourceVersion": "100"
+      },
+      "spec": {
+        "image": "rivet:local",
+        "credentialsSecret": "x"
+      }
+    },
+    "error": "cluster name must be a DNS label of up to 45 characters"
+  },
+  {
+    "cluster": {
+      "apiVersion": "rivet.hpcl.io/v1alpha1",
+      "kind": "RivetCluster",
+      "metadata": {
+        "name": "or.ders",
+        "namespace": "broken",
+        "uid": "d4e5f6a7-b8c9-4d0e-9f1a-2b3c4d5e6f7a",
+        "generation": 1,
+        "resourceVersion": "100"
+      },
+      "spec": {
+        "image": "rivet:local",
+        "credentialsSecret": "x"
+      }
+    },
+    "error": "cluster name must be a DNS label of up to 45 characters"
+  },
+  {
+    "cluster": {
+      "apiVersion": "rivet.hpcl.io/v1alpha1",
+      "kind": "RivetCluster",
+      "metadata": {
+        "name": "orders_1",
+        "namespace": "broken",
+        "uid": "d4e5f6a7-b8c9-4d0e-9f1a-2b3c4d5e6f7a",
+        "generation": 1,
+        "resourceVersion": "100"
+      },
+      "spec": {
+        "image": "rivet:local",
+        "credentialsSecret": "x"
+      }
+    },
+    "error": "cluster name must be a DNS label of up to 45 characters"
+  },
+  {
+    "cluster": {
+      "apiVersion": "rivet.hpcl.io/v1alpha1",
+      "kind": "RivetCluster",
+      "metadata": {
+        "name": "été",
+        "namespace": "broken",
+        "uid": "d4e5f6a7-b8c9-4d0e-9f1a-2b3c4d5e6f7a",
+        "generation": 1,
+        "resourceVersion": "100"
+      },
+      "spec": {
+        "image": "rivet:local",
+        "credentialsSecret": "x"
+      }
+    },
+    "error": "cluster name must be a DNS label of up to 45 characters"
+  }
+]

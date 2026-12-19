@@ -243,6 +243,11 @@ def verify(directory, podman, compiler, measurements=None):
         programs = ["rivet-server", "rivet-cli"]
         if "rivet/src/bin/native.rs" in archive.namelist():
             programs.append("rivet-native")
+        companions, linux_companions = [], []
+        if "rivet/ha/Cargo.toml" in archive.namelist():
+            companions = ["rivet-quorum", "rivet-shards", "rivet-regions", "rivet-gateway", "rivet-memcached",
+                          "rivet-migrate", "rivet-backup", "rivet-cdc"]
+            linux_companions = ["rivet-upgrade", "rivet-operator"]
         if measurements:
             check(Path(measurements).name == measurements and measurements.endswith(".json"), "expected the measurement report filename")
             report = json.loads(archive.read("rivet/tests/results/" + measurements))
@@ -254,17 +259,19 @@ def verify(directory, podman, compiler, measurements=None):
             performance_files.update(name.removeprefix("rivet/") for name in archive.namelist()
                                      if name.startswith("rivet/benches/") and name.endswith(".md"))
     required = {"deploy/windows/Install-RivetService.ps1","deploy/kubernetes/crd.yaml","deploy/rivet.container",
-                "tools/upgrade.py","tools/cdc.py","tools/migrate.py","tools/search_migration.py","bindings/python/rivet.py",
-                "bindings/java/io/hpcl/rivet/Client.java","gateway/server.py","ha/regions.py",".github/assets/rivet-logo-light.svg"}
+                "bindings/python/rivet.py","bindings/java/io/hpcl/rivet/Client.java","gateway/README.md",
+                "ha/README.md",".github/assets/rivet-logo-light.svg"}
     required.update(performance_files)
     with zipfile.ZipFile(directory/(prefix+"-windows-x64.zip")) as archive:
         check(required <= set(archive.namelist()), "missing Windows runtime assets")
         check(archive.read("SOURCE-REVISION").decode().strip()==revision,"Windows revision mismatch")
         windows = {name + ".exe":archive.read(name + ".exe") for name in programs}
+        windows_companions = {name + ".exe":archive.read(name + ".exe") for name in companions}
+        check(all(data.startswith(b"MZ") for data in windows_companions.values()), "invalid Windows companion")
         windows_sdk = {name:archive.read(name) for name in (*c_files, "lib/rivet_c.lib")}
         if "rivet-native" in programs:
             check_binary_checksums(archive.read("BINARY-SHA256SUMS"),
-                                   windows | {"lib/rivet_c.lib": windows_sdk["lib/rivet_c.lib"]})
+                                   windows | windows_companions | {"lib/rivet_c.lib": windows_sdk["lib/rivet_c.lib"]})
     with tarfile.open(directory/(prefix+"-linux-amd64.tar.gz")) as archive:
         check(required <= set(archive.getnames()), "missing Linux runtime assets")
         if performance_files:
@@ -272,12 +279,14 @@ def verify(directory, podman, compiler, measurements=None):
                 check(archive.getmember(script).mode & 0o111, f"packaged script is not executable: {script}")
         check(archive.extractfile("SOURCE-REVISION").read().decode().strip()==revision,"Linux revision mismatch")
         linux = {name:archive.extractfile(name).read() for name in programs}
-        for name in programs:
+        linux_extra = {name:archive.extractfile(name).read() for name in companions + linux_companions}
+        check(all(data.startswith(b"\x7fELF") for data in linux_extra.values()), "invalid Linux companion")
+        for name in programs + companions + linux_companions:
             check(archive.getmember(name).mode == 0o555, f"incorrect Linux executable permissions: {name}")
         linux_sdk = {name:archive.extractfile(name).read() for name in (*c_files, "lib/librivet_c.a")}
         if "rivet-native" in programs:
             check_binary_checksums(archive.extractfile("BINARY-SHA256SUMS").read(),
-                                   linux | {"lib/librivet_c.a": linux_sdk["lib/librivet_c.a"]})
+                                   linux | linux_extra | {"lib/librivet_c.a": linux_sdk["lib/librivet_c.a"]})
     for name, data in c_files.items():
         check(windows_sdk[name] == linux_sdk[name] == data, f"packaged C source mismatch: {name}")
     if measurements:

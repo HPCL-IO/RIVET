@@ -183,6 +183,8 @@ On a single Linux host, the profile's median paired GET and SET throughput excee
 | Kubernetes reconciliation, Windows service lifecycle and Unix upgrades | [Kubernetes](SERVER.md#kubernetes-operator) · [Operation and upgrades](SERVER.md#unix-process-upgrades) |
 | Compatibility results, workload comparisons and reproduction | [Verification](VERIFICATION.md) |
 
+The services around the server are native Rust programs: `rivet-quorum`, `rivet-shards`, `rivet-regions`, `rivet-gateway`, `rivet-memcached`, `rivet-migrate`, `rivet-backup`, `rivet-cdc`, `rivet-upgrade` (Unix) and `rivet-operator`. Build them all with `cargo build --locked --release --workspace --bins`.
+
 The source tree and local 0.4.0-rc.3 packages include these features. The downloadable v0.2.0 release predates them. See the [local release guide](RELEASING.md) to build, package and verify this version.
 
 ## Quick start

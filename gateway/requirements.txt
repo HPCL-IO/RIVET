@@ -1,7 +1,0 @@
-fastapi==0.168.0
-grpcio==1.86.0
-protobuf==7.37.0
-opentelemetry-sdk==1.46.1
-opentelemetry-exporter-otlp-proto-http==1.46.1
-uvicorn==0.56.0
-websockets==17.4

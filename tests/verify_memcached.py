@@ -7,14 +7,12 @@ import os
 from pathlib import Path
 import socket
 import struct
-import sys
 import tempfile
 import time
 
 from pymemcache.client.base import Client
-from verify_network import port, process, wait_for
+from verify_network import companion, port, process, wait_for
 
-ROOT = Path(__file__).resolve().parents[1]
 HEADER = struct.Struct(">BBHBBHIIQ")
 
 
@@ -186,8 +184,8 @@ def main():
         wait_for(lambda: ready(native), [server])
         gateway = stack.enter_context(
             process(
-                sys.executable,
-                [ROOT / "gateway/memcached.py", "--port", str(cache)],
+                companion(args.server, "rivet-memcached"),
+                ["--port", str(cache)],
                 env,
                 root / "cache.log",
             )

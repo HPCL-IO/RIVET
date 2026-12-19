@@ -5,7 +5,6 @@ import json
 import os
 import secrets
 import subprocess
-import sys
 import tempfile
 import time
 import urllib.request
@@ -14,10 +13,11 @@ from contextlib import ExitStack
 from pathlib import Path
 
 import redis
-from verify_network import port, process, wait_for
+from verify_network import companion, port, process, wait_for
 
 
 def verify(runtime, image, server, root):
+    quorum = companion(server, "rivet-quorum")
     prefix = "rivet-quorum-" + secrets.token_hex(5)
     front, peers = prefix + "-clients", prefix + "-peers"
     names = [prefix + "-" + str(i) for i in range(3)]
@@ -127,7 +127,6 @@ def verify(runtime, image, server, root):
             )
             etcd = [v for url in url_list for v in ["--etcd", url]]
             args = [
-                Path(__file__).resolve().parents[1] / "ha" / "quorum.py",
                 "--group",
                 prefix,
                 *etcd,
@@ -141,7 +140,7 @@ def verify(runtime, image, server, root):
                 "1",
             ]
             proc = stack.enter_context(
-                process(sys.executable, args, os.environ, root / (label + ".log"))
+                process(quorum, args, os.environ, root / (label + ".log"))
             )
             client = stack.enter_context(
                 redis.Redis(port=external, protocol=2, socket_timeout=12)
