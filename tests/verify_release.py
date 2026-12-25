@@ -321,7 +321,7 @@ def verify(directory, podman, compiler, measurements=None):
                 companions_start(linux_extra, temporary)
                 if compiler:
                     embedded(linux_sdk, temporary, compiler, False)
-        oci(directory/(prefix+"-linux-amd64.oci.tar"),linux,revision,version,temporary,podman)
+        oci(directory/(prefix+"-linux-amd64.oci.tar"),linux | linux_extra,revision,version,temporary,podman)
     print(f"Verified release tree {revision}, four SHA-256 entries, binary distributions and OCI contents")
 
 
