@@ -1,5 +1,20 @@
 # Compatibility and verification
 
+## RIVET 0.4.0-rc.4
+
+The release binaries were built from `ec2017db`. The server behaves as in 0.4.0-rc.3. Its source differs in one documentation attribute and one feature gate, and locked dependencies received patch updates. The companion services are the native programs described [below](#rust-companion-services). The integration drivers ran against the release binaries of both platforms. [Artifact digests and passed suites](tests/results/release-ec2017db.json)
+
+| Platform | Workspace Rust tests passed | Integration suites passed | Clippy with warnings denied |
+|---|---:|---:|---|
+| Linux x86-64 | 369 | 52 | Pass |
+| Windows x64 | 368 | 58 | Pass |
+
+- The Windows run compared data commands, HyperLogLog, JSON, hash field expiry, sorted sets, streams, search, time series, probabilistic types, vectors, RESP and migration with Redis 8.0.4. It also covered the quorum endpoint, plain and encrypted network shards, backup on an S3-compatible service and all four CDC destinations.
+- The Linux run covered the profile-guided server, TLS rotation, live upgrades with and without mutual TLS, a Redis Sentinel election, Redis replication in both directions, the gateways and regional replication.
+- The Linux server uses a new training profile with 172,800 checked operations. In 77 alternating pairs of short pipelined runs its median throughput was 1.01 times 0.4.0-rc.3 for SET and equal for GET. [Profile](tools/pgo/README.md#040-rc4-profile)
+
+The external Redis functional matrix and the workload comparisons in this document were recorded for earlier releases and were not repeated for this one.
+
 ## RIVET 0.4.0-rc.3
 
 The release binaries were built from `5d789a06`. Subsequent test revisions scope an unused server constant out of client-only builds, distinguish version-specific key discovery, respect the configured script deadline and wait for the initial search scan. [Artifact digests, test revisions, dependency list and comparison outputs](tests/results/release-5d789a06.json)

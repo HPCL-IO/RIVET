@@ -28,6 +28,10 @@ Set `RIVET_PGO_CACHE` to choose the parent directory for the Cargo targets. The 
 
 For container builds, set `RIVET_PGO_TARGET_MOUNT` to a fixed absolute path on a fresh disposable target volume for each stage. A private copy or overlay of the standard static build cache at that path reuses dependencies. `CARGO_NET_OFFLINE=true` works with a populated registry. `LLVM_PROFDATA` selects a matching merger installed outside rustup. A fixed `RUSTC_WORKSPACE_WRAPPER` path may point to a copy of the supplied `rustc.sh` in an isolated release builder.
 
+## 0.4.0-rc.4 profile
+
+Product `ec2017db` used Rust 1.96.1 on Linux x86-64 and the same four-protocol training workload. The trainer checked 172,800 operations and LLVM recorded 21,694 functions and 266,714 counter blocks. The [profile](profiles/ec2017db/training.profdata.xz) expands to `training.profdata` with SHA-256 `dded9197e59f725c11e66e5156c404c82dc9d1492910eb2816800b911e751fc8`. The resulting server has SHA-256 `c0874b6458dcda6eb344bc4449a222540d83c38552012adad517259bd755b256`. The [operation counts](profiles/ec2017db/training.json) cover RESP2, RESP3, RVT/1 and RVT/2.
+
 ## 0.4.0-rc.2 profile
 
 Product `fcd86b83` used Rust 1.96.1 on Linux x86-64. The trainer checked 172,800 operations and LLVM recorded 20,887 functions and 244,772 counter blocks. The [profile](profiles/fcd86b83/training.profdata.xz) expands to `training.profdata` with SHA-256 `48625939d7d8f3c97c9d98a01754d9b5ce1aa5e93290a831e81ed242a16e0b0b`. Use the `use` stage above on the same source revision with this file. The [operation counts](profiles/fcd86b83/training.json) cover RESP2, RESP3, RVT/1 and RVT/2. The [runtime measurements](../../benches/RVT2.md) use independently generated requests.

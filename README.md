@@ -185,7 +185,7 @@ On a single Linux host, the profile's median paired GET and SET throughput excee
 
 The services around the server are native Rust programs: `rivet-quorum`, `rivet-shards`, `rivet-regions`, `rivet-gateway`, `rivet-memcached`, `rivet-migrate`, `rivet-backup`, `rivet-cdc`, `rivet-upgrade` (Unix) and `rivet-operator`. Build them all with `cargo build --locked --release --workspace --bins`.
 
-The source tree and local 0.4.0-rc.3 packages include these features. The downloadable v0.2.0 release predates them. See the [local release guide](RELEASING.md) to build, package and verify this version.
+The 0.4.0-rc.4 downloads include these features. See the [release guide](RELEASING.md) to build, package and verify them from source.
 
 ## Quick start
 
@@ -204,30 +204,30 @@ Cargo installs the executables on your PATH. Use `rivet-cli` in place of `./rive
 cargo install rivet-store --version 0.4.0-rc.3 --locked --features native-server --bin rivet-native
 ```
 
-### Linux (v0.2.0)
+### Linux (v0.4.0-rc.4)
 
 ```sh
-curl -LO https://github.com/HPCL-IO/RIVET/releases/download/v0.2.0/rivet-0.2.0-linux-amd64.tar.gz
-curl -LO https://github.com/HPCL-IO/RIVET/releases/download/v0.2.0/rivet-0.2.0-SHA256SUMS
-sha256sum -c --ignore-missing rivet-0.2.0-SHA256SUMS
-tar -xzf rivet-0.2.0-linux-amd64.tar.gz
+curl -LO https://github.com/HPCL-IO/RIVET/releases/download/v0.4.0-rc.4/rivet-0.4.0-rc.4-linux-amd64.tar.gz
+curl -LO https://github.com/HPCL-IO/RIVET/releases/download/v0.4.0-rc.4/rivet-0.4.0-rc.4-SHA256SUMS
+sha256sum -c --ignore-missing rivet-0.4.0-rc.4-SHA256SUMS
+mkdir rivet && tar -xzf rivet-0.4.0-rc.4-linux-amd64.tar.gz -C rivet && cd rivet
 ./rivet-server
 ```
 
-### Windows (v0.2.0)
+### Windows (v0.4.0-rc.4)
 
 ```powershell
-Invoke-WebRequest https://github.com/HPCL-IO/RIVET/releases/download/v0.2.0/rivet-0.2.0-windows-x64.zip -OutFile rivet.zip
+Invoke-WebRequest https://github.com/HPCL-IO/RIVET/releases/download/v0.4.0-rc.4/rivet-0.4.0-rc.4-windows-x64.zip -OutFile rivet.zip
 Expand-Archive rivet.zip -DestinationPath rivet
 .\rivet\rivet-server.exe
 ```
 
-### Podman (v0.2.0)
+### Podman (v0.4.0-rc.4)
 
 ```sh
-podman load -i rivet-0.2.0-linux-amd64.oci.tar
+podman load -i rivet-0.4.0-rc.4-linux-amd64.oci.tar
 podman run -d --name rivet --network host --read-only --cap-drop ALL \
-  -v rivet-data:/data:U -e RIVET_SNAPSHOT=/data/state.rvt localhost/rivet:0.2.0
+  -v rivet-data:/data:U -e RIVET_SNAPSHOT=/data/state.rvt localhost/rivet:0.4.0-rc.4
 ```
 
 For a systemd-managed service, use the Quadlet units in [`deploy/`](deploy) as described in the [server guide](SERVER.md#podman-quadlet).

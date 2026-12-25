@@ -17,6 +17,7 @@ PROGRAMS = ("rivet-server", "rivet-native", "rivet-cli")
 COMPANIONS = ("rivet-quorum", "rivet-shards", "rivet-regions", "rivet-gateway", "rivet-memcached",
               "rivet-migrate", "rivet-backup", "rivet-cdc")
 LINUX_COMPANIONS = ("rivet-upgrade", "rivet-operator")
+BUNDLED_LICENSES = {"lz4-sys": "liblz4/lib/LICENSE", "zstd-sys": "zstd/LICENSE"}
 
 
 def sha(data):
@@ -82,6 +83,8 @@ def notices():
         if pkg["name"] in ("aws-lc-sys", "ring", "tikv-jemalloc-sys"):
             files.extend(p for p in path.rglob("*") if p.is_file() and p.parent != path
                          and p.name.upper().startswith(("LICENSE", "COPYING", "NOTICE")))
+        if pkg["name"] in BUNDLED_LICENSES:
+            files.append(path / BUNDLED_LICENSES[pkg["name"]])
         for file in sorted(set(files)):
             text.append(file.read_text(encoding="utf-8", errors="replace"))
         if pkg["name"] == "lua-src":
