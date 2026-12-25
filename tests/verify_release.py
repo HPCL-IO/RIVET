@@ -115,6 +115,21 @@ def native(binaries, root, suffix, version):
                     raise
 
 
+def companions_start(binaries, root):
+    for name, data in binaries.items():
+        path = root / name
+        path.write_bytes(data)
+        path.chmod(0o755)
+        if name == "rivet-operator":
+            result = subprocess.run([path], cwd=root, env={"KUBECONFIG": str(root / "missing-kubeconfig")},
+                                    capture_output=True, timeout=20)
+            check(result.returncode == 1 and b"Kubernetes API" in result.stderr,
+                  f"packaged {name} did not report the missing cluster configuration")
+            continue
+        result = subprocess.run([path, "--help"], cwd=root, capture_output=True, timeout=20)
+        check(result.returncode == 0 and b"usage" in result.stdout.lower(), f"packaged {name} did not print its usage")
+
+
 def check_binary_checksums(manifest, files):
     expected = {name: digest(data) for name, data in files.items()}
     actual = {}
@@ -291,17 +306,19 @@ def verify(directory, podman, compiler, measurements=None):
         check(windows_sdk[name] == linux_sdk[name] == data, f"packaged C source mismatch: {name}")
     if measurements:
         check_measured_artifacts(report, version,
-                                 windows | {"rivet_c.lib": windows_sdk["lib/rivet_c.lib"]},
-                                 linux | {"librivet_c.a": linux_sdk["lib/librivet_c.a"]})
+                                 windows | windows_companions | {"rivet_c.lib": windows_sdk["lib/rivet_c.lib"]},
+                                 linux | linux_extra | {"librivet_c.a": linux_sdk["lib/librivet_c.a"]})
     with tempfile.TemporaryDirectory() as folder:
         temporary = Path(folder)
         if host_x64:
             if os.name == "nt":
                 native(windows, temporary, ".exe", version)
+                companions_start(windows_companions, temporary)
                 if compiler:
                     embedded(windows_sdk, temporary, compiler, True)
             elif platform.system() == "Linux":
                 native(linux, temporary, "", version)
+                companions_start(linux_extra, temporary)
                 if compiler:
                     embedded(linux_sdk, temporary, compiler, False)
         oci(directory/(prefix+"-linux-amd64.oci.tar"),linux,revision,version,temporary,podman)

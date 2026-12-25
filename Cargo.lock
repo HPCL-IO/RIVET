@@ -3988,7 +3988,7 @@ dependencies = [
 
 [[package]]
 name = "rivet-backup"
-version = "0.4.0-rc.3"
+version = "0.4.0-rc.4"
 dependencies = [
  "aws-config",
  "aws-sdk-s3",
@@ -4002,14 +4002,14 @@ dependencies = [
 
 [[package]]
 name = "rivet-c"
-version = "0.4.0-rc.3"
+version = "0.4.0-rc.4"
 dependencies = [
  "rivet-store",
 ]
 
 [[package]]
 name = "rivet-cdc"
-version = "0.4.0-rc.3"
+version = "0.4.0-rc.4"
 dependencies = [
  "anyhow",
  "async-nats",
@@ -4033,7 +4033,7 @@ dependencies = [
 
 [[package]]
 name = "rivet-gateway"
-version = "0.4.0-rc.3"
+version = "0.4.0-rc.4"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -4063,7 +4063,7 @@ dependencies = [
 
 [[package]]
 name = "rivet-ha"
-version = "0.4.0-rc.3"
+version = "0.4.0-rc.4"
 dependencies = [
  "aws-lc-rs",
  "base64 0.23.1",
@@ -4086,7 +4086,7 @@ dependencies = [
 
 [[package]]
 name = "rivet-memcached"
-version = "0.4.0-rc.3"
+version = "0.4.0-rc.4"
 dependencies = [
  "blake2",
  "rivet-wire",
@@ -4096,7 +4096,7 @@ dependencies = [
 
 [[package]]
 name = "rivet-migrate"
-version = "0.4.0-rc.3"
+version = "0.4.0-rc.4"
 dependencies = [
  "bytes",
  "clap",
@@ -4108,7 +4108,7 @@ dependencies = [
 
 [[package]]
 name = "rivet-operator"
-version = "0.4.0-rc.3"
+version = "0.4.0-rc.4"
 dependencies = [
  "futures",
  "http 1.6.0",
@@ -4126,7 +4126,7 @@ dependencies = [
 
 [[package]]
 name = "rivet-store"
-version = "0.4.0-rc.3"
+version = "0.4.0-rc.4"
 dependencies = [
  "actix-web",
  "bincode",
@@ -4170,7 +4170,7 @@ dependencies = [
 
 [[package]]
 name = "rivet-upgrade"
-version = "0.4.0-rc.3"
+version = "0.4.0-rc.4"
 dependencies = [
  "clap",
  "rustix",
@@ -4181,7 +4181,7 @@ dependencies = [
 
 [[package]]
 name = "rivet-wire"
-version = "0.4.0-rc.3"
+version = "0.4.0-rc.4"
 dependencies = [
  "bytes",
  "rustls",

@@ -1,4 +1,4 @@
-# RIVET server 0.4.0-rc.3
+# RIVET server 0.4.0-rc.4
 
 The full server accepts RESP2 and RESP3 on port 6379, plus RVT/1 and [RVT/2](RVT2.md) on port 6380. Both ports share the same keys, expirations and revision ring. RVT/1 uses the existing command set. RVT/2 supports atomic, typed batches with a separate protocol and error model. The [standalone server](NATIVE.md), embedded store and HTTP adapter each have their own tables.
 
@@ -95,10 +95,10 @@ To rotate certificates or trust anchors, replace the PEM files at the configured
 
 Build and verify local binary distributions and the OCI archive with the steps in [RELEASING.md](RELEASING.md).
 
-The release includes a Linux amd64 OCI image with the two static executables. For a rootless instance, run from a directory containing the OCI archive and the two files from `deploy/`:
+The release includes a Linux amd64 OCI image with the static executables. For a rootless instance, run from a directory containing the OCI archive and the two files from `deploy/`:
 
 ~~~sh
-podman load -i rivet-0.4.0-rc.3-linux-amd64.oci.tar
+podman load -i rivet-0.4.0-rc.4-linux-amd64.oci.tar
 mkdir -p ~/.config/containers/systemd
 cp rivet.container rivet-data.volume ~/.config/containers/systemd/
 systemctl --user daemon-reload

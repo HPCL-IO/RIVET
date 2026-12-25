@@ -1,3 +1,26 @@
+# RIVET 0.4.0-rc.4
+
+The services around the server are now native Rust programs. They no longer need a Python runtime or its packages, and both binary archives include them next to `rivet-server`.
+
+| Program | Purpose | Archives |
+|---|---|---|
+| `rivet-quorum`, `rivet-shards`, `rivet-regions` | [Quorum endpoint](ha/README.md), [network shards](ha/SHARDING.md) and [regional replication](ha/REGIONS.md) | Windows, Linux |
+| `rivet-gateway`, `rivet-memcached` | [HTTP, WebSocket, gRPC and memcached access](gateway/README.md) | Windows, Linux |
+| `rivet-migrate`, `rivet-backup`, `rivet-cdc` | [Migration, S3 backup and change data capture](SERVER.md) | Windows, Linux |
+| `rivet-upgrade` | [Live process upgrades](SERVER.md#unix-process-upgrades) | Linux |
+| `rivet-operator` | [Kubernetes operator](SERVER.md#kubernetes-operator) | Linux |
+
+Options, environment variables, wire replies, etcd records, shard volumes, S3 manifests and CDC checkpoints keep their formats, so an existing installation can switch one program at a time. The server, its commands and its protocols are the same as in 0.4.0-rc.3 apart from patch updates of dependencies.
+
+## Upgrading
+
+- Replace `python ha/quorum.py`, `python tools/migrate.py` and similar commands in service definitions with the program of the same purpose. The arguments stay the same.
+- Apply the updated `deploy/kubernetes/operator.yaml` before starting the new operator. It watches resources, so its Role now includes `list` and `watch`. Build its image from the root of the source archive with `deploy/kubernetes/Dockerfile`.
+- The Kafka destination of `rivet-cdc` waits for all in-sync replicas. A retry after a lost acknowledgement can repeat a record, so consumers deduplicate by event ID.
+- The Rust library on crates.io stays at 0.4.0-rc.3. Its source is unchanged in this release.
+
+The existing integration drivers run against the new programs. [Verification](VERIFICATION.md#rust-companion-services) · [Packaging](RELEASING.md)
+
 # RIVET 0.4.0-rc.3
 
 The standalone [Redis 8.0 profile](SERVER.md#runtime-compatibility-settings) adds pre-command memory checks, Redis hash field visibility, live listener changes and larger RESP transfers. Explicitly enable it with `RIVET_REDIS_COMPAT=8.0`. The full server still shares data across authorized protocols. The dedicated [RVT/2 service](NATIVE.md) remains independent.
