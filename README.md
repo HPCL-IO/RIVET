@@ -11,12 +11,12 @@
 Embed a table, serve Redis clients and native workers together, or deploy a dedicated RVT/2 server.
 
 [![CI](https://img.shields.io/github/actions/workflow/status/HPCL-IO/RIVET/ci.yml?branch=main&style=flat-square&logo=github&label=CI)](https://github.com/HPCL-IO/RIVET/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/HPCL-IO/RIVET?style=flat-square&color=E8590C&label=release)](https://github.com/HPCL-IO/RIVET/releases/latest)
+[![Release](https://img.shields.io/github/v/release/HPCL-IO/RIVET?include_prereleases&style=flat-square&color=E8590C&label=release)](https://github.com/HPCL-IO/RIVET/releases)
 [![License](https://img.shields.io/github/license/HPCL-IO/RIVET?style=flat-square&color=2F81F7)](LICENSE)
 [![Rust](https://img.shields.io/badge/Rust-2024_edition-B7410E?style=flat-square&logo=rust&logoColor=white)](https://www.rust-lang.org)
 <br>
 [![Redis protocol](https://img.shields.io/badge/Redis-RESP2%20%7C%20RESP3-DC382D?style=flat-square&logo=redis&logoColor=white)](SERVER.md#redis-compatibility)
-[![Platforms](https://img.shields.io/badge/platforms-Linux%20%7C%20Windows-555555?style=flat-square)](https://github.com/HPCL-IO/RIVET/releases/latest)
+[![Platforms](https://img.shields.io/badge/platforms-Linux%20%7C%20Windows-555555?style=flat-square)](https://github.com/HPCL-IO/RIVET/releases)
 [![Podman](https://img.shields.io/badge/Podman-rootless%20OCI-892CA0?style=flat-square&logo=podman&logoColor=white)](SERVER.md#podman-quadlet)
 [![io_uring](https://img.shields.io/badge/Linux-io__uring-FCC624?style=flat-square&logo=linux&logoColor=black)](LIBRARY.md#linux-worker-notifications)
 
